@@ -8,6 +8,7 @@ import { isLaser, put } from './equipment';
 import type { Fleet } from './fleet';
 import type { Craft, Holding, Lender } from './lender';
 import type { Market } from './market';
+import { TUNING as T } from '../data/tuning';
 import { credits } from './trade';
 
 /** What the station's shop sells into: all of it is the journey's. */
@@ -116,35 +117,52 @@ export function buyOutOffer(b: Buyer, n: number): Offer {
     },
   };
 }
+/** Why she can be neither traded nor bought out yet: in no contract before the start is signed, she is not yet yours. */
+const SIGN_FIRST = 'Sign for her first: at your next docking';
+/** cr your owned mothership counts for when you take another. */
+export const tradeIn = (hull: HullId): number => Math.round(HULLS[hull].price * T.lease.tradeIn);
 /**
  * Her as another mothership (leasing design): rented, leased to own, or bought. Yours goes back: nothing paid on a
- * contract counts, and an owned one's value does, off the price when buying, else paid to you. A bill already drawn up
- * keeps her old fee; the new one is on the next.
+ * contract counts. An owned one trades in: off the price when buying, what is over it paid back; else paid to you. A
+ * bill already drawn up keeps her old fee; the new one is on the next.
  */
 export function hullOffer(b: Buyer, id: HullId, how: Holding): Offer {
-  const H = HULLS[id], cur = b.hull, mine = b.lender.holding({ kind: 'her' }) === 'owned', worth = mine ? HULLS[cur].price : 0;
+  const H = HULLS[id], cur = b.hull, worth = b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(cur) : 0;
   const cost = how === 'owned' ? Math.max(0, H.price - worth) : how === 'rented' ? H.rent : H.lease[0];
-  // Before the start is signed she is in no contract, but not yours to trade; signing would then lease her a second time.
-  const why = id === cur ? 'She is this one' : !b.lender.signed ? 'Sign for her first: at your next docking'
+  const back = how === 'owned' ? Math.max(0, worth - H.price) : worth;
+  // Signing after a trade would lease her a second time.
+  const why = id === cur ? 'She is this one' : !b.lender.signed ? SIGN_FIRST
     : b.fleet.whole.length > herFrame(b.her, id).places ? 'Her bay would be too small for your shuttles' : how === 'owned' && b.market.money + 1e-6 < cost ? 'Not enough money' : null;
-  const name = how === 'owned' ? H.name : `${H.name}, ${how === 'rented' ? 'rented' : 'leased to own'}`;
+  const name = how === 'owned' ? H.name : `${H.name}, ${how === 'rented' ? 'rented' : 'leased to own'}`, counted = worth ? `yours counted for ${credits(worth)}` : '';
   return {
     name, about: H.about, cost, why,
-    done: how === 'owned' ? `${H.name} bought${worth ? `, yours counted for ${credits(worth)}` : ''}` : `${name}: ${credits(cost)} a trip${mine ? `; the lender paid ${credits(worth)} for yours` : ''}`,
+    done: how === 'owned' ? `${H.name} bought${counted && `, ${counted}`}${back ? `, ${credits(back)} of it paid back to you` : ''}` : `${name}: ${credits(cost)} a trip${counted && `; ${counted}, paid to you`}`,
     buy() {
       if (why !== null || (how === 'owned' && !b.market.pay(cost))) return false;
       b.lender.release({ kind: 'her' });
-      if (how !== 'owned') {
-        b.market.money += worth;
-        b.lender.take({ kind: 'her' }, H.name, how, cost, how === 'leaseToOwn' ? H.lease[1] : 0);
-      }
+      if (how !== 'owned') b.lender.take({ kind: 'her' }, H.name, how, cost, how === 'leaseToOwn' ? H.lease[1] : 0);
+      b.market.money += back;
       b.hull = id;
       return true;
     },
   };
 }
-/** What keys 1, 2 and 3 do at a thing: rent, lease to own, buy (a shuttle for sale, or a mothership); for one of yours, hand back or stop the lease, and buy outright. */
+/** Her as she is, rented or leased, made yours at her hull's price; her part of a contract ends, the rest of it goes on. */
+export function buyOutHerOffer(b: Buyer): Offer {
+  const H = HULLS[b.hull], why = !b.lender.signed ? SIGN_FIRST : b.lender.holding({ kind: 'her' }) === 'owned' ? 'She is yours' : b.market.money + 1e-6 < H.price ? 'Not enough money' : null;
+  return {
+    name: `${H.name}: buy her outright`, about: 'The full price, whatever was paid on her', cost: H.price, why, done: `${H.name} bought: she is yours`,
+    buy() {
+      if (why !== null || !b.market.pay(H.price)) return false;
+      b.lender.release({ kind: 'her' });
+      return true;
+    },
+  };
+}
+/** What keys 1, 2 and 3 do at a thing: rent, lease to own, buy (a shuttle for sale, or a mothership; on your own mothership, buy her outright); for one of yours, hand back or stop the lease, and buy outright. */
 export function termsOf(b: Buyer, t: Thing): (Offer | null)[] {
+  // The one she is: buying her out, unless she is yours already. Before signing she is in no contract either.
+  if (t.kind === 'hull' && t.id === b.hull && (!b.lender.signed || b.lender.holding({ kind: 'her' }) !== 'owned')) return [null, null, buyOutHerOffer(b)];
   if (t.kind === 'hull') return [hullOffer(b, t.id, 'rented'), hullOffer(b, t.id, 'leaseToOwn'), hullOffer(b, t.id, 'owned')];
   if (t.kind === 'sale') return [rentOffer(b, t.id), leaseOffer(b, t.id), shipOffer(b, t.id)];
   if (t.kind === 'mine' && !t.part && b.fleet.get(t.n) && b.lender.holding(shuttle(t.n)) !== 'owned') return [handBackOffer(b, t.n), null, buyOutOffer(b, t.n)];

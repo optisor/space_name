@@ -18,7 +18,7 @@ import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
-import { armOffer, herOffer, hullOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, type Buyer, type Offer } from './shop';
+import { armOffer, herOffer, hullOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, tradeIn, type Buyer, type Offer } from './shop';
 import { sameCraft } from './lender';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
@@ -516,7 +516,8 @@ export class Bay {
     }
     for (const id of HULL_IDS) {
       const H = HULLS[id], x = HULLS_AT[id], here = id === b.hull, how = b.lender.holding({ kind: 'her' });
-      this.sign(H.name, !here ? credits(H.price) : how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : 'Yours', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
+      // Before signing she is in no contract, and not yet yours to call so.
+      this.sign(H.name, !here ? credits(H.price) : how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : b.lender.signed ? 'Yours' : '', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
       if (!here) continue;
       // The one she is: a ring of light round her on its plinth.
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.035, 8, 48), new THREE.MeshBasicMaterial({ color: 0x4fd27a }));
@@ -1226,9 +1227,11 @@ function bars(s: ShipSpec): string {
 function hullPlate(b: Buyer, id: HullId): string {
   const H = HULLS[id], all = HULL_IDS.map((k) => herFrame(b.her, k)), f = herFrame(b.her, id), here = id === b.hull;
   const row = (name: string, of: 'hold' | 'tank' | 'places', text: string) => `<label>${name}<i><i style="width:${(100 * f[of]) / Math.max(...all.map((x) => x[of]))}%"></i></i><small>${text}</small></label>`;
-  const worth = !here && b.lender.holding({ kind: 'her' }) === 'owned' ? `<p>Yours counts ${credits(HULLS[b.hull].price)}</p>` : '';
+  const trade = !here && b.lender.signed && b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(b.hull) : 0;
+  const worth = trade ? `<p>Yours counts ${credits(trade)}${trade > H.price ? `; buying, ${credits(trade - H.price)} back` : ''}</p>` : '';
   const strong = `<div class="strong">${row('Hold', 'hold', `${Math.round(f.hold / 1000)} t`)}${row('Tank', 'tank', `${Math.round(f.tank)} t`)}${row('Places', 'places', String(f.places))}</div>`;
-  const rows = here ? '<u class="no">She is this one</u>' : keyRows(termsOf(b, { kind: 'hull', id }), ['rent', 'lease to own', 'buy'], [' a trip', ` a trip × ${H.lease[1]}`, '']);
+  const terms = keyRows(termsOf(b, { kind: 'hull', id }), ['rent', 'lease to own', here ? 'buy her outright' : 'buy'], [' a trip', ` a trip × ${H.lease[1]}`, '']);
+  const rows = !here ? terms : `<u class="no">She is this one</u>${termsOf(b, { kind: 'hull', id })[0] ? '' : terms}`;
   return `<b>${esc(H.name)}</b><p>${esc(H.about)}</p>${strong}${worth}${rows}`;
 }
 

@@ -1,7 +1,7 @@
 import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
-import { HULL_IDS, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId } from '../data/ships';
+import { HULL_IDS, HULLS, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId } from '../data/ships';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
@@ -46,7 +46,7 @@ export const CRATES_AT = { x: HALL.x - 1.1, z: -12, step: 2.5, y: [0.3, 2.35], s
 export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, engine: 3, bay: 9, autopilot: 15 };
 export const HER_Z = -18.2;
 /** Her hulls on plinths at the window (leasing design), left of her parts and right of them. */
-export const HULLS_AT: Readonly<Record<HullId, number>> = { standard: -19, freighter: 21, carrier: 25.5 };
+export const HULLS_AT: Readonly<Record<HullId, number>> = { standard: -19, freighter: 21, carrier: 26.5 };
 export const HULL_Z = HER_Z + 1.6;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 /** The arms on their shelf along the left wall, behind the mule (arm upgrades design): a column for each type, its two upgrades under it. */
@@ -118,8 +118,10 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     posts.push({ x: HER_AT[part], z: HER_Z, r: 1 });
   }
   for (const id of HULL_IDS) {
-    targets.push({ thing: { kind: 'hull', id }, ...box(HULLS_AT[id], 1.2, HULL_Z, 1.6, 1.2, 1), reach: 6 });
-    posts.push({ x: HULLS_AT[id], z: HULL_Z, r: 1.2 });
+    // The model on the plinth is longer than it, at head height: both are as wide as the model.
+    const size = HULLS[id].size, half = size * 1.5 + 0.1, tall = 1.1 + size * 1.4, x = HULLS_AT[id];
+    targets.push({ thing: { kind: 'hull', id }, ...box(x, tall / 2, HULL_Z, half, tall / 2, 1), reach: 6 });
+    rects.push({ x0: x - half, x1: x + half, z0: HULL_Z - 0.8, z1: HULL_Z + 0.95 });
   }
   ARM_IDS.forEach((id, i) => {
     // The model on the shelf counts as the first of the two.

@@ -950,6 +950,7 @@ export const TUNING = {
     keepTanks: 3,            // lander tanks the lender tops you up to on docking, unless you ask for fewer
     startTanks: 3,           // lander tanks aboard a new journey, and the present one when it first reads
     legMend: 0.05,           // share of a rented craft's price a bent leg's mending costs
+    tradeIn: 0.5,            // share of its price an owned mothership counts for when you take another
   },
   // The council's laws (council design): s a proposal hangs, turns a law lasts, laws beside the tax at most, stars for a vote and for proposals.
   laws: {

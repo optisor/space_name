@@ -1322,7 +1322,8 @@ export class GameSession {
   /** Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another. */
   bought(): void {
     const f = herFrame(this.her, this.hull);
-    this.stores.limitKg = Math.max(f.hold, this.stores.kg());
+    // What is over a smaller hull's limit stays; nothing more goes in.
+    this.stores.limitKg = f.hold;
     this.voyage.fit(f);
     // A bigger tank taken while the bill is open is filled on it too; a smaller one is billed no more than you asked.
     const b = this.lender.bill;

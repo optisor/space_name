@@ -648,7 +648,12 @@ describe('another mothership', () => {
     s.stores.add({ kind: 'ore', slot: 1 }, HULLS.standard.hold + 1000);
     expect(hullOffer(s.buyer(), 'standard', 'owned').buy()).toBe(true);
     s.bought();
-    expect([y.fuel, y.safe.fuel, s.stores.kg(), s.stores.limitKg]).toEqual([HULLS.standard.tank, HULLS.standard.tank, HULLS.standard.hold + 1000, HULLS.standard.hold + 1000]);
+    expect([y.fuel, y.safe.fuel, s.stores.kg(), s.stores.limitKg]).toEqual([HULLS.standard.tank, HULLS.standard.tank, HULLS.standard.hold + 1000, HULLS.standard.hold]);
+    // What is over stays, and nothing more goes in until it is under the new limit.
+    expect([s.stores.canAdd({ kind: 'ore', slot: 1 }, 1), s.stores.add({ kind: 'ore', slot: 1 }, 1)]).toEqual([false, false]);
+    s.stores.takeAt(0, 2);
+    s.bought();
+    expect(s.stores.limitKg).toBe(HULLS.standard.hold);
   });
 
   it('with the bill open: a bigger tank is filled on it, and a smaller one bills no more than you asked nor than it takes', () => {

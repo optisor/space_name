@@ -303,7 +303,7 @@ describe('rent, lease to own or buy (leasing design)', () => {
     // One just handed back may still be looked at for a moment.
     expect(termsOf(b, { kind: 'mine', n: 99, part: null })).toEqual([null, null, null]);
   });
-  it('a bigger mothership: rented or leased, yours goes back; bought, an owned one counts toward it', () => {
+  it('a bigger mothership: rented or leased, yours goes back; bought, an owned one trades in at half', () => {
     const b = buyerOf(1e8);
     expect(hullOffer(b, 'standard', 'rented').why).toBe('She is this one');
     expect(hullOffer(b, 'freighter', 'rented').buy()).toBe(true);
@@ -314,12 +314,24 @@ describe('rent, lease to own or buy (leasing design)', () => {
     expect(o.cost).toBe(HULLS.carrier.price);
     o.buy();
     expect([b.hull, b.lender.holding({ kind: 'her' }), b.market.money]).toEqual(['carrier', 'owned', 1e8 - HULLS.carrier.price]);
-    const back = hullOffer(b, 'freighter', 'owned');
-    expect(back.cost).toBe(Math.max(0, HULLS.freighter.price - HULLS.carrier.price));
-    const lease = hullOffer(b, 'freighter', 'leaseToOwn'), before = b.market.money;
+    const half = HULLS.carrier.price / 2, lease = hullOffer(b, 'freighter', 'leaseToOwn'), before = b.market.money;
     lease.buy();
-    expect(b.market.money).toBe(before + HULLS.carrier.price);
+    expect(b.market.money).toBe(before + half);
+    expect(lease.done).toBe(`Freighter, leased to own: ${credits(HULLS.freighter.lease[0])} a trip; yours counted for ${credits(half)}, paid to you`);
     expect(b.lender.contractOf({ kind: 'her' })).toMatchObject({ how: 'leaseToOwn', left: HULLS.freighter.lease[1] });
+  });
+  it('buying, takes half an owned one off the price, and pays back what is over it', () => {
+    const b = buyerOf(1e6);
+    b.lender.release({ kind: 'her' });
+    const up = hullOffer(b, 'freighter', 'owned');
+    expect(up.cost).toBe(HULLS.freighter.price - HULLS.standard.price / 2);
+    expect(up.buy()).toBe(true);
+    expect([b.market.money, up.done]).toEqual([1e6 - up.cost!, `Freighter bought, yours counted for ${credits(HULLS.standard.price / 2)}`]);
+    b.hull = 'carrier';
+    b.market.money = 0;
+    const down = hullOffer(b, 'standard', 'owned'), back = HULLS.carrier.price / 2 - HULLS.standard.price;
+    expect([down.cost, down.why, down.buy(), b.hull, b.market.money]).toEqual([0, null, true, 'standard', back]);
+    expect(down.done).toBe(`Mothership bought, yours counted for ${credits(HULLS.carrier.price / 2)}, ${credits(back)} of it paid back to you`);
   });
   it('will not take one too small for your shuttles', () => {
     const b = buyerOf(1e6);
@@ -328,13 +340,31 @@ describe('rent, lease to own or buy (leasing design)', () => {
     const o = hullOffer(b, 'standard', 'owned');
     expect([o.why, o.buy(), b.hull]).toEqual(['Her bay would be too small for your shuttles', false, 'carrier']);
   });
-  it('buys one with the money, or not at all; an owned one buys a cheaper one for nothing', () => {
+  it('buys one with the money, or not at all', () => {
     const b = buyerOf(HULLS.freighter.price - 1), o = hullOffer(b, 'freighter', 'owned');
     expect([o.why, o.buy(), b.hull, b.lender.holding({ kind: 'her' })]).toEqual(['Not enough money', false, 'standard', 'leaseToOwn']);
-    b.lender.release({ kind: 'her' });
-    b.hull = 'carrier';
-    b.market.money = 0;
-    expect([hullOffer(b, 'freighter', 'owned').buy(), b.hull, b.market.money]).toEqual([true, 'freighter', 0]);
+  });
+  it('buys her outright while she is leased or rented, at her hull’s price; the lander’s part goes on', () => {
+    const b = buyerOf(HULLS.standard.price), own = { kind: 'hull', id: 'standard' } as const;
+    b.lender.drawUp({ had: 0, room: 0, t: 0 }, 0);
+    const due = b.lender.due, [rent, lease, o] = termsOf(b, own);
+    expect([rent, lease, o!.name, o!.cost, o!.why]).toEqual([null, null, 'Mothership: buy her outright', HULLS.standard.price, null]);
+    expect(o!.buy()).toBe(true);
+    expect([b.market.money, b.hull, b.lender.holding({ kind: 'her' }), b.lender.holding({ kind: 'shuttle', n: 1 }), b.lender.due]).toEqual([0, 'standard', 'owned', 'leaseToOwn', due]);
+    expect(b.lender.contracts.map((k) => k.parts.map((p) => p.craft.kind))).toEqual([['shuttle']]);
+    expect(termsOf(b, own).map((x) => x!.why)).toEqual(['She is this one', 'She is this one', 'She is this one']);
+    b.market.money = HULLS.freighter.price;
+    hullOffer(b, 'freighter', 'rented').buy();
+    const rented = termsOf(b, { kind: 'hull', id: 'freighter' })[2]!;
+    expect([rented.cost, rented.buy(), b.lender.holding({ kind: 'her' })]).toEqual([HULLS.freighter.price, true, 'owned']);
+  });
+  it('will not buy her out without the money, nor before you have signed for her', () => {
+    const poor = buyerOf(HULLS.standard.price - 1), o = termsOf(poor, { kind: 'hull', id: 'standard' })[2]!;
+    expect([o.why, o.buy(), poor.lender.holding({ kind: 'her' })]).toEqual(['Not enough money', false, 'leaseToOwn']);
+    const b = buyerOf(1e8);
+    b.lender = Lender.present(false);
+    const u = termsOf(b, { kind: 'hull', id: 'standard' })[2]!;
+    expect([u.why, u.buy(), b.market.money]).toEqual(['Sign for her first: at your next docking', false, 1e8]);
   });
   it('swaps none before you have signed for her: she is not yours to trade', () => {
     const b = buyerOf(1e8);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { HULL_IDS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
+import { HULL_IDS, HULLS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
 import { DOOR, HALL, LENDER_AT, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
@@ -45,6 +45,19 @@ describe('the bay', () => {
     for (const t of hulls) for (const o of plan.targets) {
       if (o === t || !['hull', 'her', 'lender', 'jets', 'machine', 'aboard', 'sale', 'mine'].includes(o.thing.kind)) continue;
       expect([0, 1, 2].every((i) => t.lo[i] < o.hi[i] && o.lo[i] < t.hi[i]), `${JSON.stringify(t.thing)} into ${JSON.stringify(o.thing)}`).toBe(false);
+    }
+  });
+
+  it('boxes each plinth to its hull’s size, and stops you at the whole of it', () => {
+    const plan = planBay(fleetOfAll().list);
+    for (const t of plan.targets) {
+      if (t.thing.kind !== 'hull') continue;
+      const size = HULLS[t.thing.id].size, x = (t.lo[0] + t.hi[0]) / 2, z = (t.lo[2] + t.hi[2]) / 2;
+      expect((t.hi[0] - t.lo[0]) / 2).toBeCloseTo(size * 1.5 + 0.1, 6);
+      expect(t.hi[1]).toBeCloseTo(1.1 + size * 1.4, 6);
+      // A corner of it, which a round post would have let you into.
+      expect(plan.rects.some((r) => t.lo[0] + 0.05 > r.x0 && t.lo[0] + 0.05 < r.x1 && z + 0.75 > r.z0 && z + 0.75 < r.z1)).toBe(true);
+      expect(plan.posts.some((p) => Math.hypot(p.x - x, p.z - z) < 0.1)).toBe(false);
     }
   });
 
