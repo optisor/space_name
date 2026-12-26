@@ -7,7 +7,7 @@ import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type
 import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
-import { buildMothership, sizeHer } from '../space/models';
+import { buildMothership, NOSE, sizeHer } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
 import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
@@ -253,11 +253,11 @@ export class Bay {
     this.scene.add(this.herModel.root);
   }
 
-  /** Her behind the window at a hull's size (leasing design), back along her length so her nose stays in view. */
+  /** Her behind the window at a hull's size (leasing design), back along her length so her nose stays where it was. */
   setHull(size: number): void {
     const r = this.herModel.root;
     sizeHer(this.herModel, size);
-    r.position.set(0, 0, (size - 1) * 40).applyQuaternion(r.quaternion).add(HER_OUT);
+    r.position.set(0, 0, (size - 1) * -NOSE).applyQuaternion(r.quaternion).add(HER_OUT);
   }
 
   /** Puts a model where it fills a box of `size` m, its underside at y. */
