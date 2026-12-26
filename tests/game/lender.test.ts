@@ -263,3 +263,26 @@ describe('the lender’s small change', () => {
     expect(l.contracts).toHaveLength(1);
   });
 });
+
+describe('the lender saved', () => {
+  it('comes back the same, open bill, debt, misses and all', () => {
+    const l = Lender.start(1);
+    l.take(HAUL, 'Hauler', 'rented', 300);
+    l.damaged(HAUL, 'Hauler: a bent leg', 75);
+    l.debt = 420;
+    l.misses = 2;
+    l.seizeNext = true;
+    l.undock();
+    l.drawUp({ had: 100, room: 600, t: 600 }, 2);
+    const back = Lender.fromJSON(JSON.parse(JSON.stringify(l.toJSON())));
+    expect(back).toEqual(l);
+    back.take(SCOUT, 'Scout', 'rented', 10);
+    expect(back.contracts.at(-1)!.id).toBeGreaterThan(Math.max(...l.contracts.map((k) => k.id)));
+  });
+
+  it('refuses one that makes no sense', () => {
+    const j = Lender.start(1).toJSON() as Record<string, unknown>;
+    for (const bad of [{ debt: -1 }, { misses: 1.5 }, { contracts: [{ id: 1, how: 'stolen', parts: [], left: 0, of: 0 }] }, { landerKg: 'lots' }, { bill: { lines: [{ kind: 'gift', text: '', cr: 1 }], paid: 0, fuel: { had: 0, room: 0, t: 0 }, tanks: 0 } }])
+      expect(() => Lender.fromJSON({ ...j, ...bad })).toThrow('Lender is corrupt');
+  });
+});

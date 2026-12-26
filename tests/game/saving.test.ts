@@ -64,6 +64,19 @@ describe('GameSaves (flight design, part 2)', () => {
     expect(await ds.grounds()).toEqual([]);
     expect(await ds.oldRuns()).toEqual([]);
   });
+  it('keeps one copy of a journey from before leasing', async () => {
+    const kv = new MemoryKv(), ds = new DigStore(kv), saves = new GameSaves(Promise.resolve(ds)), ground = encodeGround(groundOf([siteAt(100, 100)]));
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(journeyOf()))) as Record<string, unknown>;
+    delete o.lender;
+    const old = new TextEncoder().encode(JSON.stringify(o));
+    await ds.saveJourney(old, ID, ground);
+    expect((await saves.loadJourney()).journey?.lender.signed).toBe(false);
+    expect(await kv.get('before-lease:journey#record')).toEqual(old);
+    saves.save(encodeJourney(journeyOf()), ID, ground);
+    await saves.flush();
+    await saves.loadJourney();
+    expect(await kv.get('before-lease:journey#record')).toEqual(old);
+  });
   it('writes nothing over a journey or a ground the store failed to read', async () => {
     const kv = new FailingKv(), ds = new DigStore(kv), j = journeyOf();
     j.clock = 42;

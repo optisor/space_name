@@ -128,6 +128,7 @@ import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, sit
 import { newJourney } from './joinGames';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
+import { Lender } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
@@ -335,6 +336,8 @@ export class GameSession {
   ship = new ShipState({ x: 0, y: 0, z: 0 });
   /** Your shuttles (ships and money design): `ship` is the one of them that flies. */
   fleet = Fleet.start();
+  /** The lender (leasing design). */
+  lender = new Lender();
   /** Machines to build with at any base, what was bought for the mothership, and your mules' jets. */
   stock = noMachines();
   her = NO_STEPS();
@@ -917,6 +920,7 @@ export class GameSession {
     this.lander.yaw = j.ship.yaw;
     this.ship = j.ship;
     this.fleet = j.fleet;
+    this.lender = j.lender;
     this.ended = j.ended;
     this.contracts = j.contracts;
     this.memory = j.memory;
@@ -6229,7 +6233,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, lender: this.lender, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

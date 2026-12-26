@@ -247,6 +247,74 @@ export class Lender {
     return missed;
   }
 
+  toJSON(): unknown {
+    const { contracts, debt, misses, bill, away, signed, seizeNext, charges, landerKg, next } = this;
+    return { contracts, debt, misses, bill, away, signed, seizeNext, charges, landerKg, next };
+  }
+
+  static fromJSON(j: unknown): Lender {
+    const bad = () => new Error('Lender is corrupt'), o = j as Record<string, unknown> | null;
+    const cr = (v: unknown): number => {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw bad();
+      return v;
+    };
+    const whole = (v: unknown): number => {
+      const n = cr(v);
+      if (!Number.isInteger(n)) throw bad();
+      return n;
+    };
+    const yes = (v: unknown): boolean => {
+      if (typeof v !== 'boolean') throw bad();
+      return v;
+    };
+    const text = (v: unknown): string => {
+      if (typeof v !== 'string') throw bad();
+      return v;
+    };
+    const craft = (v: unknown): Craft => {
+      const c = v as { kind?: unknown; n?: unknown } | null;
+      if (c?.kind === 'her') return { kind: 'her' };
+      if (c?.kind === 'shuttle') return { kind: 'shuttle', n: whole(c.n) };
+      throw bad();
+    };
+    const line = (v: unknown): Line => {
+      const x = v as { kind?: unknown; text?: unknown; cr?: unknown } | null;
+      if (!x || !ORDER.includes(x.kind as LineKind)) throw bad();
+      return { kind: x.kind as LineKind, text: text(x.text), cr: cr(x.cr) };
+    };
+    const list = (v: unknown): unknown[] => {
+      if (!Array.isArray(v)) throw bad();
+      return v;
+    };
+    if (!o || typeof o !== 'object') throw bad();
+    const l = new Lender();
+    l.contracts = list(o.contracts).map((v) => {
+      const k = v as Partial<Record<keyof Contract, unknown>> | null;
+      if (!k || (k.how !== 'leaseToOwn' && k.how !== 'rented')) throw bad();
+      const parts = list(k.parts).map((p) => {
+        const q = p as { craft?: unknown; name?: unknown; fee?: unknown } | null;
+        return { craft: craft(q?.craft), name: text(q?.name), fee: cr(q?.fee) };
+      });
+      if (!parts.length) throw bad();
+      return { id: whole(k.id), how: k.how, parts, left: whole(k.left), of: whole(k.of) };
+    });
+    l.debt = cr(o.debt);
+    l.misses = whole(o.misses);
+    l.away = yes(o.away);
+    l.signed = yes(o.signed);
+    l.seizeNext = yes(o.seizeNext);
+    l.charges = list(o.charges).map(line);
+    l.landerKg = cr(o.landerKg);
+    l.next = whole(o.next);
+    if (o.bill !== null) {
+      const b = o.bill as { lines?: unknown; paid?: unknown; fuel?: { had?: unknown; room?: unknown; t?: unknown }; tanks?: unknown } | null;
+      if (!b || !b.fuel) throw bad();
+      l.bill = { lines: list(b.lines).map(line), paid: cr(b.paid), fuel: { had: cr(b.fuel.had), room: cr(b.fuel.room), t: cr(b.fuel.t) }, tanks: whole(b.tanks) };
+    }
+    if (l.contracts.some((k) => k.id >= l.next)) throw bad();
+    return l;
+  }
+
   private sumOf(b: Bill): number {
     return b.lines.reduce((s, l) => s + l.cr, 0);
   }

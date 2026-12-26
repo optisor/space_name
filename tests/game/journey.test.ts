@@ -7,7 +7,7 @@ import { TUNING as T } from '../../src/data/tuning';
 import { Voyage } from '../../src/space/voyage';
 import { packIdsIn } from '../../src/game/equipment';
 import { joinGames, oldGames } from '../../src/game/joinGames';
-import { decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
+import { beforeLease, decodeGround, decodeJourney, encodeGround, encodeJourney, siteDistance, siteEmpty, type GroundRecord } from '../../src/game/journey';
 import { fuelFromWater, loadLander, moveGoods, unloadLander, waterIn, type Aboard } from '../../src/game/mothership';
 import { allOres, renumber, STORE_ORES } from '../../src/game/oreNames';
 import { itemName } from '../../src/game/pickup';
@@ -217,5 +217,28 @@ describe('money in the journey', () => {
     const bytes = new TextEncoder().encode(JSON.stringify(old)), a = decodeJourney(bytes), b = decodeJourney(bytes);
     expect(a.market.money).toBe(0);
     expect(a.market.toJSON()).toEqual(b.market.toJSON());
+  });
+});
+
+describe('the lender in the journey (leasing design)', () => {
+  it('a new journey has signed the start for her and its basic lander', () => {
+    const j = journeyOf();
+    expect(j.lender.holding({ kind: 'her' })).toBe('leaseToOwn');
+    expect(j.lender.holding({ kind: 'shuttle', n: j.fleet.flying.n })).toBe('leaseToOwn');
+    expect(decodeJourney(encodeJourney(j)).lender).toEqual(j.lender);
+  });
+  it('a journey from before leasing reads with nothing signed, and is the one copied aside', () => {
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(journeyOf()))) as Record<string, unknown>;
+    delete o.lender;
+    const old = new TextEncoder().encode(JSON.stringify(o)), j = decodeJourney(old);
+    expect([j.lender.signed, j.lender.contracts.length, beforeLease(old), beforeLease(encodeJourney(journeyOf()))]).toEqual([false, 0, true, false]);
+    // Docked at the station (no voyage, no planet): it signs after its next trip; under way, at its next dock.
+    expect(j.lender.away).toBe(false);
+    expect(decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, planet: moon.meta.id }))).lender.away).toBe(true);
+  });
+  it('refuses a lender that leases a shuttle there is not', () => {
+    const j = journeyOf();
+    j.lender.take({ kind: 'shuttle', n: 99 }, 'Hauler', 'rented', 300);
+    expect(() => decodeJourney(encodeJourney(j))).toThrow('corrupt');
   });
 });
