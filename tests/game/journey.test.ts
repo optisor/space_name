@@ -48,6 +48,16 @@ describe('the journey and a ground as saved', () => {
 });
 
 describe('the mothership and the station as saved', () => {
+  it('keeps which mothership she is; one from before has the present one', () => {
+    const j = journeyOf();
+    expect(j.hull).toBe('standard');
+    j.hull = 'freighter';
+    expect(decodeJourney(encodeJourney(j)).hull).toBe('freighter');
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j))) as Record<string, unknown>;
+    delete o.hull;
+    expect(decodeJourney(new TextEncoder().encode(JSON.stringify(o))).hull).toBe('standard');
+    expect(() => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, hull: 'yacht' })))).toThrow('corrupt');
+  });
   it('comes back where she was, with what lies at the station', () => {
     const j = journeyOf(), y = new Voyage([moon.meta.id], () => 0, 500);
     y.leave();

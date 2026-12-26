@@ -143,7 +143,7 @@ import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
-import { SHIPS, shipSpec, tankKg as shipTankKg } from '../data/ships';
+import { SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { Fleet, type Shuttle } from './fleet';
 import type { Buyer } from './shop';
 import { credits, raise } from './trade';
@@ -345,6 +345,7 @@ export class GameSession {
   /** Machines to build with at any base, what was bought for the mothership, and your mules' jets. */
   stock = noMachines();
   her = NO_STEPS();
+  hull: HullId = 'standard';
   jets = 0;
   armSteps = NO_ARMS();
   /** Why the journey is over, when it is not that nobody is alive. */
@@ -911,10 +912,11 @@ export class GameSession {
     this.crew = j.crew;
     // Her hold takes no more than its limit; an older journey may have more in it, and keeps it.
     this.her = j.her;
+    this.hull = j.hull;
     this.stock = j.stock;
     this.jets = j.jets;
     this.armSteps = j.arms;
-    this.stores = new Cargo(herFrame(this.her).hold);
+    this.stores = new Cargo(herFrame(this.her, this.hull).hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
     this.market = j.market;
@@ -946,7 +948,7 @@ export class GameSession {
     this.aboard = j.aboard;
     this.time = j.clock;
     this.planetId = j.planet;
-    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her));
+    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.load(j.voyage, j.clock, j.planet);
     this.lender = j.lender;
     // The lander is down there: so she is above.
@@ -1283,6 +1285,12 @@ export class GameSession {
       set jets(n) {
         self.jets = n;
       },
+      get hull() {
+        return self.hull;
+      },
+      set hull(h) {
+        self.hull = h;
+      },
     };
   }
 
@@ -1309,7 +1317,7 @@ export class GameSession {
 
   /** Something was bought at the station: the ship that flies may be better now, or the mothership. */
   bought(): void {
-    const f = herFrame(this.her);
+    const f = herFrame(this.her, this.hull);
     this.stores.limitKg = Math.max(f.hold, this.stores.kg());
     this.voyage.fit(f);
     // A bigger tank bought while the bill is open is filled on it too.
@@ -6380,7 +6388,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, lender: this.lender, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, lender: this.lender, fleet: this.fleet, stock: this.stock, her: this.her, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

@@ -508,7 +508,7 @@ export class Bay {
     });
     const j = jetsOffer(b);
     this.sign('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.6, MULE_AT.z, 1.7, g, { yaw: 0.7, hung: true });
-    const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her).hold) * this.herModel.boxes.length - 1e-6);
+    const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her, b.hull).hold) * this.herModel.boxes.length - 1e-6);
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
     this.shopSigns(g);
     this.priceBoard();

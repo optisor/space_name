@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_IDS } from '../../src/data/items';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { ARM_IDS, HER_MOST, HER_PART_IDS, HER_PARTS, herFrame, ITEM_PRICES, MACHINE_PRICES, NO_ARMS, NO_KIT, NO_STEPS, SMALL_KIT } from '../../src/data/prices';
-import { SHIP_IDS, SHIPS } from '../../src/data/ships';
+import { HULL_IDS, HULLS, SHIP_IDS, SHIPS } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Base, type Placement } from '../../src/game/base';
 import { Cargo } from '../../src/game/cargo';
@@ -17,12 +17,13 @@ import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, buyOutOffer, ha
 import { Lender } from '../../src/game/lender';
 import { credits } from '../../src/game/trade';
 import { waresIn } from '../../src/game/trade';
+import { reach } from '../../src/space/orbit';
 import { Voyage } from '../../src/space/voyage';
 
 const buyer = (cr: number): Buyer & { gear: Gear } => {
   const gear = new Gear(), market = new Market(0);
   market.money = cr;
-  return { gear, market, fleet: Fleet.start(), lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
+  return { gear, market, fleet: Fleet.start(), lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
 };
 
 describe('the shop', () => {
@@ -51,7 +52,7 @@ describe('the shop', () => {
     expect(b.her).toEqual({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
     expect(b.jets).toBe(3);
     for (const k of ARM_IDS) expect(b.arms[k]).toEqual({ next: 1, speed: 3 });
-    expect(b.fleet.whole).toHaveLength(HER_MOST.places);
+    expect(b.fleet.whole).toHaveLength(5);
     expect(b.fleet.get(1)!.parts).toMatchObject({ engine: 3, steering: 1, legs: 0 });
     expect(b.stock.belt).toBe(50);
     // Every pack bought is a real one.
@@ -149,14 +150,15 @@ describe('a new journey', () => {
 describe('the mothership made better', () => {
   it('each step does what it says', () => {
     const V = T.voyage, f = herFrame({ ...NO_STEPS(), hold: 1, tank: 2, engine: 1, bay: 3 });
-    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5, autopilot: false });
+    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5, autopilot: false, dry: V.dry });
     for (const p of HER_PART_IDS) expect(HER_PARTS[p].cost).toHaveLength(p === 'autopilot' ? 1 : 3);
     expect(HER_PARTS.autopilot.cost).toEqual([12_000]);
     expect(herFrame({ ...NO_STEPS(), autopilot: 1 }).autopilot).toBe(true);
   });
   it('flies as it was made: more push, burning more for it, and keeps what is in her tank when she is made another', () => {
-    const y = new Voyage([], () => 100), z = new Voyage([], () => 100, 0, HER_MOST), go = { engine: true, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
-    expect(z.fuel).toBe(HER_MOST.tank);
+    const top = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
+    const y = new Voyage([], () => 100), z = new Voyage([], () => 100, 0, top), go = { engine: true, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
+    expect(z.fuel).toBe(top.tank);
     expect(z.reach).toBeGreaterThan(y.reach);
     z.fuel = y.fuel;
     expect(z.push / y.push).toBeCloseTo(1.6, 6);
@@ -168,12 +170,32 @@ describe('the mothership made better', () => {
       z.step(1 / 60, go);
     }
     expect((b - z.fuel) / (a - y.fuel)).toBeCloseTo(1.6, 2);
-    const back = new Voyage([], () => 0, 0, HER_MOST);
+    const back = new Voyage([], () => 0, 0, top);
     back.fit(herFrame(NO_STEPS()));
     expect(back.fuel).toBe(T.voyage.fuel);
     back.fuel = 100;
-    back.fit(HER_MOST);
+    back.fit(top);
     expect(back.fuel).toBe(100);
+  });
+  it('her hulls: the present one as she was, a freighter with a bigger hold and tank and more places, a carrier with more places still', () => {
+    const s = HULLS.standard, f = HULLS.freighter, c = HULLS.carrier, V = T.voyage;
+    expect([s.hold, s.tank, s.push, s.dry, s.places, s.size]).toEqual([V.hold, V.fuel, V.push, V.dry, 2, 1]);
+    expect(f.hold).toBeGreaterThan(s.hold);
+    expect(f.tank).toBeGreaterThan(s.tank);
+    expect(f.places).toBeGreaterThan(s.places);
+    expect(c.places).toBeGreaterThan(f.places);
+    expect(f.size).toBeGreaterThan(1);
+    expect(c.size).toBeGreaterThan(f.size);
+    const steps = { ...NO_STEPS(), tank: 2, bay: 1 };
+    expect(herFrame(steps, 'freighter')).toMatchObject({ tank: f.tank * 1.5, places: f.places + 1, dry: f.dry });
+    for (const id of HULL_IDS) {
+      const most = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 }, id);
+      expect(HER_MOST.tank).toBeGreaterThanOrEqual(most.tank);
+      expect(HER_MOST.hold).toBeGreaterThanOrEqual(most.hold);
+    }
+  });
+  it('a heavier hull goes less far on a tank', () => {
+    expect(reach(100, 500, HULLS.carrier.dry)).toBeLessThan(reach(100, 500));
   });
 });
 
@@ -181,7 +203,7 @@ describe('rent, lease to own or buy (leasing design)', () => {
   const buyerOf = (money: number): Buyer => {
     const market = new Market(0), fleet = Fleet.start();
     market.money = money;
-    return { market, fleet, lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => 1, shed: () => true };
+    return { market, fleet, lender: Lender.start(1), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => 1, shed: () => true };
   };
   it('every shuttle has a rent and a lease to own a trip; the lease costs more than buying', () => {
     for (const id of SHIP_IDS) {

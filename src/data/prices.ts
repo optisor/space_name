@@ -1,6 +1,6 @@
 import type { ItemId } from './items';
 import { BUILD_KINDS, type BuildKind } from './modules';
-import { TUNING as T } from './tuning';
+import { HULL_IDS, HULLS, type HullId } from './ships';
 
 /** How many of each piece there are to build. */
 export type Kit = Record<BuildKind, number>;
@@ -71,9 +71,15 @@ export interface HerFrame {
   places: number;
   /** She can fly her trips by herself. */
   autopilot: boolean;
+  /** t empty. */
+  dry: number;
 }
-export const herFrame = (s: Readonly<HerSteps>): HerFrame => {
-  const V = T.voyage;
-  return { hold: V.hold + 200_000 * s.hold, tank: V.fuel * (1 + 0.25 * s.tank), push: V.push * (1 + 0.2 * s.engine), places: 2 + s.bay, autopilot: s.autopilot >= 1 };
+export const herFrame = (s: Readonly<HerSteps>, hull: HullId = 'standard'): HerFrame => {
+  const H = HULLS[hull];
+  return { hold: H.hold + 200_000 * s.hold, tank: H.tank * (1 + 0.25 * s.tank), push: H.push * (1 + 0.2 * s.engine), places: H.places + s.bay, autopilot: s.autopilot >= 1, dry: H.dry };
 };
-export const HER_MOST = herFrame({ hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 });
+const ALL_STEPS: HerSteps = { hold: 3, tank: 3, engine: 3, bay: 3, autopilot: 1 };
+/** The most of each that any hull with every step has: what a saved value may be. */
+export const HER_MOST: HerFrame = HULL_IDS.map((id) => herFrame(ALL_STEPS, id)).reduce((a, b) => ({
+  hold: Math.max(a.hold, b.hold), tank: Math.max(a.tank, b.tank), push: Math.max(a.push, b.push), places: Math.max(a.places, b.places), autopilot: true, dry: Math.max(a.dry, b.dry),
+}));

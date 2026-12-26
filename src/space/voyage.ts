@@ -97,14 +97,14 @@ export class Voyage {
     return bodyOf(this.bodies, STATION_ID)!;
   }
   get weight(): number {
-    return V.dry + this.cargo() + this.fuel;
+    return this.frame.dry + this.cargo() + this.fuel;
   }
   /** km/s² the engine gives now, and km/s the tank is still good for. */
   get push(): number {
     return accel(this.weight, this.frame.push);
   }
   get reach(): number {
-    return reach(this.cargo(), this.fuel);
+    return reach(this.cargo(), this.fuel, this.frame.dry);
   }
 
   /** Puts her at the station or round a world, at rest there. */

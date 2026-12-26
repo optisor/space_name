@@ -91,6 +91,34 @@ export type ShipId = keyof typeof SHIPS;
 export const SHIP_IDS = Object.keys(SHIPS) as ShipId[];
 export const isShipId = (v: unknown): v is ShipId => typeof v === 'string' && Object.hasOwn(SHIPS, v);
 
+/** What a mothership is (leasing design, "Bigger motherships"): her hold, tank, engine, weight and bay places before steps, her price and terms, and how big she is drawn against the present one. */
+export interface HullSpec {
+  name: string;
+  /** What she is for, in a few words. */
+  about: string;
+  /** cr, new. */
+  price: number;
+  /** cr a trip rented, and cr a trip with the trips it takes leased to own. */
+  rent: number;
+  lease: readonly [number, number];
+  /** How big she is drawn against the present one. */
+  size: number;
+  /** kg her hold takes, t in her full tank, t·km/s² of her engine, t empty, shuttles she has places for. */
+  hold: number;
+  tank: number;
+  push: number;
+  dry: number;
+  places: number;
+}
+export const HULLS = {
+  standard: { name: 'Mothership', about: 'The one you began with', price: 40_000, rent: 400, lease: [500, 12], size: 1, hold: T.voyage.hold, tank: T.voyage.fuel, push: T.voyage.push, dry: T.voyage.dry, places: 2 },
+  freighter: { name: 'Freighter', about: 'Twice the hold, a bigger tank, a place more', price: 90_000, rent: 900, lease: [1100, 15], size: 1.35, hold: 800_000, tank: 1100, push: 24, dry: 1100, places: 3 },
+  carrier: { name: 'Carrier', about: 'Places for five shuttles', price: 140_000, rent: 1300, lease: [1600, 15], size: 1.5, hold: 600_000, tank: 1200, push: 26, dry: 1300, places: 5 },
+} satisfies Record<string, HullSpec>;
+export type HullId = keyof typeof HULLS;
+export const HULL_IDS = Object.keys(HULLS) as HullId[];
+export const isHullId = (v: unknown): v is HullId => typeof v === 'string' && Object.hasOwn(HULLS, v);
+
 /** What can be bettered on a ship, in steps (ships and money design); steering help is one step. */
 export type PartId = 'engine' | 'tank' | 'legs' | 'hold' | 'steering';
 export const PART_IDS: readonly PartId[] = ['engine', 'tank', 'legs', 'hold', 'steering'];

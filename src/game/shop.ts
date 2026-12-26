@@ -1,7 +1,7 @@
 import { ITEMS, type ItemId } from '../data/items';
 import { BUILD_NAMES, type BuildKind } from '../data/modules';
 import { ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type ArmId, type ArmStep, type ArmSteps, type HerPart, type HerSteps, type Kit } from '../data/prices';
-import { partCost, PARTS, rebuildCost, SHIPS, shipSpec, type PartId, type ShipId } from '../data/ships';
+import { partCost, PARTS, rebuildCost, SHIPS, shipSpec, type HullId, type PartId, type ShipId } from '../data/ships';
 import type { Thing } from './bayPlan';
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
@@ -19,6 +19,8 @@ export interface Buyer {
   /** Machines to build with, wherever you go. */
   stock: Kit;
   her: HerSteps;
+  /** Which mothership she is. */
+  hull: HullId;
   jets: number;
   /** What was bought for each type of machine's arms. */
   arms: ArmSteps;
@@ -47,7 +49,7 @@ const offer = (b: Buyer, name: string, about: string, cost: number | null, get: 
   };
 };
 
-export const places = (b: Buyer): number => herFrame(b.her).places;
+export const places = (b: Buyer): number => herFrame(b.her, b.hull).places;
 
 export function shipOffer(b: Buyer, id: ShipId): Offer {
   const s = SHIPS[id], why = b.fleet.buyRefusal(id, places(b), b.market);
