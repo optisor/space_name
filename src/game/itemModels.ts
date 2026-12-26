@@ -90,8 +90,9 @@ function buildHelmet(t: number, m: ModelMaterials): THREE.Group {
   part(new THREE.SphereGeometry(r, segs, Math.max(5, segs - 4)), shell, g, 0, 0.02, 0.01);
   part(new THREE.SphereGeometry(r + 0.006, segs, 8, Math.PI * 1.2, Math.PI * 0.6, Math.PI * 0.25, Math.PI * 0.4), visor, g, 0, 0.02, 0.01);
   part(new THREE.TorusGeometry(r * 0.72, 0.02, 6, 16), dark(m), g, 0, -r * 0.62, 0.01).rotation.x = Math.PI / 2;
-  if (t >= 2) {
-    for (const x of [-0.08, 0.08]) {
+  {
+    // One small lamp on the plain one, two on the better ones.
+    for (const x of t === 1 ? [0] : [-0.08, 0.08]) {
       part(new THREE.CylinderGeometry(0.026, 0.026, 0.045, 8), m.get(0xfff2c0, { glow: true }), g, x, r * 0.9, -0.07).rotation.x = Math.PI / 2.3;
     }
   }

@@ -11,7 +11,7 @@ describe('helmet lamp', () => {
     expect(lights()).toBe(1);
     const eye = { x: 1, y: 2, z: 3 }, dir = { x: 0, y: 0, z: -1 };
     l.place(eye, dir, true);
-    expect(l.light.intensity).toBe(0); // basic helmet: no lamp
+    expect(l.light.intensity).toBe(0); // no helmet
     l.setRange(30);
     l.place(eye, dir, true);
     expect(l.light.intensity).toBe(T.equip.lamp.intensity);

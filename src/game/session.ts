@@ -99,6 +99,7 @@ import { GroundItems, groundItemAt, itemSpot, loadPickups, pileSpots, stowItem, 
 import { GroundItemsView } from './groundItemsView';
 import { Helmet, Sway, airTemp, coldOf, sunSeen, type HelmetInput } from './helmet';
 import { HelmetLamp } from './helmetLamp';
+import { LanderLights, LightSwitch } from './landerLights';
 import { HelmetView, type GlassState } from './helmetView';
 import { Wiper, glassHalf } from './visorWipe';
 import { Input, moveInput } from './input';
@@ -492,6 +493,11 @@ export class GameSession {
   private readonly fpGait = new Gait();
   /** The helmet lamp: one spotlight for the whole visit, dark when off. */
   private lamp: HelmetLamp | null = null;
+  /** The lander's lights, and what turns each on: by itself in the dark, or L (lights design). */
+  private landerLights: LanderLights | null = null;
+  private readonly lampSwitch = new LightSwitch();
+  private readonly landerSwitch = new LightSwitch();
+  private lightsTold = false;
   /** The built machines and hatches in the scene, with the hatch screens and the leak marker. */
   private baseView: BaseView | null = null;
   /** Build mode and its ghost, made at the start of each visit. */
@@ -1378,6 +1384,7 @@ export class GameSession {
     const old: THREE.Object3D | null = this.landerModel, lander = buildLander(this.ship.id, this.ship.parts), F = this.flightScene!;
     lander.add(F.flame, F.jets);
     F.setShip(this.ship.id);
+    this.landerLights?.setShip(this.ship.id);
     setLegs(lander, this.ship.bent);
     if (old) {
       lander.visible = old.visible;
@@ -1624,6 +1631,7 @@ export class GameSession {
     this.auto = null;
     this.flying = new Flying(this.ship, this.flyHost, p.meta.landingAreas);
     this.flightScene = new FlightScene((o, k) => s.addObject(o, k), (o) => s.detachObject(o), typeOf(p).surface[2]);
+    this.landerLights = new LanderLights((o, k) => s.addObject(o, k));
     this.buildShip();
     // Aboard the lander the light stays as it is (mines design, 1): the cabin does not read the light grid.
     this.cockpit = new Cockpit((o, key) => s.addObject(o, key, { light: false }), (o) => s.removeObject(o));
@@ -1767,6 +1775,8 @@ export class GameSession {
     this.fpArms?.dispose();
     this.fpArms = null;
     this.lamp = null;
+    this.landerLights?.dispose();
+    this.landerLights = null;
     this.planet = null;
     await this.saves.flush();
   }
@@ -2648,6 +2658,7 @@ export class GameSession {
     }
     // The autopilot is asked for on the ground and in the air alike.
     if (this.aboard && (a === 'autoFast' || a === 'autoSave')) return this.askAuto(a === 'autoFast' ? 'fast' : 'save');
+    if (a === 'lights') return this.switchLights();
     // At the controls the keys fly the ship and do nothing else.
     if (this.flying.up && a !== 'debug') return;
     if (this.build?.open && this.buildKey(a)) return;
@@ -6364,8 +6375,31 @@ export class GameSession {
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
       fp.wipe(this.wiper.t);
     }
-    this.lamp?.place(eye, this.dir, !this.aboard && !this.over);
+    this.placeLights(eye);
     this.placeMuzzle(shoulder);
+  }
+
+  /** The helmet's lamp and the lander's lights, by the daylight where each is. */
+  private placeLights(eye: Readonly<Vec3>): void {
+    const day = (x: number, y: number, z: number): number => this.sun * this.scene.lightAt(x, y, z).day;
+    const f = this.flying, p = f.pose, m = this.landerModel, out = !this.aboard && !this.over;
+    this.lampSwitch.look(day(eye.x, eye.y, eye.z));
+    this.landerSwitch.look(f.up ? this.sun : day(p.x, p.y + 3, p.z));
+    this.lamp?.place(eye, this.dir, out && this.lampSwitch.on);
+    if (!m) return;
+    // No lights without shadows through the rock into a mine under it.
+    const under = out && eye.y < p.y - 1 && this.scene.lightAt(eye.x, eye.y, eye.z).day < 0.1;
+    this.landerLights?.place(m, { on: this.landerSwitch.on && f.mode !== 'away' && !under, seen: m.visible, up: f.mode !== 'ground' });
+    if (this.lightsTold || !(this.aboard ? this.landerSwitch : this.lampSwitch).on || this.over || this.choosing) return;
+    this.lightsTold = true;
+    this.onMessage('L: lights off or on');
+  }
+
+  /** L: the lander's lights from its seat, your helmet's lamp on foot. */
+  private switchLights(): void {
+    if (this.aboard) return this.onMessage(`Lander’s lights ${this.landerSwitch.press() ? 'on' : 'off'}`);
+    if (!this.kit.stats().lampRange) return this.onMessage('No lamp: you wear no helmet');
+    this.onMessage(`Helmet lamp ${this.lampSwitch.press() ? 'on' : 'off'}`);
   }
 
   /** Seated: the clamped head turn, eased toward a focused screen's pose and back. */

@@ -58,7 +58,7 @@ describe('equipment screen contents', () => {
     expect(row('Air')).toMatchObject({ before: null, after: '10 min', change: '' });
     expect(row('Step-up')).toMatchObject({ before: '0.55 m', after: `${T.equip.bare.stepUp} m`, change: 'down' });
     expect(row('Walk speed').after).toBe(`${(T.onFoot.walk * T.equip.bare.speed).toFixed(1)} m/s`);
-    expect(row('Lamp').after).toBe('none');
+    expect(row('Lamp').after).toBe('8 m');
     expect(statRows(statsOf(me), statsOf(me), 0)[0].after).toBe('no limit');
   });
 

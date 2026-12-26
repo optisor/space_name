@@ -146,6 +146,7 @@ which of them you go on. The old saves are kept beside the new one.
 | F | The block or ore lump you aim at (its name and mass show under the crosshair) hops onto a belt within 4 m of you, else goes into the mule within 8 m, else stays where it lies; the prompt says which ("F: onto the belt", "F: into the mule"). A tool, pack or charge you aim at goes to a free hand, the belt or the backpack. Aimed at a body with the mule within 8 m, load the body onto the mule |
 | R | Swap the laser's battery pack (2 s) for the fullest one in your hands, belt or backpack |
 | Z | Wipe the dust off your helmet's glass (your left hand also does it by itself once it is dusty) |
+| L | Lights off or on: your helmet's lamp on foot, the lander's lights aboard. In the dark they go on by themselves |
 | G | Mule: stay or follow |
 | J | Mule jumps (with jets), to the shortest spot it can't drive to |
 | E | Board the lander or step out; beside a body, open its kit on the equipment screen |
@@ -295,7 +296,7 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   | Slot | Tier 1 | Tier 2 | Tier 3 |
   |---|---|---|---|
   | Suit (carrying) | Slim suit, 300 N | Miner's suit, 400 N | Hard suit, 550 N |
-  | Helmet | Visor | Lamp to 15 m | Lamp to 30 m and a visor reading of the aimed block and what lies 3 m behind |
+  | Helmet | Lamp to 8 m | Lamp to 15 m | Lamp to 30 m and a visor reading of the aimed block and what lies 3 m behind |
   | Breathing pack | 10 min | 20 min | 40 min |
   | Jetpack | 3 s, +5 m/s² | 5 s, +6 m/s² | 8 s, +8 m/s² |
   | Backpack | 60 kg | 120 kg | 200 kg |
@@ -307,6 +308,9 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   picture onto the body to wear it and back to storage to take it off; hovering shows what would change. Outside,
   the suit, helmet, breathing pack, jetpack and boots are locked: change them aboard. The suit you wear is the look
   of your astronaut in the shoulder view; in first person you see your suited arms holding what is in your hands.
+- **Lights.** Every helmet has a lamp, and the lander has lights that flood the ground under it and light the land ahead,
+  also as seen from the seat. They go on by themselves at night and underground and off by day; L switches them. After
+  landing the lander's stay on in the dark, so you find your way back.
 - **The hold and your own inventory.** Aboard, Tab has a Hold tab beside the Locker, Backpack and Mule (when it
   stands within 10 m of the lander): every block and ore lump the lander holds, as pictures with a count and a mass,
   and a fill bar out of 40 t. Drag a stack onto another tab to move it; a stack of more than one asks how many with

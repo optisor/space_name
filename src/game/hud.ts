@@ -95,7 +95,7 @@ export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' 
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   const auto = s.auto ? ' · P O: autopilot' : '';
   if (s.auto && s.auto !== 'can') return `Autopilot: ${s.auto === 'fast' ? 'fast' : 'saving fuel'} · any flying key: you fly · V: view`;
-  if (s.flying) return `Space: engine · W S A D: tilt · Q E: turn${auto} · V: view`;
+  if (s.flying) return `Space: engine · W S A D: tilt · Q E: turn${auto} · L: lights · V: view`;
   if (s.aboard && s.call) return `${s.call} · E: step out`;
   if (s.aboard) return `E: step out · click a screen · hold Space: take off${auto} · V: look from outside`;
   if (s.mend) return s.mend;
