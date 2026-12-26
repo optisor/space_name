@@ -392,7 +392,7 @@ describe('the shuttle’s fuel on a planet', () => {
   });
 
   it('pays what money does not cover of that rent with ore from her stores', () => {
-    const s = crashing(100), rent = SHIPS[cheapestLander()].rent;
+    const rent = SHIPS[cheapestLander()].rent, s = crashing(rent / 2);
     for (let i = 0; i < 1000; i++) s.stores.add({ kind: 'ore', slot: 1 }, 1000);
     const kg = s.stores.kg();
     crash(s);
