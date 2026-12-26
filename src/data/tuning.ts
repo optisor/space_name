@@ -75,6 +75,14 @@ export const TUNING = {
     reach: 15,               // m from the maker to the ship's middle
     kgPerS: 4,               // it pumps
   },
+  // The cargo launcher (cargo launcher design): shoots pods of what belts bring it into orbit.
+  launcher: {
+    podKg: 10_000,           // kg a pod takes
+    kWhPerT: 1,              // kWh a launch takes for each t in the pod: a full one 37 s at full power
+    idle: 20,                // s without anything new after which a pod goes as it is
+    up: 1.5,                 // m a belt's end may lie over or under its floor
+    sky: 120,                // m over its top looked through for something in the way
+  },
   // A base while nobody is at it (flight design, part 3).
   away: {
     most: 8 * 3600,          // s of its time alone that are run through at most

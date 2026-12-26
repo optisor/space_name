@@ -27,6 +27,7 @@ import type { PlanetData } from './planetgen/generate';
 import { HttpBlobStore } from './store/httpBlobStore';
 import { DigStore, openIdbKv } from './voxel/store';
 import { PauseMenu, wantsPauseMenu } from './game/pauseMenu';
+import { gatherWords } from './game/launcher';
 import { joinGames, newJourney, oldGames, type OldGame } from './game/joinGames';
 import { siteEmpty, siteInfo } from './game/journey';
 import { Mothership, StationScreen, StoreScreen, TradeScreen, type HerSelf, type CrewCard, type ShuttleCard } from './game/mothership';
@@ -548,13 +549,17 @@ function lost(at: { name: string }): void {
 /** The mothership's screen, over the world she circles (flight design, part 2). */
 async function mothership(note: string): Promise<void> {
   behind();
-  const at = session.mothership.at, screen = new Mothership(menu, {
-    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => session.saveNow(), work: myWork, survey: () => session.surveys.report(at.id), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n), team: crewCards, lead: (i) => session.choose(i),
+  // The pods that circle this world come aboard first, and more of them whenever her hold has room again.
+  const at = session.mothership.at, pods = gatherWords(session.gatherPods()), screen = new Mothership(menu, {
+    planet: at.id, name: at.name, aboard: session.loads, crew: session.crewLeft, her: her(), changed: () => {
+      session.gatherPods();
+      session.saveNow();
+    }, work: myWork, survey: () => session.surveys.report(at.id), pictures, shuttles: shuttleCards, use: (n) => session.useShuttle(n), team: crewCards, lead: (i) => session.choose(i),
     open: async (id) => {
       const { p } = await readPlanet(id);
       return { p, own: id === session.openPlanet ? session.placesHere() : await groundPlaces(id, p) };
     },
-  }, [note, session.laws.duties(session.mothership.time)].filter(Boolean).join(' · '));
+  }, [note, pods, session.laws.duties(session.mothership.time)].filter(Boolean).join(' · '));
   screen.onLeave = () => void leave();
   screen.onAway = () => void fly();
   screen.onSurvey = () => readSurvey(at.id, () => void mothership(''));

@@ -14,6 +14,7 @@ import { Fleet } from './fleet';
 import { Gear } from './gear';
 import { Surveys } from './groundSurvey';
 import type { SavedGroundItem } from './groundItems';
+import { orbitsFrom, orbitsJSON, type Orbits } from './launcher';
 import { Market } from './market';
 import { Mule } from './mule';
 import { MAX_MULE_JETS, MULE_JETS_FITTED } from './muleJets';
@@ -73,6 +74,8 @@ export interface JourneyRecord {
   memory: Memory;
   /** The ground surveys you bought, and what your digging says of them. */
   surveys: Surveys;
+  /** What the launchers shot up and nobody took in yet, by world; nothing in a journey from before there were any. */
+  orbits: Orbits;
   /** Why the journey is over, or null; when the last of the crew died it is over too. */
   ended: string | null;
 }
@@ -134,7 +137,7 @@ function armSteps(j: unknown): ArmSteps {
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
     ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
-    contracts: r.contracts.toJSON(), memory: r.memory.toJSON(), surveys: r.surveys.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
+    orbits: orbitsJSON(r.orbits), contracts: r.contracts.toJSON(), memory: r.memory.toJSON(), surveys: r.surveys.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
 
@@ -159,7 +162,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       fleet: o.fleet === undefined ? Fleet.start() : Fleet.fromJSON(o.fleet), 
       stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
       her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),
-      arms: armSteps(o.arms),
+      arms: armSteps(o.arms), orbits: orbitsFrom(o.orbits),
       jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts), memory: Memory.fromJSON(o.memory),
     };
     // Every pack an item refers to is owned, and is in one place.

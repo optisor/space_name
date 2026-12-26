@@ -15,6 +15,7 @@ export const MACHINE_PRICES: Readonly<Record<BuildKind, { cr: number; n: number 
   belt: { cr: 30, n: 10 }, upbelt: { cr: 50, n: 10 }, fork: { cr: 40, n: 1 }, lift: { cr: 500, n: 1 }, biglift: { cr: 1200, n: 1 },
   venttap: { cr: 500, n: 1 }, fuelmaker: { cr: 800, n: 1 }, enricher: { cr: 1200, n: 1 }, yardarm: { cr: 2500, n: 1 },
   railcrane: { cr: 1500, n: 1 }, rail: { cr: 400, n: 1 },
+  launcher: { cr: 10_000, n: 1 },
   smr: { cr: 2500, n: 1 }, bigreactor: { cr: 12_000, n: 1 },
 };
 

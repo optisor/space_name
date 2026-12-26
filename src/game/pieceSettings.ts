@@ -1,7 +1,7 @@
 import type { BuildKind } from '../data/modules';
 
 /** Per-piece settings (equipment screens): the data behind each screen's controls. Pure: no Three.js. */
-export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift' | 'reactor' | 'enricher' | 'yard' | 'fuelmaker';
+export type ScreenKind = 'battery' | 'solar' | 'extractor' | 'generator' | 'storage' | 'lift' | 'reactor' | 'enricher' | 'yard' | 'fuelmaker' | 'launcher';
 export type Priority = 'normal' | 'high' | 'low';
 export type BatteryMode = 'both' | 'charge' | 'give';
 export type TakesIn = 'any' | 'ore' | 'blocks';
@@ -18,9 +18,11 @@ export interface LiftSettings { kind: 'lift'; waitsAt: WaitsAt }
 export interface ReactorSettings { kind: 'reactor'; run: boolean; limit: 1 | 0.75 | 0.5 | 0.25 }
 export interface EnricherSettings { kind: 'enricher'; on: boolean; priority: Priority }
 export interface FuelMakerSettings { kind: 'fuelmaker'; on: boolean; priority: Priority }
+/** A cargo launcher (cargo launcher design): its priority is for power and, as a store's, for what a fork sends it. */
+export interface LauncherSettings { kind: 'launcher'; on: boolean; priority: Priority }
 /** A storage yard (storage yard design): its priority is a store's (material network); its power is a lift's, first of all. */
 export interface YardSettings { kind: 'yard'; mode: StoreMode; priority: Priority }
-export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings | ReactorSettings | EnricherSettings | YardSettings | FuelMakerSettings;
+export type PieceSettings = BatterySettings | SolarSettings | ExtractorSettings | GeneratorSettings | StorageSettings | LiftSettings | ReactorSettings | EnricherSettings | YardSettings | FuelMakerSettings | LauncherSettings;
 export type SettingsOf<K extends ScreenKind> = Extract<PieceSettings, { kind: K }>;
 /** One control row: its key in the record, its label, its choices in order; the first is the default. */
 export interface SettingRow { key: string; label: string; choices: readonly { value: SettingValue; label: string }[] }
@@ -65,6 +67,7 @@ export const SETTING_ROWS: { readonly [K in ScreenKind]: readonly SettingRow[] }
   enricher: [POWER, PRIORITY],
   yard: [STORE_MODE, PRIORITY],
   fuelmaker: [POWER, PRIORITY],
+  launcher: [POWER, PRIORITY],
 };
 
 const makeDefault = (kind: ScreenKind): PieceSettings => {
@@ -85,6 +88,7 @@ export const DEFAULTS: { readonly [K in ScreenKind]: Readonly<SettingsOf<K>> } =
   enricher: makeDefault('enricher') as EnricherSettings,
   yard: makeDefault('yard') as YardSettings,
   fuelmaker: makeDefault('fuelmaker') as FuelMakerSettings,
+  launcher: makeDefault('launcher') as LauncherSettings,
 };
 
 /** 0 for high, 1 for normal, 2 for low. */
@@ -122,7 +126,7 @@ function today(kind: ScreenKind, j: object): Record<string, unknown> {
  */
 export function screenKind(kind: BuildKind): ScreenKind | null {
   switch (kind) {
-    case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': case 'enricher': case 'fuelmaker': return kind;
+    case 'battery': case 'solar': case 'extractor': case 'generator': case 'storage': case 'lift': case 'enricher': case 'fuelmaker': case 'launcher': return kind;
     case 'venttap': return 'extractor';
     case 'biglift': return 'lift';
     case 'yardarm': case 'railcrane': return 'yard';

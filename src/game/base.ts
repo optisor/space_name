@@ -21,6 +21,7 @@ import { DEFAULTS, RANK, screenKind, settingsFromJSON, settingsJSON, validSettin
 import { liftRoomTop, liftSides, liftTop, type StopOpening } from './lift';
 import { SECTION, Yard, isYard, specOf, type YardMachine } from './yard';
 import { RAIL, padPart, postAt, sectionCells, toYard, trayAt, wireRooms, yardSocket, type YardAt } from './yardPlace';
+import { Launcher, onGrid, skyRefusal } from './launcher';
 import { besideOf, groundUnder, snapSlot, solarRows, type RowPanel, type SolarRows } from './solarRows';
 
 const B = T.base;
@@ -34,7 +35,7 @@ const EPS = 1e-9;
 /** No uranium to feed: the enricher's feed when the caller gives none. */
 const NO_FEED = (): number => 0;
 /** Kit kinds an older record may leave out. */
-const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker', 'railcrane', 'rail'];
+const OLD_KIT: readonly BuildKind[] = ['storage', 'belt', 'pole', 'battery', 'lamp', 'polelamp', 'upbelt', 'lift', 'biglift', 'smr', 'bigreactor', 'enricher', 'venttap', 'yardarm', 'fork', 'fuelmaker', 'railcrane', 'rail', 'launcher'];
 /** Game seconds of breath in 1 kg of oxygen: a real day's 0.84 kg at the suit's time rate (about 2,143). */
 export const BREATH_SECONDS_PER_KG = 86400 / B.breathKgPerDay / B.timeScale;
 /** The lander's oxygen reserve when full, breathing-seconds (cockpit design, 4). */
@@ -60,10 +61,10 @@ export interface PowerReport {
   granted: ReadonlyMap<number, number>; battery: ReadonlyMap<number, number>; solar: ReadonlyMap<number, number>; netOf: ReadonlyMap<number, number>;
 }
 /** What a machine did in the last power step (equipment screens). */
-export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull' | 'noOre' | 'trayFull' | 'noGas' | 'fuelFull';
+export type MachineState = 'running' | 'off' | 'noPower' | 'noIce' | 'noWater' | 'waterFull' | 'oxygenFull' | 'noOre' | 'trayFull' | 'noGas' | 'fuelFull' | 'podEmpty' | 'charged';
 /** A vent tap's line while the vent under it is broken (procedural decor design, 6). */
 export const NO_GAS = 'No gas: the vent is broken';
-const MACHINE_KINDS = ['generator', 'extractor', 'enricher', 'venttap', 'fuelmaker'] as const;
+const MACHINE_KINDS = ['generator', 'extractor', 'enricher', 'venttap', 'fuelmaker', 'launcher'] as const;
 const E = T.enricher, FM = T.fuelMaker;
 
 /** A module in a base part 1 save (version 1). */
@@ -377,6 +378,8 @@ export interface Moving {
   reactor: Entry<ReactorState> | null;
   /** A storage yard's working; it holds nothing while it moves (the session lets its load go first). */
   yard: Entry<Yard> | null;
+  /** A cargo launcher's pod, which goes with it. */
+  launcher: Entry<Launcher> | null;
   settings: Entry<PieceSettings> | null;
   /** A lift's power want and whether it had power (Base.liftWants, liftPowered), put back with it; null for any other piece. */
   lift: { wants: boolean | undefined; ready: boolean } | null;
@@ -521,6 +524,8 @@ export class Base {
   readonly charge = new Map<number, number>();
   /** Each reactor's fuel, heat, SCRAM and radiators' open share, by module id (reactors design). */
   readonly reactors = new Map<number, ReactorState>();
+  /** The cargo launchers' pods, by machine id (cargo launcher design). */
+  readonly launchers = new Map<number, Launcher>();
   /** Each storage yard's working, by module id (storage yard design). */
   readonly yards = new Map<number, Yard>();
   /** Whether each yard's arm wants power, set by the session as the lifts' are, and the yards that had it, or could. */
@@ -718,6 +723,7 @@ export class Base {
       this.radiatorsDue = true;
     }
     if (isYard(mod.kind)) this.yards.set(mod.id, new Yard(specOf(mod)));
+    if (mod.kind === 'launcher') this.launchers.set(mod.id, new Launcher());
     this.revision++;
     return mod;
   }
@@ -749,6 +755,7 @@ export class Base {
     this.charge.delete(id);
     this.reactors.delete(id);
     this.yards.delete(id);
+    this.launchers.delete(id);
     this.yardWants.delete(id);
     this.settingsMap.delete(id);
     this.dustMap.delete(id);
@@ -1137,7 +1144,7 @@ export class Base {
       if (w.a === id || w.b === id) wires.push({ index: i, wire: w });
     });
     const lift = p.kind === 'lift' ? { wants: this.liftWants.get(id), ready: this.liftReady.has(id) } : null;
-    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), reactor: takeEntry(this.reactors, id), yard: takeEntry(this.yards, id), settings: takeEntry(this.settingsMap, id), lift };
+    const mv: Moving = { piece: p, index, wires, store: takeEntry(this.stores, id), charge: takeEntry(this.charge, id), reactor: takeEntry(this.reactors, id), yard: takeEntry(this.yards, id), launcher: takeEntry(this.launchers, id), settings: takeEntry(this.settingsMap, id), lift };
     list.splice(index, 1);
     this.dropWires(id);
     if (lift) {
@@ -1161,6 +1168,7 @@ export class Base {
     if (mv.charge) putEntry(this.charge, mv.charge.index, id, mv.charge.value);
     if (mv.reactor) putEntry(this.reactors, mv.reactor.index, id, mv.reactor.value);
     if (mv.yard) putEntry(this.yards, mv.yard.index, id, mv.yard.value);
+    if (mv.launcher) putEntry(this.launchers, mv.launcher.index, id, mv.launcher.value);
     if (mv.settings) putEntry(this.settingsMap, mv.settings.index, id, mv.settings.value);
     if (mv.lift) {
       if (mv.lift.wants !== undefined) this.liftWants.set(id, mv.lift.wants);
@@ -1185,6 +1193,7 @@ export class Base {
     if (mv.store) this.stores.set(id, mv.store.value);
     if (mv.charge) this.charge.set(id, mv.charge.value);
     if (mv.reactor) this.reactors.set(id, mv.reactor.value);
+    if (mv.launcher) this.launchers.set(id, mv.launcher.value);
     if (mv.settings) this.settingsMap.set(id, mv.settings.value);
     const dust = this.dustOf(old);
     this.dustMap.delete(old);
@@ -1552,6 +1561,8 @@ export class Base {
     }
     const yards = [...this.yards].map(([id, y]): unknown => y.toJSON(id));
     if (mv?.yard) yards.splice(mv.yard.index, 0, mv.yard.value.toJSON(pieceId(mv.piece)));
+    const launchers = [...this.launchers].map(([id, l]): unknown => l.toJSON(id));
+    if (mv?.launcher) launchers.splice(mv.launcher.index, 0, mv.launcher.value.toJSON(pieceId(mv.piece)));
     const settings: { id: number; s: Record<string, SettingValue> }[] = [];
     for (const e of settingsAll) {
       const s = settingsJSON(e.s);
@@ -1574,6 +1585,7 @@ export class Base {
       ...(settings.length ? { settings } : {}),
       ...(reactors.length ? { reactors } : {}),
       ...(yards.length ? { yards } : {}),
+      ...(launchers.length ? { launchers } : {}),
       ...(this.dustMap.size ? { dust: [...this.dustMap].map(([id, share]) => ({ id, share })) } : {}),
       ...(this.theirs.size ? { theirs: [...this.theirs] } : {}),
       legacyPower: this.legacyPower,
@@ -1617,6 +1629,7 @@ export class Base {
         if (m.kind === 'battery') b.charge.set(id, 0);
         if (isReactor(m.kind)) b.reactors.set(id, newReactor());
         if (isYard(m.kind)) b.yards.set(id, new Yard(specOf(b.modules[b.modules.length - 1])));
+        if (m.kind === 'launcher') b.launchers.set(id, new Launcher());
       };
       if (o.v === 1) {
         for (const m of o.modules as Partial<ModuleJSONv1>[]) {
@@ -1760,6 +1773,17 @@ export class Base {
             if (!b.yards.has(id) || seen.has(id)) throw bad();
             seen.add(id);
             b.yards.set(id, Yard.fromJSON(e, specOf(b.get(id)!)));
+          }
+        }
+        // Cargo launchers (cargo launcher design): one with no entry is empty.
+        if (o.launchers !== undefined) {
+          if (!Array.isArray(o.launchers)) throw bad();
+          const seen = new Set<number>();
+          for (const e of o.launchers as { id?: unknown }[]) {
+            const id = e && typeof e === 'object' ? (e.id as number) : NaN;
+            if (!b.launchers.has(id) || seen.has(id)) throw bad();
+            seen.add(id);
+            b.launchers.set(id, Launcher.fromJSON(e));
           }
         }
         if (o.theirs !== undefined) {
@@ -1924,18 +1948,21 @@ export class Base {
         if (s.on && this.oxygen < s.keepAt * B.oxygenMaxKg - EPS) active.add(m.id);
       } else if (m.kind === 'fuelmaker') {
         if (this.setting(m.id, 'fuelmaker').on && this.shipFuel < FM.tankKg - EPS) active.add(m.id);
+      } else if (m.kind === 'launcher') {
+        // Its coils charge for what is in the pod.
+        if (this.setting(m.id, 'launcher').on && !this.launchers.get(m.id)!.charged) active.add(m.id);
       }
     }
     // The active machines that can get power: joined to a network with a source giving power now, a switched-on solar
     // array in sun or a running reactor (machines never draw on batteries).
-    const fed = { generator: 0, extractor: 0, enricher: 0, venttap: 0, fuelmaker: 0 };
+    const fed = { generator: 0, extractor: 0, enricher: 0, venttap: 0, fuelmaker: 0, launcher: 0 };
     if (panelKW > 0 || reactorOn) {
       const net = networkOf(this), lit = new Set<number>();
       for (const m of this.modules) {
         if (m.kind === 'solar' ? panelKW > 0 && this.setting(m.id, 'solar').on : (offer.get(m.id) ?? 0) > 0) lit.add(net.get(m.id)!);
       }
       for (const m of this.modules) {
-        if ((m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && m.kind !== 'fuelmaker') || !active.has(m.id)) continue;
+        if ((m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && m.kind !== 'fuelmaker' && m.kind !== 'launcher') || !active.has(m.id)) continue;
         const p = machineAt(m);
         if (!p) continue;
         if (legacy) {
@@ -1974,6 +2001,9 @@ export class Base {
             kw = Math.min(MODULES.enricher.kw, (Math.min(room, this.fuelHopper) * E.kWhPerKg) / hours / Math.max(1, fed.enricher));
           } else if (kind === 'fuelmaker') {
             kw = Math.min(MODULES.fuelmaker.kw, (Math.min(FM.tankKg - this.shipFuel, this.water) * FM.kWhPerKg) / hours / Math.max(1, fed.fuelmaker));
+          } else if (kind === 'launcher') {
+            const l = this.launchers.get(m.id)!;
+            kw = Math.min(MODULES.launcher.kw, (l.need() - l.charge) / hours);
           } else if (kind === 'venttap') {
             const room = this.setting(m.id, 'extractor').stopAt * B.waterMaxKg - this.water;
             kw = Math.min(MODULES.venttap.kw, (MODULES.venttap.kw * room) / (T.decor.vent.kgPerH * hours) / Math.max(1, fed.venttap));
@@ -2034,6 +2064,8 @@ export class Base {
     const burnt = Math.min(this.water, FM.tankKg - this.shipFuel, (fuelKW * hours) / FM.kWhPerKg);
     this.water = Math.max(0, this.water - burnt);
     this.shipFuel += burnt;
+    // Each launcher's coils take what it was given (cargo launcher design).
+    for (const [id, l] of this.launchers) l.charge = Math.min(l.need(), l.charge + (r.granted.get(id) ?? 0) * hours);
     // The enrichers (reactors design): fuel made from what they were given, into the shared tray. At arrivesAt kg made
     // in all, the big reactor arrives in the kit (once per base).
     let enrKW = 0;
@@ -2058,7 +2090,7 @@ export class Base {
     const machines: Machine[] = [];
     const count: Partial<Record<ModuleKind, number>> = {};
     for (const m of this.modules) {
-      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && m.kind !== 'fuelmaker' && !isReactor(m.kind)) continue;
+      if (m.kind !== 'solar' && m.kind !== 'generator' && m.kind !== 'extractor' && m.kind !== 'enricher' && m.kind !== 'venttap' && m.kind !== 'fuelmaker' && m.kind !== 'launcher' && !isReactor(m.kind)) continue;
       const g = r.granted.get(m.id) ?? 0;
       let text: string;
       if (m.kind === 'solar') text = !this.setting(m.id, 'solar').on ? 'Switched off' : panelKW > EPS ? kw(dusty(m.id)) : 'No sun';
@@ -2081,6 +2113,11 @@ export class Base {
         const st: MachineState = !this.setting(m.id, 'fuelmaker').on ? 'off' : !active.has(m.id) ? 'fuelFull' : g > EPS ? 'running' : this.water <= EPS ? 'noWater' : 'noPower';
         states.set(m.id, st);
         text = st === 'off' ? 'Switched off' : st === 'fuelFull' ? 'Fuel ready' : st === 'running' ? `Making fuel · ${kw(g)}` : st === 'noWater' ? 'No water' : 'No power';
+      } else if (m.kind === 'launcher') {
+        const l = this.launchers.get(m.id)!;
+        const st: MachineState = !this.setting(m.id, 'launcher').on ? 'off' : l.pod.empty() ? 'podEmpty' : g > EPS ? 'running' : l.charged ? 'charged' : 'noPower';
+        states.set(m.id, st);
+        text = st === 'off' ? 'Switched off' : st === 'podEmpty' ? 'Waiting for cargo' : st === 'running' ? `Charging · ${kw(g)}` : st === 'charged' ? 'Charged' : 'No power';
       } else if (m.kind === 'venttap') {
         const s = this.setting(m.id, 'extractor');
         const st: MachineState = !s.on ? 'off' : !this.ventGas(m.x, m.z) ? 'noGas' : !active.has(m.id) ? 'waterFull' : g > EPS ? 'running' : 'noPower';
@@ -2853,7 +2890,7 @@ export function userPoint(base: Base, id: number): Vec3 | null {
   if (lift) return liftSocket(lift);
   const m = base.get(id);
   if (m && isYard(m.kind)) return accessPoint(m);
-  return m && (m.kind === 'generator' || m.kind === 'extractor' || m.kind === 'enricher' || m.kind === 'venttap' || m.kind === 'fuelmaker') ? { x: m.x, y: m.y + 1, z: m.z } : null;
+  return m && (m.kind === 'generator' || m.kind === 'extractor' || m.kind === 'enricher' || m.kind === 'venttap' || m.kind === 'fuelmaker' || m.kind === 'launcher') ? { x: m.x, y: m.y + 1, z: m.z } : null;
 }
 
 /**
@@ -3370,6 +3407,7 @@ function hullBlocked(kind: ModuleKind, x: number, y: number, z: number, yaw: num
  */
 export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: PlaceEnv, row?: RowJoin): Placement {
   const out: Placement = { kind, x: aim.x, y: aim.y, z: aim.z, yaw: wrap(yaw), legs: [0, 0, 0, 0], why: null };
+  if (kind === 'launcher') Object.assign(out, onGrid(aim.x, aim.z, yaw));
   const fail = (why: string): Placement => {
     out.why = why;
     return out;
@@ -3391,6 +3429,8 @@ export function plan(base: Base, kind: ModuleKind, aim: Vec3, yaw: number, env: 
   out.legs = ground.slice(0, 4).map((g) => y - g);
   if (ground.some((g) => y - g > B.legMax + LEG_TOL)) return fail('Too steep');
   if (hullBlocked(kind, out.x, y, out.z, out.yaw, env.world)) return fail('Blocked');
+  const shut = kind === 'launcher' ? skyRefusal(env.world, out.x, y + MODULES.launcher.height, out.z) : null;
+  if (shut) return fail(shut);
   // A pole or lamp under, in or over its footprint, between its feet and its top.
   const feet = y - Math.max(0, ...out.legs), roof = y + MODULES[kind].height;
   if (base.lifts.some((l) => l.y0 < roof && liftRoomTop(l) + 1 > feet && own.some((r) => overlap(r, liftRect(l))))) return fail(LIFT_HERE);

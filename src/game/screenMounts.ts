@@ -38,6 +38,8 @@ const MOUNTS: { readonly [K in ModuleKind]: ScreenMount } = {
   venttap: { x: -1.03, y: 1.0, z: 0, yaw: -Math.PI / 2 },
   // The fuel maker's −z face, under its tanks.
   fuelmaker: { x: 0, y: 0.75, z: -MODULES.fuelmaker.half.z - 0.01, yaw: Math.PI },
+  // The launcher's, on its hopper house's −z face.
+  launcher: { x: 0, y: 1.2, z: -MODULES.launcher.half.z - 0.01, yaw: Math.PI },
   // The storage yard's, on its control post's +z face, at the pad's edge.
   yardarm: { x: SMALL_YARD.post.x, y: 1.36, z: SMALL_YARD.post.z + POST.half + 0.01, yaw: 0 },
   railcrane: { x: CRANE.post.x, y: 1.36, z: CRANE.post.z + POST.half + 0.01, yaw: 0 },

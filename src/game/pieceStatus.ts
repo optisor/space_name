@@ -10,6 +10,7 @@ import { SETTING_ROWS, type ScreenKind } from './pieceSettings';
 import type { ScreenLine } from './screens';
 import { yardRoom } from './yard';
 import { yardLine } from './yardWork';
+import { launcherLine } from './launcher';
 
 /** Each piece's status text for its screens (equipment screens). Pure: no Three.js. */
 export interface StatusWorld {
@@ -21,6 +22,8 @@ export interface StatusWorld {
   holdUranium?: number;
   /** The ship a fuel maker's hose is on: its tank's share, or null with none in reach. */
   hosed?(id: number): number | null;
+  /** kg in pods that wait in orbit of this world. */
+  inOrbit?(): number;
   nameOf(item: ItemKind): string;
   armDoing(unit: number): ArmDoing;
   /** A lift's cage and stops as the session has them. */
@@ -242,6 +245,18 @@ function fuelMaker(base: Base, id: number, w: StatusWorld, title: ScreenLine): P
   return { kind: 'fuelmaker', name: '', world: [title, state, fuel, ship], full: [state, fuel, ship, water] };
 }
 
+/** A cargo launcher (cargo launcher design): what it does, its pod, and the pods that wait in orbit. */
+function launcher(base: Base, id: number, w: StatusWorld, title: ScreenLine): PieceStatus {
+  const l = base.launchers.get(id)!, kg = l.pod.kg(), need = l.need(), kw = base.power.granted.get(id) ?? 0, state: ScreenLine = launcherLine(base, id);
+  const pod: ScreenLine = { text: `Pod ${formatMass(kg)}`, bar: Math.min(1, kg / T.launcher.podKg) };
+  const coils: ScreenLine = { text: need > 0 ? `Charge ${Math.round(Math.min(1, l.charge / need) * 100)}%` : 'Charge: nothing to shoot', bar: need > 0 ? Math.min(1, l.charge / need) : 0 };
+  const waits = w.inOrbit?.() ?? 0, orbit: ScreenLine = waits > 0 ? { text: `${formatMass(waits)} wait in orbit: her hold is full`, warn: true } : { text: 'The mothership takes the pods in' };
+  const full: ScreenLine[] = [state, { text: `Using ${kw1(kw)}` }, pod, coils];
+  for (const s of l.pod.stacks.slice(0, 4)) full.push({ text: `${w.nameOf(s.item)} × ${s.count}` });
+  full.push(orbit, { text: netLine(base, id) });
+  return { kind: 'launcher', name: '', world: [title, state, pod, coils], full };
+}
+
 /** A vent tap: the extractor's screen with no ice, its running line the water it makes. */
 function ventTap(base: Base, id: number, title: ScreenLine): PieceStatus {
   // Switched off shows as off, whatever the last power step found.
@@ -281,6 +296,7 @@ export function pieceStatus(base: Base, id: number, w: StatusWorld): PieceStatus
     case 'reactor': s = reactor(base, id, title); break;
     case 'enricher': s = enricher(base, id, w, title); break;
     case 'fuelmaker': s = fuelMaker(base, id, w, title); break;
+    case 'launcher': s = launcher(base, id, w, title); break;
     case 'yard': s = yard(base, id, w, title); break;
     default: s = lift(base, base.getLift(id)!, w, title);
   }

@@ -7,6 +7,7 @@ import { RADIATORS, isReactor } from './reactor';
 import { machineMount, screenMount, type ScreenMount } from './screenMounts';
 import { SMALL_YARD, specOf, type YardSpec } from './yard';
 import { buildCrane, buildYard, type YardModel } from './yardModel';
+import { buildLauncher, type LauncherModel } from './launcherModel';
 
 const B = T.base, PM = T.power.model, PC = T.power.colours;
 /** Colours: hull panels, trim, dark parts, solar cells, tanks, the lit marks, the hatch's door and the storage unit's body. */
@@ -39,6 +40,8 @@ export interface ModuleModel {
   dustLook?: number;
   /** A storage yard's moving parts, posed by the session. */
   yard?: YardModel;
+  /** A cargo launcher's lights and pod, posed by the session. */
+  launcher?: LauncherModel;
 }
 
 /** A reactor's light by its screen: green running, amber hot, dark shut down; one shown at a time. */
@@ -91,6 +94,7 @@ export const BUILD_VIEW: Readonly<Record<BuildKind, readonly [number, number, nu
   yardarm: [1.1, 0.5, 1.2],
   // The rail crane from its tray's end; a section of rail from above.
   railcrane: [1, 0.55, 0.9], rail: [0.9, 1, 1.1],
+  launcher: [-0.9, 0.35, -1.3],
 };
 
 /** An airlock hatch's model: the frame, the door and a status screen on each face (front first). */
@@ -325,7 +329,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   root.add(body);
   let lights: StoreLights | undefined, socket: THREE.Mesh | undefined;
   if (isSource(kind)) socket = mast(body, mats, kind);
-  let cells: THREE.Mesh | undefined, yard: YardModel | undefined;
+  let cells: THREE.Mesh | undefined, yard: YardModel | undefined, launcher: LauncherModel | undefined;
   if (kind === 'solar') cells = solar(body, mats);
   else if (kind === 'extractor') extractor(body, mats);
   else if (kind === 'storage') lights = storage(body, mats);
@@ -335,6 +339,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   else if (kind === 'enricher') enricher(body, mats);
   else if (kind === 'venttap') ventTap(body, mats);
   else if (kind === 'fuelmaker') fuelMaker(body, mats);
+  else if (kind === 'launcher') launcher = buildLauncher(body, mats);
   else if (kind === 'yardarm') yard = buildYard(body, mats);
   else if (kind === 'railcrane') yard = buildCrane(body, mats, specOf({ kind, rails: new Array<boolean>(rails).fill(true) }));
   else generator(body, mats);
@@ -355,6 +360,7 @@ export function buildModule(kind: ModuleKind, mats: ModelMaterials, screen?: THR
   if (rLight) model.reactorLight = rLight;
   if (kind === 'solar') model.screenParts = parts;
   if (cells) model.cells = cells;
+  if (launcher) model.launcher = launcher;
   if (yard) {
     // It stands on its pad, on no legs.
     model.yard = yard;

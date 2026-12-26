@@ -71,7 +71,7 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   const ships: Stood[] = [], targets: Target[] = [], posts: Post[] = [];
   const rects: Rect[] = [
     { x0: -HALL.x, x1: RACK_AT.x + 0.45, z0: RACK_AT.z - 1, z1: RACK_AT.z + 7 * RACK_AT.step + 1 },
-    { x0: CRATES_AT.x - 1.1, x1: HALL.x, z0: CRATES_AT.z - 1.4, z1: CRATES_AT.z + (BUILD_KINDS.length / 2 - 1) * CRATES_AT.step + 1.4 },
+    { x0: CRATES_AT.x - 1.1, x1: HALL.x, z0: CRATES_AT.z - 1.4, z1: CRATES_AT.z + (Math.ceil(BUILD_KINDS.length / 2) - 1) * CRATES_AT.step + 1.4 },
     { x0: -HALL.x, x1: ARMS_AT.x + 0.5, z0: ARMS_AT.z - 0.8, z1: ARMS_AT.z + (ARM_IDS.length - 1) * ARMS_AT.step + 0.8 },
     { x0: MULE_AT.x - 1.1, x1: MULE_AT.x + 1.1, z0: MULE_AT.z - 1.7, z1: MULE_AT.z + 1.7 },
   ];

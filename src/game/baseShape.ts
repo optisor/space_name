@@ -32,6 +32,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   enricher: { hx: MODULES.enricher.half.x, hz: MODULES.enricher.half.z, height: MODULES.enricher.height },
   venttap: { hx: MODULES.venttap.half.x, hz: MODULES.venttap.half.z, height: MODULES.venttap.height },
   fuelmaker: { hx: MODULES.fuelmaker.half.x, hz: MODULES.fuelmaker.half.z, height: MODULES.fuelmaker.height },
+  launcher: { hx: MODULES.launcher.half.x, hz: MODULES.launcher.half.z, height: MODULES.launcher.height },
   yardarm: { hx: MODULES.yardarm.half.x, hz: MODULES.yardarm.half.z, height: MODULES.yardarm.height },
   railcrane: { hx: MODULES.railcrane.half.x, hz: MODULES.railcrane.half.z, height: MODULES.railcrane.height },
   // 4 m of a rail crane's rail, and a leg of its bridge.
@@ -129,6 +130,14 @@ function towerSolid(size: number, lx: number, h: number, lz: number): boolean {
   return h >= TW.clear - TW.beam && (ax >= half - p || az >= half - p);
 }
 
+/** The launcher's parts in its frame (cargo launcher design; launcherModel draws them): its plinth, the drum on it, the tower. */
+export const LAUNCHER = { plinth: 1, drum: 1.9, drumTop: 3, tower: 1.3 } as const;
+function launcherSolid(lx: number, h: number, lz: number): boolean {
+  if (h <= LAUNCHER.plinth) return true;
+  const r = Math.max(Math.abs(lx), Math.abs(lz));
+  return h <= LAUNCHER.drumTop ? r <= LAUNCHER.drum : r <= LAUNCHER.tower;
+}
+
 /**
  * The big reactor's parts in its frame (reactors design; moduleModels draws them): its containment block on -x with a
  * dome over it, its turbine hall in the middle, its radiator field on +x up to the bank's top. Numbers only.
@@ -164,6 +173,7 @@ export function solidIn(kind: ShapeKind, lx: number, h: number, lz: number): boo
   if (kind === 'tower' || kind === 'bigtower') return towerSolid(kind === 'tower' ? 1 : 2, lx, h, lz);
   if (kind === 'bigreactor') return bigReactorSolid(lx, h, lz);
   if (kind === 'smr') return smrSolid(lx, h);
+  if (kind === 'launcher') return launcherSolid(lx, h, lz);
   if (kind === 'solar') return (Math.abs(lx) <= SO.mast && Math.abs(lz) <= SO.mast) || h >= SO.panelLow;
   return true;
 }

@@ -17,6 +17,8 @@ import type { Vec3 } from '../voxel/solidity';
 import type { ScreenLine } from './screens';
 import type { Yard, YardItem } from './yard';
 import { poseYard, type YardModel } from './yardModel';
+import type { Launcher } from './launcher';
+import { poseLauncher } from './launcherModel';
 
 const B = T.base, P = T.power;
 type Add = (o: THREE.Object3D, key: string) => void;
@@ -249,6 +251,12 @@ export class BaseView {
   poseYard(id: number, y: Yard, dt: number, colour: (i: YardItem) => number): void {
     const m = this.yardOf(id);
     if (m) poseYard(m, y, dt, colour, this.mats);
+  }
+
+  /** Shows a cargo launcher as it is now: its coils' charge, and the pod it shot. */
+  poseLauncher(id: number, l: Launcher, dt: number): void {
+    const m = this.shown.get(id)?.model.launcher;
+    if (m) poseLauncher(m, l, dt);
   }
 
   /** A machine's whole model, by its id. */

@@ -15,7 +15,14 @@ import { heldIn, kgIn, type OrderItem, type OrderLine, type Orders } from './ord
 import { RECIPES } from '../data/recipes';
 import { RANK, givesOut, takesIn, takesItem } from './pieceSettings';
 import type { Yard } from './yard';
+import { launcherFed } from './launcher';
 import { itemOf, yardBelts, yardFed } from './yardWork';
+
+/** The machine that takes from the end at index i without an arm, a yard or a launcher; −1 for none. */
+const fedBy = (base: Base, i: number): number => {
+  const yard = yardFed(base, i);
+  return yard >= 0 ? yard : launcherFed(base, i);
+};
 
 const A = T.base.arm;
 const S = T.base.storage;
@@ -578,6 +585,7 @@ export class BaseArms {
 
   private rankOf(key: number): number {
     const b = this.base!;
+    if (b.launchers.has(key)) return RANK[b.setting(key, 'launcher').priority];
     return RANK[b.yards.has(key) ? b.setting(key, 'yard').priority : b.setting(key, 'storage').priority];
   }
 
@@ -721,6 +729,12 @@ export class BaseArms {
       this.tally(key, skip);
       return y.room(itemOf(d), this.wayBlocks, this.wayOreKg);
     }
+    const l = b.launchers.get(key);
+    if (l) {
+      if (!b.setting(key, 'launcher').on) return false;
+      this.tally(key, skip);
+      return l.room(this.wayKg);
+    }
     const store = this.stores.get(key), set = b.setting(key, 'storage');
     if (!store || !takesIn(set.mode) || !takesItem(set.takesIn, d.kind)) return false;
     this.tally(key, skip);
@@ -850,8 +864,8 @@ export class BaseArms {
     for (let i = 0; i < n; i++) this.endOf[i] = this.runEnd(i);
     const kinds = ['builder', 'port'] as const;
     for (let i = 0; i < n; i++) {
-      // An end that feeds a storage yard's tray is the yard's: no arm takes from it.
-      if (!net.isEnd(i) || (this.base && yardFed(this.base, i) >= 0)) continue;
+      // An end that feeds a storage yard's tray or a launcher's foot is that machine's: no arm takes from it.
+      if (!net.isEnd(i) || (this.base && fedBy(this.base, i) >= 0)) continue;
       const p = net.top(i, this.at), y = p.y + half + A.over;
       let owner = NOBODY;
       for (const kind of kinds) {
@@ -871,8 +885,8 @@ export class BaseArms {
     this.sinks = new Int32Array(n).fill(NO_TO);
     for (let i = 0; i < n; i++) {
       if (!net.isEnd(i)) continue;
-      const yard = this.base ? yardFed(this.base, i) : -1;
-      this.sinks[i] = yard >= 0 ? yard : this.owners[i] !== NOBODY ? this.owners[i] : OPEN_END;
+      const own = this.base ? fedBy(this.base, i) : -1;
+      this.sinks[i] = own >= 0 ? own : this.owners[i] !== NOBODY ? this.owners[i] : OPEN_END;
     }
     net.setSinks(this.sinks);
     this.takers = [...new Set(this.sinks)].filter((k) => k > BUILDER_ARM);

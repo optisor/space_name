@@ -126,6 +126,7 @@ import { dropMessage, dropPrompt, fTarget, formatMass, itemColour, itemName, pla
 import { BASE_KIT, NO_LOAD, Player, type Kit, type MoveEnv, type MoveInput, type Solidity } from './player';
 import { decodeJourney, decodeSite, encodeGround, encodeJourney, encodeSite, siteDistance, muleShipped, siteEmpty, siteInfo, type GroundRecord, type JourneyRecord, type SiteInfo, type SiteRecord } from './journey';
 import { newJourney } from './joinGames';
+import { gather, stepLaunchers, type Orbits } from './launcher';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
 import { eat, isFed, StationLife } from './stationLife';
@@ -907,6 +908,7 @@ export class GameSession {
     this.stock = j.stock;
     this.jets = j.jets;
     this.armSteps = j.arms;
+    this.orbits = j.orbits;
     this.stores = new Cargo(herFrame(this.her).hold);
     this.stores.stacks.push(...j.stores.stacks);
     this.station = j.station;
@@ -1336,6 +1338,7 @@ export class GameSession {
       this.muleAboard = true;
       this.unloadMule();
     }
+    this.saidShot = this.saidFull = false;
     this.caughtUp = this.time - this.site.at < 1;
     this.syncMarks();
     this.base.setWrecks(this.ship.wrecks);
@@ -3220,6 +3223,7 @@ export class GameSession {
     if (drops && this.arms) this.arms.step(dt, this.base, drops, this.armWaits, this.armGround, this.lander.hold, this.armGuard);
     if (this.arms) this.moving.setArms(this.arms.list);
     if (drops && this.arms) this.stepYards(dt, this.arms.net, drops);
+    if (drops && this.arms && stepLaunchers(dt, this.base, this.arms.net, drops, this.shootPod)) this.dirty = true;
   }
 
   /** The base is running through time nobody was at it. */
@@ -3255,6 +3259,7 @@ export class GameSession {
         if (u && (u.job || u.queue.length)) u.step(dt, this.builderSources(u));
         arms.step(dt, this.base, drops, null, this.armGround, this.lander.hold, this.armGuard);
         this.stepYards(dt, arms.net, drops);
+        stepLaunchers(dt, this.base, arms.net, drops, this.shootPod);
         drops.step(dt, OUT_OF_REACH);
       },
       sign: () => workSign(this.base, arms, drops.revision),
@@ -3269,6 +3274,42 @@ export class GameSession {
     this.dirty = true;
   }
   private awayRun: AwayRun | null = null;
+
+  /** Pods that circle each world (cargo launcher design). */
+  private orbits: Orbits = new Map();
+  /** Her hold was full when last looked, and that has been said; the first pod of a visit has been spoken of. */
+  private saidFull = false;
+  private saidShot = false;
+  /** A pod leaves a launcher: it circles this world, and the mothership takes in what she has room for. */
+  private readonly shootPod = (pod: Cargo): void => {
+    const id = this.planetId, kg = pod.kg();
+    if (!id) return;
+    let c = this.orbits.get(id);
+    if (!c) this.orbits.set(id, (c = new Cargo(Infinity)));
+    renumber(pod, this.ores, STORE_ORES);
+    pod.moveInto(c, true);
+    const g = this.gatherPods();
+    if (g.left > 0 && !this.saidFull) this.onMessage(`The mothership's hold is full. ${formatMass(g.left)} in pods wait in orbit until she has room`, true);
+    else if (g.left <= 0 && !this.saidShot && !this.alone) this.onMessage(`${formatMass(kg)} shot up to the mothership`);
+    this.saidFull = g.left > 0;
+    this.saidShot = true;
+  };
+  /** The mothership takes in the pods round the world she circles, as her hold has room. */
+  gatherPods(): { kg: number; left: number } {
+    const y = this.voyage;
+    return y.mode === 'orbit' ? gather(this.orbits, y.at.id, this.stores) : { kg: 0, left: 0 };
+  }
+  private readonly podsHere = (): number => (this.planetId && this.orbits.get(this.planetId)?.kg()) || 0;
+
+  /** What is in a launcher's pod is let go beside it, as ordinary drops, when it is taken down. */
+  private spillPod(p: Piece): void {
+    const m = p.kind === 'module' ? p.module : null, l = m && this.base.launchers.get(m.id), drops = this.scene.dig?.drops;
+    if (!m || !l || !drops || l.pod.empty()) return;
+    const items = l.pod.stacks.flatMap((s) => Array.from({ length: s.count }, (): Pickup => (s.item.kind === 'block' ? { kind: 'block', material: s.item.material, slot: 0, tonnes: 0 }
+      : { kind: 'ore', material: 0, slot: s.item.kind === 'ore' ? s.item.slot : 0, tonnes: s.kg / s.count / 1000 })));
+    drops.put(items, items.map((_, i) => ({ x: m.x + (i % 4) - 1.5, y: m.y + 1 + 0.8 * Math.floor(i / 16), z: m.z + (Math.floor(i / 4) % 4) - 1.5 })), true);
+    l.pod.stacks.length = 0;
+  }
 
   /** The storage yards at work (storage yard design), after the belts have moved. */
   private yardWork = new YardWork();
@@ -3926,6 +3967,7 @@ export class GameSession {
     }
     this.dropRider(hit);
     if (!end) this.spillYard(hit);
+    this.spillPod(hit);
     const { kind, fromKit } = this.base.takeBack(hit);
     this.baseView?.sync(this.base, false);
     this.recheckRooms();
@@ -5562,6 +5604,7 @@ export class GameSession {
     const commodities = this.ores;
     w.holdIce = this.base.iceIn.count() + iceCount(this.baseHold(), commodities);
     w.hosed = this.hosed;
+    w.inOrbit = this.podsHere;
     w.holdUranium = this.base.uraniumIn.count() + uraniumCount(this.baseHold(), commodities);
     return w;
   }
@@ -5640,6 +5683,7 @@ export class GameSession {
   private drawArms(dt = 0): void {
     this.base.stores.forEach(this.drawStore);
     const a = this.arms, v = this.baseView;
+    if (v) for (const [id, l] of this.base.launchers) v.poseLauncher(id, l, dt);
     if (v) for (const [id, y] of this.base.yards) {
       v.poseYard(id, y, dt, this.yardColour);
       const root = v.rootOf(id);
@@ -6229,7 +6273,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, fleet: this.fleet, stock: this.stock, her: this.her, orbits: this.orbits, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 
