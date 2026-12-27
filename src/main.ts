@@ -49,6 +49,11 @@ import { bodyOf } from './space/system';
 import { loadKit, type Kit } from './people/kit';
 import { kitNow, onKit, setKit } from './people/kitNow';
 import { bustPictures } from './people/bust';
+import { InstructorView } from './game/instructorView';
+import { Simulator } from './game/simulator';
+import { passedCard, SeatScreen } from './game/simulatorScreen';
+import { LESSONS, LICENCE_CR, type SimShip } from './data/lessons';
+import { HULLS, type ShipId } from './data/ships';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -161,7 +166,7 @@ session.onMouseFreed = () => {
   session.hold(true);
   pauseMenu.open();
 };
-pauseMenu.onResume = () => (space?.isFlying ? space.hold(false) : session.hold(false));
+pauseMenu.onResume = () => (simulator.on ? simulator.resume() : space?.isFlying ? space.hold(false) : session.hold(false));
 pauseMenu.onLeave = () => void leave();
 /** Bumped by every planet open, so a slow load that was overtaken drops its result. */
 let loadToken = 0;
@@ -422,7 +427,7 @@ function station(note: string): void {
       life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), bill: () => billLine(session.lender, true), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
-      wall: () => ({ stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
+      wall: () => ({ licence: session.memory.get('sim.licence') > 0, stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
     });
     bay.onList = quickList;
     bay.onWork = openContract;
@@ -464,6 +469,7 @@ function quickList(what: ListKind, note = ''): void {
     const resume = walkOn;
     return openBill(() => (resume ? resume() : quickList('all')));
   }
+  if (what === 'simLander' || what === 'simHer') return openSeat(what === 'simLander' ? 'lander' : 'her');
   if (what === 'survey') {
     const s = new SurveyScreen(menu, { ...surveyHost(planetIds.filter((id) => groundOf(id))), buy: (w, d) => session.buySurvey(w, d) });
     s.onBack = () => (walkOn ? walkOn() : quickList('all'));
@@ -502,6 +508,101 @@ function quickList(what: ListKind, note = ''): void {
   s.onLaws = () => quickList('laws');
   s.onBill = () => quickList('bill');
 }
+// ---------- the flight simulator (simulator design) ----------
+
+/** Who teaches in it: a face of light. */
+const INSTRUCTOR: Looks = { body: 'woman', cloth: 0xe9eef2, trim: 0x7fc8c0, skin: 0xe8eef2, hair: 0xd8d8d8, style: 'short', tall: 1, age: 0.2 };
+const instructorView = new InstructorView(app, `${import.meta.env.BASE_URL}sim/`);
+const noMenu = () => {
+  menu.hidden = true;
+  menu.classList.remove('clear');
+};
+const simulator: Simulator = new Simulator({
+  root: app, view: instructorView, space, read: readPlanet, planets: () => planetIds, help: () => session.pilotHelp,
+  wire: (s) => {
+    s.onHud = (h) => hud.update(h);
+    s.onFade = (v) => hud.fade(v);
+    s.onSway = (x, y) => hud.sway(x, y);
+    s.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
+    void iconImages(icons).then((images) => s.setIcons(images));
+  },
+  loading: (text) => {
+    if (text === null) return noMenu();
+    if (!menu.querySelector('#sim-load')) panel('<h2>Flight simulator</h2><p id="sim-load" class="muted"></p>');
+    $('sim-load').textContent = text;
+  },
+  flies: (ship) => {
+    noMenu();
+    hud.reset();
+    hudRoot.hidden = ship !== 'lander';
+    instructorView.show(true, faceOf('sim-instructor', INSTRUCTOR));
+  },
+  pause: () => pauseMenu.open(),
+  message: (text, warn) => (simulator.ship === 'her' ? space?.cockpit.tell(text, 3) : hud.message(text, warn)),
+  get: (name) => session.memory.get(name),
+  set: (name, v) => {
+    session.memory.set(name, v, session.mothership.time);
+    session.saveNow();
+  },
+  licence: () => {
+    session.market.money += LICENCE_CR;
+    return `All ten lessons: you have your pilot’s licence. It hangs in your room, and the station pays you ${LICENCE_CR} cr`;
+  },
+  passed: (l, licence) => {
+    const next = LESSONS.find((k) => k.ship === l.ship && k.n === l.n + 1);
+    passedCard(menu, l, licence, [
+      ...(next ? [{ name: `Next: ${next.name}`, go: () => void simulator.start(l.ship, next) }] : []),
+      { name: 'Fly it again', go: () => void simulator.start(l.ship, l) }, { name: 'Back to the room', go: () => void standUp() },
+    ]);
+  },
+  failed: (why) => void standUp(why),
+});
+/** The list at one of its seats. */
+function openSeat(ship: SimShip): void {
+  const s = new SeatScreen(menu, ship, {
+    passed: (l) => simulator.isPassed(l), licence: () => session.memory.get('sim.licence') > 0, worlds: planetIds, picture: (id) => drawnShip(id),
+    advice: simulator.advice, voice: simulator.voice,
+    switched() {
+      if (this.advice !== simulator.advice) simulator.advise(this.advice);
+      if (this.voice !== simulator.voice) simulator.speak(this.voice);
+    },
+  });
+  const sit = (what: Parameters<Simulator['start']>[1]) => {
+    walkOn = null;
+    noMenu();
+    bay?.close();
+    void simulator.start(ship, what);
+  };
+  s.onBack = () => walkOn?.();
+  s.onLesson = sit;
+  s.onFree = sit;
+}
+const drawnShip = (id: ShipId): string => pictureOfShip({ n: 0, id, parts: NO_PARTS(), wrecked: false });
+/** Out of the seat, and on your feet beside it. */
+async function standUp(why = ''): Promise<void> {
+  pauseMenu.close();
+  noMenu();
+  hudRoot.hidden = true;
+  hud.reset();
+  await simulator.end().catch((err) => console.warn(`The simulator did not close cleanly: ${errText(err)}`));
+  space?.view.setHull(HULLS[session.hull].size);
+  session.scene.covered = true;
+  if (bay) bay.enter('back', why, !!why);
+  else station(why);
+}
+pauseMenu.own = () => (!simulator.on ? null : [
+  { name: 'Start again', go: () => simulator.again() },
+  { name: simulator.advice ? 'Fly without advice' : 'Fly with advice', go: () => {
+    simulator.advise(!simulator.advice);
+    simulator.resume();
+  } },
+  ...(simulator.advice ? [{ name: simulator.voice ? 'Voice off' : 'Voice on', go: () => {
+    simulator.speak(!simulator.voice);
+    simulator.resume();
+  } }] : []),
+  { name: 'Back to the room', go: () => void standUp() },
+]);
+
 /** A card of the board, opened in the trading post: what it asks, and whether you want it. */
 function openContract(f: CardFace, does: CardDeeds): void {
   const s = new ContractScreen(menu, f, {
@@ -800,7 +901,7 @@ requestAnimationFrame(() => void loadKit(`${import.meta.env.BASE_URL}people/`).t
 if (import.meta.env.DEV) {
   Object.assign(window, {
     game: {
-      session, scene: session.scene, space, saves,
+      session, scene: session.scene, space, saves, simulator,
       get bay() { return bay; },
       debugMule: () => session.debugMule(),
       debugFlight: () => session.debugFlight(),

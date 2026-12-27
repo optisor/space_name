@@ -1,0 +1,380 @@
+import type { Action } from '../data/keys';
+import {
+  HER_WARNS, LANDER_WARNS, LESSONS, type HerFrom, type HerLesson, type HerSeen, type LanderFrom, type LanderLesson, type LanderSeen, type Leg, type Lesson, type LineId, type SimShip,
+} from '../data/lessons';
+import { herFrame, NO_STEPS } from '../data/prices';
+import { NO_PARTS, type ShipId } from '../data/ships';
+import type { PlanetData } from '../planetgen/generate';
+import type { SpaceGame } from '../space/spaceGame';
+import { Voyage } from '../space/voyage';
+import type { Touch } from './flight';
+import { crashLine, factOf, Instructor, newHerSeen, newLanderSeen, placeHer, seeHer, seeLander } from './instructor';
+import type { InstructorView } from './instructorView';
+import { newJourney } from './joinGames';
+import { GameSaves } from './saving';
+import { GameSession, type SimHooks } from './session';
+import type { FreeFlight } from './simulatorScreen';
+
+/** s from a crash, or a flight that has to begin again, to its start; and from passing to the card. */
+export const AGAIN = 3, CARD = 3;
+const FLY: ReadonlySet<Action> = new Set<Action>(['camera', 'lights']), FREE: ReadonlySet<Action> = new Set<Action>([...FLY, 'autoFast', 'autoSave']);
+/** Of what the session itself says, only this is true in here. */
+const SAYS = /^(Autopilot|The surveyed land|There is not enough fuel)/;
+/** Free flight in the lander begins this high, this far beside the landing zone. */
+const TOP = { up: 300, aside: 120 } as const;
+
+export interface SimHost {
+  /** Where the second session draws. */
+  root: HTMLElement;
+  view: InstructorView;
+  space: SpaceGame | null;
+  read(id: string): Promise<{ p: PlanetData; bytes: Uint8Array }>;
+  planets(): readonly string[];
+  /** How well your pilot steadies a lander. */
+  help(): number;
+  /** A session just made: its pictures and instruments are the page's. */
+  wire(s: GameSession): void;
+  /** A panel while a world loads; null takes it away. */
+  loading(text: string | null): void;
+  /** The lander's instruments are shown, or hers. */
+  flies(ship: SimShip): void;
+  /** Esc. */
+  pause(): void;
+  message(text: string, warn?: boolean): void;
+  /** What the journey remembers of the simulator. */
+  get(name: string): number;
+  set(name: string, v: number): void;
+  /** All ten are passed, for the first time: what is said of it. */
+  licence(): string;
+  passed(l: Lesson, licence: string | null): void;
+  failed(why: string): void;
+}
+
+/**
+ * The flight simulator (simulator design). It flies the game's own ships on a journey of its own, whose saves lead
+ * nowhere: the lander in a second session, the mothership in the one there is, lent another voyage.
+ */
+export class Simulator {
+  /** What is flown now, or null. */
+  ship: SimShip | null = null;
+  lesson: Lesson | null = null;
+  private free: FreeFlight | null = null;
+  private leg = 0;
+  private session: GameSession | null = null;
+  private world: string | null = null;
+  /** The world, lander and parts the second session was started with: the same are not loaded again. */
+  private with = '';
+  private voyage: Voyage | null = null;
+  private lander = newLanderSeen();
+  private her = newHerSeen();
+  private mark: { x: number; z: number } | null = null;
+  private teach: { i: Instructor<LanderSeen>; ship: 'lander' } | { i: Instructor<HerSeen>; ship: 'her' } | null = null;
+  /** s until what comes next, and what it is. */
+  private then: { s: number; go: () => void } | null = null;
+  private paused = false;
+  private token = 0;
+  private last = 0;
+  private readonly hooks: SimHooks = {
+    cargoKg: 0, help: 0, still: false, keys: FLY,
+    crashed: (t) => this.crashed(t),
+    landed: (t) => this.landed(t),
+    away: () => this.away(),
+  };
+
+  constructor(private readonly host: SimHost) {
+    host.view.advice = !host.get('sim.noAdvice');
+    host.view.voice = !host.get('sim.noVoice');
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyI' || e.repeat || !this.ship || this.paused) return;
+      this.advise(!host.view.advice);
+      host.message(host.view.advice ? 'Advice on' : 'Advice off');
+    });
+  }
+
+  get on(): boolean {
+    return this.ship !== null;
+  }
+  isPassed(l: Lesson): boolean {
+    return this.host.get(factOf(l)) > 0;
+  }
+  get advice(): boolean {
+    return this.host.view.advice;
+  }
+  get voice(): boolean {
+    return this.host.view.voice;
+  }
+  advise(on: boolean): void {
+    this.host.view.advice = on;
+    this.host.set('sim.noAdvice', on ? 0 : 1);
+    if (!on) this.host.view.hush();
+  }
+  speak(on: boolean): void {
+    this.host.view.voice = on;
+    this.host.set('sim.noVoice', on ? 0 : 1);
+    if (!on) this.host.view.hush();
+  }
+
+  /** A lesson from its start, or free flight. */
+  async start(ship: SimShip, what: Lesson | FreeFlight): Promise<void> {
+    const first = !this.on;
+    this.ship = ship;
+    this.lesson = 'legs' in what ? what : null;
+    this.free = 'legs' in what ? null : what;
+    this.leg = 0;
+    this.paused = false;
+    this.then = null;
+    if (first) this.loop();
+    await this.begin(true);
+  }
+
+  /** The part of the lesson flown now, from its start; `opens`: the first time. */
+  async begin(opens = false): Promise<void> {
+    const token = ++this.token;
+    this.then = null;
+    this.teach = null;
+    this.host.view.goal('');
+    if (opens) this.host.view.hush();
+    try {
+      if (this.ship === 'lander') await this.beginLander(opens, token);
+      else this.beginHer(opens);
+    } catch (err) {
+      if (token !== this.token) return;
+      console.warn(err);
+      this.host.failed(`The simulator could not start: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  private get opening(): LineId | undefined {
+    return this.lesson ? undefined : this.ship === 'lander' ? 'freeLander' : 'freeHer';
+  }
+
+  private async beginLander(opens: boolean, token: number): Promise<void> {
+    const h = this.host, f = this.free, l = this.lesson as LanderLesson | null, leg: Leg<LanderSeen, LanderFrom> | null = l?.legs[this.leg] ?? null;
+    const from: LanderFrom = leg?.from ?? { world: f!.world, up: TOP.up, aside: TOP.aside, mark: null, full: f!.full, fuel: 1 }, id: ShipId = f?.lander ?? 'basic';
+    const s = (this.session ??= this.made());
+    this.hooks.still = true;
+    const key = `${from.world} ${id} ${!!l}`;
+    if (this.with !== key) {
+      this.with = '';
+      h.loading('Loading the simulator…');
+      const { p, bytes } = await h.read(from.world);
+      await p.volume.loadAll((done, total) => token === this.token && h.loading(`Loading the simulator… ${Math.round((done / total) * 100)}%`));
+      if (token !== this.token) return;
+      // A journey of its own: nothing of yours is in it.
+      const j = newJourney(), parts = { ...NO_PARTS(), autopilot: l ? 0 : 1 };
+      Object.assign(j.fleet.list[0], { id, parts });
+      j.ship.become(id, parts);
+      s.takeJourney(j, h.planets());
+      const z = p.meta.landingAreas[0];
+      await s.start(p, bytes, { x: z.x, z: z.z });
+      if (token !== this.token) return;
+      this.world = from.world;
+      this.with = key;
+      h.loading(null);
+    } else s.hold(false);
+    h.flies('lander');
+    const d = s.debugFlight(), p = (await h.read(from.world)).p, z = p.meta.landingAreas[0];
+    if (token !== this.token) return;
+    this.hooks.cargoKg = from.full ? d.ship.spec.holdKg : 0;
+    this.hooks.help = h.help();
+    this.hooks.keys = l ? FLY : FREE;
+    this.lander = newLanderSeen();
+    this.mark = from.mark === null ? null : flattest(p, z, from.mark);
+    const m = this.mark;
+    s.simPut({ x: z.x + from.aside, z: z.z, yaw: m ? Math.atan2(z.x - m.x, z.z - m.z) : Math.PI / 2, up: from.up, fuel: from.fuel, mark: m ?? { x: z.x, z: z.z } });
+    this.hooks.still = false;
+    this.teach = { ship: 'lander', i: new Instructor(leg, LANDER_WARNS, opens || this.leg ? this.opening : 'onward') };
+  }
+
+  private made(): GameSession {
+    // Its saves lead nowhere, and nobody is told that there are none.
+    const s = new GameSession(this.host.root, new GameSaves(Promise.resolve(null)));
+    s.sim = this.hooks;
+    this.host.wire(s);
+    s.onMessage = (text, warn) => {
+      if (SAYS.test(text)) this.host.message(text, warn);
+    };
+    s.onMouseFreed = () => this.pause();
+    return s;
+  }
+
+  private beginHer(opens: boolean): void {
+    const h = this.host, l = this.lesson as HerLesson | null, leg: Leg<HerSeen, HerFrom> | null = l?.legs[0] ?? null, space = h.space;
+    if (!space) throw new Error('this browser gave the game no picture of space');
+    if (!this.voyage || opens) {
+      const y = (this.voyage = new Voyage(h.planets(), () => 0, 0, herFrame({ ...NO_STEPS(), autopilot: l ? 0 : 1 })));
+      placeHer(y, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
+      space.lend({
+        voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: NO_PARTS(), wrecked: false }), save: () => {}, bill: () => null, pass: () => {},
+        arrived: (at) => this.arrived(at.id), lost: () => this.crash('fell'), pause: () => this.pause(),
+        refuse: (a) => (!this.lesson ? null : a === 'autoFast' || a === 'autoSave' ? 'No autopilot in a lesson: you fly' : a === 'tug' ? 'No tug in a lesson' : null),
+      });
+      space.view.setHull(1);
+    } else placeHer(this.voyage, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
+    this.her = newHerSeen();
+    h.flies('her');
+    space.fly();
+    this.teach = { ship: 'her', i: new Instructor(leg, HER_WARNS, opens ? this.opening : 'onward') };
+  }
+
+  // ---------- what happens ----------
+
+  private crashed(t: Touch): void {
+    this.hooks.still = true;
+    this.crash(crashLine(t));
+  }
+  /** Red for a moment, what was wrong, and back at the start of this part. */
+  private crash(line: LineId): void {
+    this.teach = null;
+    this.host.view.flash();
+    this.host.view.say(line, true);
+    // Without advice, too, it is said once what it was.
+    if (!this.advice) this.host.message('Crash. No effect: starting again', true);
+    this.soon(AGAIN, () => void this.begin());
+  }
+  private landed(t: Touch): void {
+    this.lander.touch = t.verdict === 'hard' ? 'hard' : 'safe';
+    if (this.lesson) return;
+    this.host.view.say(t.verdict === 'hard' ? 'bentFree' : 'landed');
+    if (t.verdict === 'hard') this.soon(AGAIN, () => this.session!.simLegs(-1));
+  }
+  private away(): void {
+    this.hooks.still = true;
+    this.lander.away = this.session!.debugFlight().flying.view.height;
+    if (this.lesson) return;
+    this.host.view.say('awayFree');
+    this.soon(AGAIN, () => void this.begin());
+  }
+  private arrived(at: string): void {
+    this.her.at = at;
+    if (!this.lesson) {
+      this.host.view.say('there');
+      this.soon(AGAIN, () => this.host.space!.fly());
+      return;
+    }
+    // Looked at once more: that may be what passes it. Anywhere else there is no going on from.
+    this.look(0);
+    if (this.teach && !this.then) this.soon(AGAIN, () => void this.begin());
+  }
+
+  private soon(s: number, go: () => void): void {
+    this.then = { s, go };
+  }
+
+  private look(dt: number): void {
+    const t = this.teach, view = this.host.view;
+    if (!t) return;
+    if (t.ship === 'lander') {
+      const f = this.session!.debugFlight();
+      t.i.see(dt, seeLander(f.flying, f.host, this.mark, this.lander));
+    } else {
+      const y = this.voyage!;
+      this.her.burnt = y.frame.tank - y.fuel;
+      t.i.see(dt, seeHer(y, this.her));
+    }
+    const i = t.i, p = i.now;
+    for (const s of i.take()) view.say(s.line, s.urgent);
+    view.goal(!p ? '' : p.hold && p.hold > 2 && i.held > 0 ? `${p.goal}: ${Math.floor(i.held)}` : p.goal);
+    if (i.failed) {
+      this.teach = null;
+      if (!this.advice) this.host.message('That did not count: starting again', true);
+      this.soon(AGAIN + 1.5, () => void this.begin());
+    } else if (i.passed) this.pass();
+  }
+
+  private pass(): void {
+    const l = this.lesson!, h = this.host;
+    this.teach = null;
+    if (++this.leg < l.legs.length) {
+      h.view.say('passed1', true);
+      this.soon(CARD, () => void this.begin());
+      return;
+    }
+    h.set(factOf(l), 1);
+    const all = !h.get('sim.licence') && LESSONS.every((k) => this.isPassed(k)), words = all ? h.licence() : null;
+    if (all) h.set('sim.licence', 1);
+    h.view.say(all ? 'licence' : (['passed1', 'passed2', 'passed3'] as const)[l.n % 3], true);
+    this.soon(CARD, () => {
+      this.still();
+      h.passed(l, words);
+    });
+  }
+
+  // ---------- held, and over ----------
+
+  /** The ship stops where it is, and the mouse is free. */
+  private still(): void {
+    this.paused = true;
+    if (this.ship === 'lander') this.session?.hold(true);
+    else this.host.space?.hold(true);
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  private pause(): void {
+    if (!this.on || this.paused || !this.world && this.ship === 'lander') return;
+    this.still();
+    this.host.view.hold(true);
+    this.host.pause();
+  }
+  resume(): void {
+    this.paused = false;
+    this.host.view.hold(false);
+    if (this.ship === 'lander') this.session?.hold(false);
+    else this.host.space?.hold(false);
+  }
+  /** Again from the start of the lesson, or of the free flight. */
+  again(): void {
+    this.resume();
+    this.leg = 0;
+    void this.begin(true);
+  }
+
+  /** Out of the seat: the second session and voyage are gone, and she is yours again. */
+  async end(): Promise<void> {
+    this.token++;
+    const was = this.ship;
+    this.ship = this.lesson = this.teach = this.then = null;
+    this.paused = false;
+    this.host.view.show(false);
+    this.host.loading(null);
+    if (was === 'her') this.host.space?.lend(null);
+    this.voyage = null;
+    this.world = null;
+    this.with = '';
+    const s = this.session;
+    this.session = null;
+    await s?.stop();
+  }
+
+  private loop(): void {
+    this.last = performance.now();
+    const step = (now: number) => {
+      if (!this.on) return;
+      requestAnimationFrame(step);
+      const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+      this.last = now;
+      if (this.paused) return;
+      const v = this.host.view;
+      v.update(dt);
+      if (this.then && (this.then.s -= dt) <= 0) {
+        const go = this.then.go;
+        this.then = null;
+        go();
+      } else this.look(dt);
+    };
+    requestAnimationFrame(step);
+  }
+}
+
+/** A place `far` m from a landing zone, the most level and the nearest to its height. */
+function flattest(p: PlanetData, from: { x: number; z: number }, far: number): { x: number; z: number } {
+  const h = (x: number, z: number) => p.heights.height(x, z), y = h(from.x, from.z);
+  let best = { x: from.x, z: from.z - far }, least = Infinity;
+  for (let i = 0; i < 24; i++) {
+    const a = (i * Math.PI) / 12, x = from.x + Math.cos(a) * far, z = from.z + Math.sin(a) * far, y1 = h(x, z);
+    const rough = Math.abs(y1 - y) * 0.3 + Math.max(...[[5, 0], [-5, 0], [0, 5], [0, -5]].map(([dx, dz]) => Math.abs(h(x + dx, z + dz) - y1)));
+    if (rough < least) {
+      least = rough;
+      best = { x, z };
+    }
+  }
+  return best;
+}

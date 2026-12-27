@@ -29,6 +29,7 @@ import { CrowdPeople } from '../people/crowdPeople';
 import type { Kit } from '../people/kit';
 import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
+import { SimulatorRoom } from './simulatorRoom';
 import { BOARD, CARDS, cardSpot, DESK_AT, frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
 import { goodName, partsOf, thingName, timeText, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
@@ -42,7 +43,7 @@ import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, type CardFace, type WorkPictures } from './workCards';
 
 /** The lists one can open while standing in the station. */
-export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer' | 'bill';
+export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer' | 'bill' | 'simLander' | 'simHer';
 
 /** What can be done with an opened card; each says what came of it. */
 export interface CardDeeds { take(): string; hand(): string; drop(): string }
@@ -212,6 +213,7 @@ export class Bay {
     this.benches();
     this.surveyDesk();
     this.sellDesk();
+    this.levelWith(ROOMS.find((r) => r.id === 'simulator')!.s, this.scene).add(this.simulator.root);
     this.hangBoard();
     s.add(this.shown);
     this.mark = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0x7ff3ff }));
@@ -353,6 +355,9 @@ export class Bay {
       this.scene.add(m.root);
     }
   }
+
+  /** The seats of the flight simulator and the figure between them (simulator design). */
+  private readonly simulator = new SimulatorRoom(this.mats, `${import.meta.env.BASE_URL}sim/`);
 
   /** The arms on their shelf, as `ARM_IDS`. */
   private readonly armModels: THREE.Group[] = [];
@@ -558,7 +563,9 @@ export class Bay {
     this.shopSigns(g);
     this.priceBoard();
     this.showBill();
-    drawWall(this.model.wall, this.host.wall());
+    const wall = this.host.wall();
+    drawWall(this.model.wall, wall);
+    this.model.license(wall.licence);
     this.model.wallMap.needsUpdate = true;
     this.shadows = true;
     this.plate = '';
@@ -862,6 +869,7 @@ export class Bay {
   /** The suits on the rack in the real body, and the cards with their new pictures. */
   private realSuits(): void {
     this.rack.redraw();
+    this.simulator.stand();
     this.showWork();
     this.shadows = true;
   }
@@ -959,6 +967,7 @@ export class Bay {
     this.sun.intensity = 1.7 * light;
     this.model.sky.rotation.z += dt * 0.012;
     this.model.holo.children[0]?.rotateY(dt * 0.5);
+    if ((this.simulator.root.visible = zone.id === 'simulator' || Math.abs(wrap(this.at.x + 1)) < 24)) this.simulator.update(this.at.x, this.at.z, this.time);
     this.model.sight(zone.id, zone.s ?? this.at.x);
     const place = this.hud.querySelector('.bay-place')!, text = `${zone.name} · ${hourText(hour)}`;
     if (place.textContent !== text) place.textContent = text;
@@ -1011,6 +1020,7 @@ export class Bay {
       case 'person': return this.greet(this.crowd.people[t.id]);
       case 'map': case 'keep': return;
       case 'laws': return this.list('laws');
+      case 'seat': return this.list(t.ship === 'lander' ? 'simLander' : 'simHer');
       case 'door': return this.say(HOMES[t.n].who ? 'Nobody opens. You do not know each other well enough yet' : 'Nobody opens', true);
       case 'shelves': return this.list('shelves');
       case 'cases': return this.list('stones');
@@ -1178,6 +1188,7 @@ export class Bay {
       }
       case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
+      case 'seat': return `<b>Flight simulator: ${t.ship === 'lander' ? 'the lander' : 'the mothership'}</b><p>Lessons and free flight. A crash in here does nothing</p><u>E: sit down</u>`;
       case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
       case 'door': {
         const h = HOMES[t.n], n = h.who && NAMED.find((k) => k.id === h.who);
@@ -1243,7 +1254,7 @@ export function lampsAt(hour: number): number {
 const LIFE = T.stationLife;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'lender', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'stage', 'pool', 'door', 'keep']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'lender', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'seat', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** The terms at a craft, a row for each with its key, its price after it. */
 function keyRows(os: (Offer | null)[], verbs: string[], after: string[]): string {

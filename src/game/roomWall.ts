@@ -3,7 +3,7 @@ import { WORLDS } from '../data/worlds';
 import { css, worldColours, worldName } from './workCards';
 
 /** What hangs on your wall (station design, "Your room"): stars, the worlds you landed on, whom you lost, and a keepsake of every story. */
-export interface WallOf { stars: number; worlds: readonly string[]; lost: readonly string[]; /** How each story ended, by its id: 1 to 3, or 0. */ ends: Readonly<Partial<Record<StoryId, number>>> }
+export interface WallOf { stars: number; worlds: readonly string[]; lost: readonly string[]; /** How each story ended, by its id: 1 to 3, or 0. */ ends: Readonly<Partial<Record<StoryId, number>>>; /** You have your pilot's licence (simulator design). */ licence: boolean }
 /** What is written under each keepsake, by how the story ended. */
 export const KEEPSAKES: Readonly<Record<StoryId, readonly [string, string, string]>> = {
   oskar: ['Ilse and Oskar', 'The tin box', 'What Oskar told'], pip: ['Pilot of ours', 'Station tug', 'Next year'], noor: ['Free for all', 'Half and half', 'The shelter'],
@@ -98,6 +98,38 @@ const DRAW: Readonly<Record<StoryId, (g: G, end: number) => void>> = {
     g.restore();
   },
 };
+
+/** The pilot's licence in its frame, on a picture of its own. */
+export const LICENCE_PX = { w: 640, h: 440 } as const;
+export function drawLicence(c: HTMLCanvasElement): void {
+  c.width = LICENCE_PX.w;
+  c.height = LICENCE_PX.h;
+  const g = c.getContext('2d');
+  if (!g) return;
+  const text = (s: string, y: number, size: number, colour: string, weight = 600) => {
+    g.font = `${weight} ${size}px 'Work Sans', system-ui, sans-serif`;
+    g.fillStyle = colour;
+    g.fillText(s, 320, y, 540);
+  };
+  box(g, '#8a6428', 0, 0, 640, 440, 8);
+  box(g, '#f3ecd9', 20, 20, 600, 400, 3);
+  g.strokeStyle = '#35597a';
+  g.lineWidth = 5;
+  g.strokeRect(38, 38, 564, 364);
+  // Wings with a star between them.
+  g.fillStyle = '#c8a040';
+  for (const q of [-1, 1]) for (let i = 0; i < 3; i++) {
+    g.beginPath();
+    g.ellipse(320 + q * (88 - i * 9), 92 + i * 13, 58 - i * 9, 6, q * 0.12, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  text('★', 104, 62, '#94464a', 700);
+  text('Pilot’s licence', 182, 58, '#24333f', 700);
+  text('Lander and mothership', 262, 40, '#35597a');
+  text('Ten lessons of the flight simulator', 326, 28, '#7a7263', 500);
+}
 
 /** A frame with a picture in it, its corner at (x, y). */
 function frame(g: G, x: number, y: number, w: number, h: number, back: string): void {

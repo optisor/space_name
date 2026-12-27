@@ -18,6 +18,8 @@ export type Thing =
   | { kind: 'lender' }
   /** In the trading post: a place of the board of work, or one for work you have taken on (contracts design). */
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
+  /** A seat of the flight simulator: to fly the lander in, or her (simulator design). */
+  | { kind: 'seat'; ship: 'lander' | 'her' }
   /** The door of the shuttle that flies, the way out on foot (station design). */
   | { kind: 'aboard' }
   /** In the other places: the trader's counter, the mechanic's, a part of a shuttle on its bench, your bed, a map, someone. */

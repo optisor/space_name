@@ -1,0 +1,100 @@
+import { HER_LESSONS, LANDER_LESSONS, type Lesson, type SimShip } from '../data/lessons';
+import { SHIP_IDS, SHIPS, type ShipId } from '../data/ships';
+import { css, worldColours, worldName } from './workCards';
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** The two ships, small, about their middle; `turn`: degrees. */
+const lander = (x: number, y: number, k = 1, turn = 0) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${k})"><path d="M-9 -4L-6 -15H6L9 -4V4H-9Z" fill="#dfe5ec"/><path d="M-9 -4H9V4H-9Z" fill="#c8a040"/><path d="M-8 4L-13 13M8 4L13 13M-16 13H-10M10 13H16" stroke="#8a929e" stroke-width="2.4" fill="none"/></g>`;
+const her = (x: number, y: number, k = 1, turn = 0) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${k})"><path d="M24 0L14 -5H-14V5H14Z" fill="#dfe5ec"/><path d="M-10 -9H6V-5H-10ZM-10 5H6V9H-10Z" fill="#35a0c0"/><path d="M-14 -4L-20 -7V7L-14 4Z" fill="#8a929e"/></g>`;
+const ground = (c: string, y = 78) => `<path d="M0 ${y}Q30 ${y - 7} 60 ${y}T120 ${y}T160 ${y - 3}V96H0Z" fill="${c}"/>`;
+const flame = (x: number, y: number, turn = 0, l = 16) => `<path d="M-4 0L0 ${l}L4 0Z" transform="translate(${x} ${y}) rotate(${turn})" fill="#ffb060"/>`;
+const arrow = (d: string, c = '#7ff3ff') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="3" stroke-dasharray="5 5"/>`;
+const ball = (x: number, y: number, r: number, c: string) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+const MOON = '#8f8a7e', STORM = '#7a5a94', GIANT = '#c0703a', STATION = '<g fill="none" stroke="#dfe5ec" stroke-width="4"><circle cx="126" cy="46" r="17"/><path d="M126 29V63M109 46H143" stroke-width="2"/></g>';
+const circle = (x: number, y: number) => `<g fill="none" stroke="#7ff3ff" stroke-width="2.5"><circle cx="${x}" cy="${y}" r="9"/><path d="M${x - 17} ${y}h6M${x + 11} ${y}h6M${x} ${y - 17}v6M${x} ${y + 11}v6"/></g>`;
+/** What each lesson is about, drawn. */
+const PICTURE: Readonly<Record<string, string>> = {
+  l1: `${ground(MOON)}<path d="M20 56H140M20 26H140" stroke="#4fd27a" stroke-width="2" stroke-dasharray="6 5"/>${flame(80, 48)}${lander(80, 42, 0.9)}`,
+  l2: `${ground(MOON)}<path d="M124 6V76" stroke="#7ff3ff" stroke-width="5" opacity=".8"/>${arrow('M50 40Q84 22 112 40')}${flame(33, 53, 18)}${lander(36, 44, 0.9, 16)}`,
+  l3: `${ground(MOON)}${arrow('M80 6V34')}${flame(80, 66, 0, 11)}${lander(80, 58, 0.95)}`,
+  l4: `${ground(MOON, 86)}${her(80, 14, 0.9)}${arrow('M80 48V28')}${flame(80, 72)}${lander(80, 64, 0.8)}`,
+  l5: `${ground(STORM, 80)}<path d="M80 96V74Q110 68 160 78V96Z" fill="${GIANT}"/><path d="M6 24H52M14 36H64M4 48H44" stroke="#c79aff" stroke-width="3" stroke-linecap="round"/>${lander(48, 62, 0.8, -14)}${lander(122, 60, 1.05)}`,
+  h1: `${STATION}${circle(92, 46)}<path d="M4 46L18 42V50Z" fill="#ffb060"/>${her(40, 46, 0.95)}`,
+  h2: `${ball(30, 26, 9, '#9fd8ff')}${ball(128, 34, 15, MOON)}${ball(66, 18, 6, '#9a7b5e')}<path d="M128 13l7 7-7 7-7-7z" transform="translate(0 14)" fill="none" stroke="#7ff3ff" stroke-width="3"/>${arrow('M52 70Q90 66 112 44')}${her(32, 74, 0.85, -8)}`,
+  h3: `${ball(134, 48, 20, MOON)}${flame(82, 48, -90, 22)}${her(56, 48, 0.95, 180)}<path d="M20 38l20 20M40 38l-20 20" transform="translate(-14 0)" stroke="#ffb060" stroke-width="3"/>`,
+  h4: `${STATION}${arrow('M66 46H104', '#4fd27a')}${her(38, 46, 0.95)}`,
+  h5: `${ball(136, 28, 15, MOON)}${arrow('M44 68Q90 66 120 40')}${her(28, 72, 0.7, -10)}<rect x="12" y="12" width="66" height="13" rx="4" fill="#2b3442"/><rect x="12" y="12" width="56" height="13" rx="4" fill="#4fd27a"/>`,
+};
+const picture = (id: string) => `<svg viewBox="0 0 160 96" aria-hidden="true"><rect width="160" height="96" fill="#070b16"/><g fill="#fff" opacity=".7"><circle cx="18" cy="14" r="1"/><circle cx="60" cy="8" r="1"/><circle cx="104" cy="16" r="1"/><circle cx="148" cy="66" r="1"/><circle cx="12" cy="58" r="1"/></g>${PICTURE[id]}</svg>`;
+
+/** Flying with no goal: the lander down on a world, or her from the station. */
+export interface FreeFlight { world: string; lander: ShipId; full: boolean }
+export interface SeatHost {
+  passed(l: Lesson): boolean;
+  licence(): boolean;
+  worlds: readonly string[];
+  /** A lander's picture, or ''. */
+  picture(id: ShipId): string;
+  advice: boolean;
+  voice: boolean;
+  /** One of the two was switched. */
+  switched(): void;
+}
+
+/** The list at a seat of the simulator: its five lessons, free flight, and whether there is advice (simulator design). */
+export class SeatScreen {
+  onBack: () => void = () => {};
+  onLesson: (l: Lesson) => void = () => {};
+  onFree: (f: FreeFlight) => void = () => {};
+  private readonly free: FreeFlight;
+
+  constructor(private readonly root: HTMLElement, private readonly ship: SimShip, private readonly host: SeatHost) {
+    this.free = { world: host.worlds.includes('moon-1001') ? 'moon-1001' : host.worlds[0], lander: 'basic', full: false };
+    root.hidden = false;
+    root.classList.add('clear');
+    this.draw();
+  }
+
+  private draw(): void {
+    const { root, host, free: f } = this, own = this.ship === 'lander', all = own ? LANDER_LESSONS : HER_LESSONS, next = all.find((l) => !host.passed(l));
+    const lessons = all.map((l) => `<button type="button" class="sim-card ${l === next ? 'next' : ''}" data-l="${l.id}">${picture(l.id)}<b>${l.n}. ${esc(l.name)}</b><span>${esc(l.does)}</span>${host.passed(l) ? '<em>✓ Passed</em>' : ''}</button>`).join('');
+    const world = (id: string) => {
+      const [a, b, c] = worldColours(id);
+      return `<button type="button" class="sim-pick ${id === f.world ? 'on' : ''}" data-w="${id}"><i style="background:radial-gradient(circle at 35% 32%, ${css(c)}, ${css(b)} 55%, ${css(a)})"></i>${esc(worldName(id))}</button>`;
+    };
+    const shuttle = (id: ShipId) => `<button type="button" class="sim-pick ${id === f.lander ? 'on' : ''}" data-s="${id}">${host.picture(id) ? `<img src="${host.picture(id)}" alt="">` : ''}${esc(SHIPS[id].name)}</button>`;
+    const free = own ? `<div class="sim-row">${host.worlds.map(world).join('')}</div><div class="sim-row">${SHIP_IDS.map(shuttle).join('')}<button type="button" class="sim-pick ${f.full ? 'on' : ''}" data-full>${f.full ? '☑' : '☐'} Full hold</button></div>` : '<p class="muted">From the station, anywhere you like. Her autopilot is aboard.</p>';
+    root.innerHTML = `<div class="panel ship sim"><div class="ship-top"><h1>Flight simulator: ${own ? 'the lander' : 'the mothership'}</h1><p class="muted">${host.licence() ? 'You have your pilot’s licence' : 'Pass all ten lessons, five at each seat, for your pilot’s licence'}. A crash in here does nothing</p><button type="button" class="her-does" data-back>Stand up</button></div>
+      <h3>Lessons, in any order</h3><div class="sim-cards">${lessons}</div>
+      <h3>Free flight</h3><div class="sim-free"><div>${free}</div><button type="button" class="go" data-free>Fly</button></div>
+      <div class="sim-switches"><button type="button" class="${host.advice ? 'on' : ''}" data-advice><i></i>Advice: the instructor helps you <small>key I while flying</small></button><button type="button" class="${host.voice ? 'on' : ''}" data-voice ${host.advice ? '' : 'disabled'}><i></i>Their voice</button></div></div>`;
+    const on = (sel: string, go: (b: HTMLButtonElement) => void) => root.querySelectorAll<HTMLButtonElement>(sel).forEach((b) => (b.onclick = () => go(b)));
+    const pick = (sel: string, go: (b: HTMLButtonElement) => void) => on(sel, (b) => {
+      go(b);
+      this.draw();
+    });
+    on('[data-back]', () => this.onBack());
+    on('[data-l]', (b) => this.onLesson(all.find((l) => l.id === b.dataset.l)!));
+    on('[data-free]', () => this.onFree({ ...f }));
+    pick('[data-w]', (b) => (f.world = b.dataset.w!));
+    pick('[data-s]', (b) => (f.lander = b.dataset.s as ShipId));
+    pick('[data-full]', () => (f.full = !f.full));
+    pick('[data-advice]', () => {
+      host.advice = !host.advice;
+      host.switched();
+    });
+    pick('[data-voice]', () => {
+      host.voice = !host.voice;
+      host.switched();
+    });
+  }
+}
+
+/** After a lesson: passed, and what now. */
+export function passedCard(root: HTMLElement, l: Lesson, licence: string | null, choices: { name: string; go: () => void }[]): void {
+  root.hidden = false;
+  root.classList.add('clear');
+  root.innerHTML = `<div class="panel sim-passed">${picture(l.id)}<h2>✓ Passed: ${esc(l.name)}</h2>${licence ? `<p class="sim-licence">${esc(licence)}</p>` : ''}<div class="list">${choices.map((c, i) => `<button type="button" data-i="${i}"><b>${esc(c.name)}</b></button>`).join('')}</div></div>`;
+  root.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) => (b.onclick = () => choices[Number(b.dataset.i)].go()));
+}
