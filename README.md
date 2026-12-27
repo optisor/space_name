@@ -179,7 +179,7 @@ flight needs as far as craft go is chosen and paid for on one screen there: the 
 rented for this trip one by one or as a package), her fuel (the station fills her tank at 0.45 cr a tonne; ask for less),
 lander tanks (19 cr each, topped up to 3; ask for fewer, or buy more for cash), damage owed on the last trip's rentals,
 and buying a craft outright. Pay with money, then sell cargo at the day's price for the rest. You cannot undock until
-the flight is paid: the door to the ship, the steps up to her and "Undock and fly" in the station list all open the
+the flight is paid: the door to the ship beside the office (paid, it opens on a glass gangway you walk to her nose), the steps up to her and "Undock and fly" in the station list all open the
 office while anything is unpaid. The corner in the bay says "Flight paid" or "Pay for the flight at the office"; nothing
 shows on the planet or in her cockpit.
 

@@ -1,0 +1,19 @@
+{
+  "board": "office-place",
+  "answers": [
+    {
+      "question": "Where do the office and the door go?",
+      "pick": "A",
+      "choice": "A: Both at the window",
+      "note": ""
+    },
+    {
+      "question": "What happens when you use the door? (With B this does not matter: pick any)",
+      "pick": "A",
+      "choice": "A: It opens and you walk to the ship (my pick)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-27T17:54:06.065Z"
+}

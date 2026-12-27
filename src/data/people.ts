@@ -71,12 +71,12 @@ const all: Spot[] = [
   // The bay: u is its x, v from its street wall.
   { id: 'bay-hand', zone: 'bay', u: -13.5, v: 24.5, to: [-14.2, 26], doing: 'work' }, { id: 'bay-window', zone: 'bay', u: 13, v: 35.2, to: [13, 40], doing: 'look' },
   { id: 'bay-rack', zone: 'bay', u: -28.6, v: 9, to: [-32, 9], doing: 'look' }, { id: 'bay-crates', zone: 'bay', u: 28.2, v: 22, to: [32, 22], doing: 'work' },
-  { id: 'bay-glass', zone: 'bay', u: -13.4, v: 35.2, to: [-12, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 18.5, v: 2.4, to: [19.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 19.5, v: 2.6, to: [18.5, 2.4], doing: 'stand', talk: 'bay' },
-  // Close behind the flight office's counter, facing the hall's door (flight office design). She stands: the lean's
+  { id: 'bay-glass', zone: 'bay', u: -6, v: 35.2, to: [-5, 40], doing: 'look' }, { id: 'bay-talk-a', zone: 'bay', u: 18.5, v: 2.4, to: [19.4, 2.6], doing: 'stand', talk: 'bay' }, { id: 'bay-talk-b', zone: 'bay', u: 19.5, v: 2.6, to: [18.5, 2.4], doing: 'stand', talk: 'bay' },
+  // Close behind the flight office's counter, facing the hall (flight office design). She stands: the lean's
   // forearms meet a counter higher than this one, and would hang in the air over it.
-  { id: 'office-counter', zone: 'bay', u: 16, v: 5.3, to: [16, 0], doing: 'stand', own: 'clerk' },
+  { id: 'office-counter', zone: 'bay', u: -15.4, v: 35.3, to: [-15.4, 0], doing: 'stand', own: 'clerk' },
   // Your crew while you are docked, along the window.
-  ...[16.5, 18.6, 20.7, -16.2, -18.3].map((u, i): Spot => ({ id: `crew-${i + 1}`, zone: 'bay', u, v: 35.2, to: [u, 40], doing: 'look', own: 'crew' })),
+  ...[16.5, 18.6, 20.7, 0, 6].map((u, i): Spot => ({ id: `crew-${i + 1}`, zone: 'bay', u, v: 35.2, to: [u, 40], doing: 'look', own: 'crew' })),
   // Trade. Nobody stands before the board of work: you must see it.
   { id: 'work-board', zone: 'trade', u: -5.5, v: 7.7, to: [0, 3], doing: 'stand' },
   { id: 'trade-counter', zone: 'trade', u: -0.4, v: 8.45, to: [-0.4, 0], doing: 'lean' }, { id: 'trade-1', zone: 'trade', u: 1.1, v: 6.5, to: [1.1, 9], doing: 'stand' }, { id: 'trade-2', zone: 'trade', u: 2.8, v: 6.55, to: [2.4, 9], doing: 'look' }, { id: 'trade-3', zone: 'trade', u: 3.4, v: 1.5, to: [0, 11], doing: 'look' },

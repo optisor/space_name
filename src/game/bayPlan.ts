@@ -16,7 +16,7 @@ export type Thing =
   | { kind: 'survey' }
   /** The flight office's counter, and its clerk's place (flight office design). */
   | { kind: 'office' }
-  /** The door to the ship, beside the counter. */
+  /** The door to the ship in the window wall, beside the office. */
   | { kind: 'gate' }
   /** In the trading post: a place of the board of work, or one for work you have taken on (contracts design). */
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
@@ -77,12 +77,16 @@ export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
   return out;
 }
 
-/** The flight office's counter, by the hall's door: you pass it on the way to your ship (flight office design). */
-export const OFFICE_AT = { x: 16, z: 12.5 } as const;
-/** The door to the ship, beside the counter. */
-export const GATE_AT = { x: OFFICE_AT.x + 2.8, z: OFFICE_AT.z } as const;
-/** The short walls either side of the door to the ship: their middles ±x from its middle, how wide and tall, m. */
-export const GATE_WALL = { x: 1.07, w: 0.5, h: 2.9 } as const;
+/** The flight office's counter at the window, between a mothership's plinth and her hold (flight office design). */
+export const OFFICE_AT = { x: -15.4, z: -17.5 } as const;
+/** The door to the ship in the window wall, beside the office: its frame's middle. */
+export const GATE_AT = { x: -11.75, z: HALL.z0 + 0.35 } as const;
+/** Its frame: how wide each side of it is and how deep, m. */
+export const DOOR_WALL = { w: 0.6, deep: 1.1 } as const;
+/** The gangway behind it to her nose: half its floor's width, where the door's middle is and where it ends. */
+export const GANGWAY = { half: 1.1, z0: GATE_AT.z, z1: -56 } as const;
+/** Whether you have come to its end, at the hatch into her. */
+export const atHatch = (p: { x: number; z: number }): boolean => p.z < GANGWAY.z1 + 0.9 && Math.abs(p.x - GATE_AT.x) < GANGWAY.half;
 
 /** The hall as it is with these shuttles of yours, those that fly first. */
 export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
@@ -140,10 +144,17 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 });
   targets.push({ thing: { kind: 'office' }, ...box(OFFICE_AT.x, 1.1, OFFICE_AT.z, 1.3, 1.1, 0.5), reach: 6 });
   rects.push({ x0: OFFICE_AT.x - 1.35, x1: OFFICE_AT.x + 1.35, z0: OFFICE_AT.z - 0.5, z1: OFFICE_AT.z + 0.5 });
-  targets.push({ thing: { kind: 'gate' }, ...box(GATE_AT.x, 1.25, GATE_AT.z, 0.8, 1.25, 0.2), reach: 6 });
-  // The door and the short walls either side of it.
-  const gateHalf = GATE_WALL.x + GATE_WALL.w / 2 + 0.03;
-  rects.push({ x0: GATE_AT.x - gateHalf, x1: GATE_AT.x + gateHalf, z0: GATE_AT.z - 0.2, z1: GATE_AT.z + 0.2 });
+  // Its side walls: nobody but the clerk gets behind the counter.
+  for (const s of [-1, 1]) {
+    const x = OFFICE_AT.x + s * 1.75;
+    rects.push({ x0: x - 0.08, x1: x + 0.08, z0: HALL.z0, z1: OFFICE_AT.z + 0.35 });
+  }
+  targets.push({ thing: { kind: 'gate' }, ...box(GATE_AT.x, 1.3, GATE_AT.z, GANGWAY.half, 1.3, 0.15), reach: 6 });
+  // The door's frame.
+  for (const s of [-1, 1]) {
+    const x = GATE_AT.x + s * (GANGWAY.half + DOOR_WALL.w / 2);
+    rects.push({ x0: x - DOOR_WALL.w / 2, x1: x + DOOR_WALL.w / 2, z0: GATE_AT.z - DOOR_WALL.deep / 2, z1: GATE_AT.z + DOOR_WALL.deep / 2 });
+  }
   return { ships, targets, rects, posts, out: out ?? null };
 }
 

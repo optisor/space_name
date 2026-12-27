@@ -10,9 +10,10 @@ import { TUNING as T } from '../data/tuning';
 import { buildMothership, NOSE, sizeHer } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, CRATES_AT, DOOR, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, atHatch, CRATES_AT, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
 import { officeCounter } from './officeCounter';
+import { shipDoor } from './shipDoor';
 import { buildMachine } from './itemIcons';
 import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
@@ -103,8 +104,10 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  * through; its door opens on the round street and the rooms along it. You walk among them; E does what the thing you look
  * at is for. It has its own picture, made the first time you go in.
  */
-/** Where her middle is seen behind the window, at size 1. */
-const HER_OUT = new THREE.Vector3(-6, 14, -125);
+/** How she lies behind the window: her nose at the gangway's end, the rest of her away to the right and up. */
+export const HER_TURN = new THREE.Euler(-0.11, Math.PI / 2 + 0.72, 0, 'YXZ');
+/** Where her middle is then, at size 1. */
+export const HER_OUT = new THREE.Vector3(0, 0, -NOSE).applyEuler(HER_TURN).add(new THREE.Vector3(GATE_AT.x + 1.6, 1.2, GANGWAY.z1 - 3.4));
 
 export class Bay {
   /** The quick list is asked for, or (`trade`) what the trader buys: you stay where you are, held until `resume`. */
@@ -122,8 +125,9 @@ export class Bay {
   private readonly rack = new RackSuits(this.mats);
   private readonly sun: THREE.DirectionalLight;
   private readonly mule = buildMule();
-  /** The flight office's counter and the door to the ship. */
+  /** The flight office, and the door to the ship with the gangway behind it. */
   private readonly counter = officeCounter();
+  private readonly shipDoor = shipDoor();
   private readonly herModel = buildMothership();
   /** What changes when something is bought. */
   private readonly shown = new THREE.Group();
@@ -249,7 +253,12 @@ export class Bay {
     this.box(W * 2, H - top, 0.2, 0, top + (H - top) / 2, z1 + 0.1, wall);
     this.sign('The street', '', 0, top + 0.62, z1 - 0.06, 2, this.scene, { yaw: Math.PI });
     // The window, with her outside: a sill, a head and the ends.
-    this.box(X * 2, 1.1, 0.5, 0, 0.55, z0, wall);
+    // The sill stops at the door to the ship.
+    const g0 = GATE_AT.x - GANGWAY.half - DOOR_WALL.w, g1 = GATE_AT.x + GANGWAY.half + DOOR_WALL.w;
+    this.box(g0 + X, 1.1, 0.5, (g0 - X) / 2, 0.55, z0, wall);
+    this.box(X - g1, 1.1, 0.5, (g1 + X) / 2, 0.55, z0, wall);
+    // Over the ships for sale, so that you see from the street's door where to go.
+    this.sign('Flight office', 'and the door to your ship', (OFFICE_AT.x + GATE_AT.x) / 2, H - 1.15, z0 + 0.3, 5.4, this.scene);
     this.box(X * 2, 2.2, 0.5, 0, H - 1.1, z0, wall);
     for (const s of [-1, 1]) this.box(8, H, 0.5, s * (X - 4), H / 2, z0, wall);
     for (let x = -X + 8; x <= X - 8; x += 8) this.box(0.35, H, 0.6, x, H / 2, z0, rib);
@@ -259,7 +268,7 @@ export class Bay {
       for (const x of [-16, 0, 16]) this.box(7, 0.1, 0.5, x, H - 0.5, z, glow, { glow: true });
     }
     this.herModel.root.position.copy(HER_OUT);
-    this.herModel.root.rotation.set(0.12, Math.PI / 2 + 0.25, 0);
+    this.herModel.root.rotation.copy(HER_TURN);
     this.herModel.flame.visible = false;
     this.scene.add(this.herModel.root);
   }
@@ -340,6 +349,9 @@ export class Bay {
       if (o instanceof THREE.Mesh && !street.has(o) && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
     });
     this.herModel.root.traverse((o) => (o.castShadow = false));
+    // Its leaves move, and shadows here are drawn once: it has none.
+    this.shipDoor.root.position.set(GATE_AT.x, 0, GATE_AT.z);
+    this.scene.add(this.shipDoor.root);
     this.plinths();
   }
 
@@ -496,7 +508,7 @@ export class Bay {
     this.dots.length = 0;
     this.plan = planBay(b.fleet.list, b.fleet.active);
     const life = this.host.life(), open = life.friends();
-    this.station = planStation(this.plan, open);
+    this.station = planStation(this.plan, open, this.toShip);
     this.model.dress(open, life.tree(), life.found().ores.map((o) => RESOURCES[o].color));
     this.crowd.setPlan(this.station);
     this.newcomers();
@@ -569,12 +581,27 @@ export class Bay {
     this.showWork();
   }
 
-  /** Whether the next flight is paid, in the corner and on the counter's board. */
+  /** The door to the ship is open: the flight is paid, and there is a lander for it. */
+  private get toShip(): boolean {
+    return this.host.flight().paid && this.host.buyer().fleet.whole.length > 0;
+  }
+  /** At the gangway's end you are aboard; should you come back, you stand before the door. */
+  private aboard(): void {
+    this.at.x = GATE_AT.x;
+    this.at.z = GATE_AT.z + 3;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.close();
+    this.onAway();
+  }
+
+  /** Whether the next flight is paid, in the corner, on the office's sign and at the door to the ship. */
   private showFlight(): void {
     const line = this.host.flight(), el = this.hud.querySelector<HTMLElement>('.bay-bill')!;
     el.textContent = line.text;
     el.classList.toggle('warn', !line.paid);
     this.counter.show(line.text, line.paid);
+    this.shipDoor.show(this.toShip);
   }
 
   private newcomers(): void {
@@ -932,7 +959,10 @@ export class Bay {
       walkIn(this.station, this.at, this.v.x * dt, this.v.z * dt, O.radius, true, this.crowd.inWay(this.at, dt, this.inWay));
       input.endFrame();
       this.stepped += Math.min(1, Math.hypot(this.at.x - x0, this.at.z - z0));
+      if (atHatch(this.at)) return this.aboard();
     }
+    // In the gangway the door stays open behind you.
+    this.shipDoor.step(dt, Math.hypot(this.at.x - GATE_AT.x, Math.max(0, this.at.z - GATE_AT.z)));
     if (this.panel && this.crowd.with) this.face(this.crowd.with, dt);
     const zone = (this.zone = zoneAt(this.station, this.at)), f = frameAt(this.station, this.at, this.here), eye = O.eye + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
     // Up is towards the ring's middle; the light comes with you round it, as every floor has its own above.
@@ -1004,8 +1034,9 @@ export class Bay {
       case 'office': return this.list('office');
       case 'survey': return this.list('survey');
       case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
+      // Shut, the door says why at the office; open, you walk through it.
+      case 'gate': return void (this.toShip || this.list('office'));
       case 'aboard':
-      case 'gate':
         this.close();
         return this.onAway();
       case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
@@ -1158,7 +1189,7 @@ export class Bay {
   private plateOf(t: Thing, b: Buyer): string {
     switch (t.kind) {
       case 'office': return `<b>The flight office</b><p>${esc(this.host.flight().text)}</p><u>E: choose and pay for the flight</u>`;
-      case 'gate': return `<b>To your ship</b><p>${esc(this.host.flight().text)}</p><u>E: go aboard and undock</u>`;
+      case 'gate': return this.toShip ? '<b>To your ship</b><p>Flight paid</p><u>The door is open: walk through</u>' : `<b>To your ship</b><p>${esc(this.host.flight().paid ? 'Choose a lander at the flight office first' : this.host.flight().text)}</p><u>E: the flight office</u>`;
       case 'hull': return hullPlate(b, t.id);
       case 'desk': return '<b>The scales</b><p>Sell what is in her hold and in your store</p><u>E: sell ore</u>';
       case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';

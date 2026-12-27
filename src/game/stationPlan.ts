@@ -3,7 +3,7 @@ import { HALLWAY, homeAt, HOMES } from '../data/homes';
 import { HER_PARTS, type HerPart } from '../data/prices';
 import { PART_IDS } from '../data/ships';
 import { TUNING } from '../data/tuning';
-import { HALL, type BayPlan, type Post, type Rect, type Target, type Thing } from './bayPlan';
+import { DOOR_WALL, GANGWAY, GATE_AT, HALL, type BayPlan, type Post, type Rect, type Target, type Thing } from './bayPlan';
 
 /**
  * The station's inside as a flat map (station design, "The street"): x along the ring from the bay's door, y up and z
@@ -178,12 +178,18 @@ function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
   return { id: r.id, name: r.name, s: r.s, floor, rects, posts, gates, targets };
 }
 
-/** The whole station with the bay as it is now; `open`: whose homes are open to you. */
-export function planStation(bay: BayPlan, open: ReadonlySet<string> = new Set()): StationPlan {
+/** The whole station with the bay as it is now; `open`: whose homes are open to you; `toShip`: the door to the ship is. */
+export function planStation(bay: BayPlan, open: ReadonlySet<string> = new Set(), toShip = false): StationPlan {
   const T = 3, X = HALL.x, zones = { street: streetZone(), bay: bayZone(bay) } as Record<ZoneId, Zone>;
   function bayZone(p: BayPlan): Zone {
-    const walls: Rect[] = [{ x0: -X - T, x1: -X, z0: HALL.z0 - T, z1: HALL.z1 }, { x0: X, x1: X + T, z0: HALL.z0 - T, z1: HALL.z1 }, { x0: -X - T, x1: X + T, z0: HALL.z0 - T, z1: HALL.z0 }];
-    return { id: 'bay', name: 'The bay', s: 0, floor: { x0: -X, x1: X, z0: HALL.z0, z1: HALL.z1 }, rects: [...walls, ...p.rects], posts: p.posts, gates: [], targets: p.targets };
+    const walls: Rect[] = [{ x0: -X - T, x1: -X, z0: HALL.z0 - T, z1: HALL.z1 }, { x0: X, x1: X + T, z0: HALL.z0 - T, z1: HALL.z1 }, 
+      // The window wall and the gangway behind the door in it, closed at its end.
+      { x0: -X - T, x1: GATE_AT.x - GANGWAY.half, z0: GANGWAY.z1 - T, z1: HALL.z0 }, { x0: GATE_AT.x + GANGWAY.half, x1: X + T, z0: GANGWAY.z1 - T, z1: HALL.z0 },
+      { x0: GATE_AT.x - GANGWAY.half - T, x1: GATE_AT.x + GANGWAY.half + T, z0: GANGWAY.z1 - T, z1: GANGWAY.z1 },
+    ];
+    // Shut, the door is solid to its frame's back.
+    const gates: Rect[] = toShip ? [] : [{ x0: GATE_AT.x - GANGWAY.half, x1: GATE_AT.x + GANGWAY.half, z0: GANGWAY.z1, z1: GATE_AT.z + DOOR_WALL.deep / 2 - 0.3 }];
+    return { id: 'bay', name: 'The bay', s: 0, floor: { x0: -X, x1: X, z0: HALL.z0, z1: HALL.z1 }, rects: [...walls, ...p.rects], posts: p.posts, gates, targets: p.targets };
   }
   for (const r of ROOMS) zones[r.id] = roomZone(r, open);
   return { zones };

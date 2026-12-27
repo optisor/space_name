@@ -32,8 +32,19 @@ Rulings made where the answers leave something open are marked **Ruling**.
 ## The flight office
 
 - A clerk stands at a counter in the bay, beside the door to the ship. E at the clerk opens the office's screen.
-- **Ruling:** the lender's desk goes. Its place by the bay door is taken by the counter and the clerk. The bay door to
-  the ship stands beside the counter.
+- **Its place** (the user, 2026-12-27, of the first one, in the middle of the floor: "the positioning of the flight office
+  and the door that leads nowhere is not good"; answers in
+  [answers/office-place.json](../storyboards/answers/office-place.json)): the office stands at the window, its counter
+  between two walls under a lit roof, and the door to the ship is in the window wall beside it. A sign on the window's
+  head shows where they are from the street's door.
+
+## The door
+
+- The door is shut, its frame amber, while the flight is unpaid or no lander flies; E at it opens the office. Paid, the
+  frame is green and it slides open to who comes near.
+- Behind it a glass gangway, 36 m and about nine seconds on foot, runs to the dock on the mothership's nose. At its end
+  you are aboard. **Ruling:** she lies nearer the window than before, so that it reaches her, at any size.
+- **Ruling:** the lander's ladder ("Go aboard") and "Undock and fly" in the station list still take you at once.
 - The screen holds everything a flight needs: the mothership and the landers (yours, or rented for this trip, one by one
   or as a package), her fuel, the lander tanks, and what is owed for damage to craft rented on the last trip. Buying a
   craft outright is also done here. **Ruling:** the bay's ship plates and the hull plinths stay, as pictures of what is

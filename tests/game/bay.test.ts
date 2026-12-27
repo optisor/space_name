@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { HULL_IDS, HULLS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
-import { DOOR, GATE_AT, HALL, lookedAt, markOn, OFFICE_AT, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { atHatch, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, lookedAt, markOn, OFFICE_AT, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { BOOTH } from '../../src/game/officeCounter';
+import { planStation, walkIn } from '../../src/game/stationPlan';
 import { AT_OFFICE, priceLine, shuttleSign } from '../../src/game/bay';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
@@ -31,17 +33,52 @@ function canSee(plan: ReturnType<typeof planBay>, t: Target): boolean {
 }
 
 describe('the bay', () => {
-  it('has the flight office’s counter by the door, the door to the ship beside it, both clear of the ships', () => {
-    const plan = planBay(fleetOfAll().list);
-    for (const [kind, at] of [['office', OFFICE_AT], ['gate', GATE_AT]] as const) {
+  it('has the flight office at the window and the door to the ship in the window wall beside it, both clear of what stands there', () => {
+    const plan = planBay(fleetOfAll().list), one = (kind: string) => {
       const ts = plan.targets.filter((t) => t.thing.kind === kind);
       expect(ts, kind).toHaveLength(1);
-      const [t] = ts, mid = (i: number) => (t.lo[i] + t.hi[i]) / 2;
-      expect(Math.hypot(mid(0) - at.x, mid(2) - at.z)).toBeLessThan(0.5);
-      expect(Math.hypot(mid(0) - DOOR.x, mid(2) - DOOR.z)).toBeLessThan(20);
-      for (const p of plan.posts) expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeGreaterThan(p.r + 1.2);
+      return ts[0];
+    };
+    const office = one('office'), gate = one('gate');
+    expect(OFFICE_AT.z).toBeLessThan(HALL.z0 + 3);
+    expect(Math.abs(GATE_AT.z - HALL.z0)).toBeLessThan(DOOR_WALL.deep);
+    // Side by side, not one in the other: the office's wall ends where the door's frame begins.
+    const frame = GATE_AT.x - GANGWAY.half - DOOR_WALL.w;
+    expect(OFFICE_AT.x + BOOTH.half).toBeLessThanOrEqual(frame + 0.1);
+    expect(frame - (OFFICE_AT.x + BOOTH.half)).toBeLessThan(0.5);
+    for (const t of plan.targets) {
+      if (t.thing.kind !== 'her' && t.thing.kind !== 'hull') continue;
+      expect(t.hi[0] <= OFFICE_AT.x - BOOTH.half || t.lo[0] >= GATE_AT.x + GANGWAY.half + DOOR_WALL.w, JSON.stringify(t.thing)).toBe(true);
     }
-    expect(Math.hypot(GATE_AT.x - OFFICE_AT.x, GATE_AT.z - OFFICE_AT.z)).toBeLessThan(3.5);
+    for (const p of plan.posts) for (const t of [office, gate]) expect(Math.hypot(p.x - (t.lo[0] + t.hi[0]) / 2, p.z - (t.lo[2] + t.hi[2]) / 2)).toBeGreaterThan(p.r + 1.2);
+  });
+
+  it('keeps the door to the ship shut until the flight is paid, and then lets you walk the gangway to the hatch', () => {
+    const plan = planBay(fleetOfAll().list), walk = (open: boolean, x: number = GATE_AT.x) => {
+      const at = { x, z: GATE_AT.z + 3 }, s = planStation(plan, new Set(), open);
+      let t = 0;
+      for (; t < 20 && !atHatch(at); t += 1 / 60) walkIn(s, at, 0.4 / 60, -4 / 60);
+      return { ...at, t };
+    };
+    const shut = walk(false);
+    expect(shut.z).toBeGreaterThan(GATE_AT.z);
+    const open = walk(true);
+    expect(atHatch(open)).toBe(true);
+    // About ten seconds, inside its walls all the way.
+    expect(open.t).toBeGreaterThan(7);
+    expect(open.t).toBeLessThan(12);
+    expect(Math.abs(open.x - GATE_AT.x)).toBeLessThan(GANGWAY.half - 0.3);
+    // Nobody gets out through the window beside it.
+    expect(walk(true, GATE_AT.x + 6).z).toBeGreaterThan(HALL.z0);
+  });
+
+  it('lets nobody but the clerk behind the counter', () => {
+    const s = planStation(planBay(fleetOfAll().list));
+    for (const [dx, dz, x] of [[0, -1, 0], [1, -0.2, -3], [-1, -0.2, 2.6]]) {
+      const at = { x: OFFICE_AT.x + x, z: OFFICE_AT.z + 1.5 };
+      for (let i = 0; i < 400; i++) walkIn(s, at, dx * 0.05, dz * 0.05);
+      expect(Math.abs(at.x - OFFICE_AT.x) < 1.6 && at.z < OFFICE_AT.z, `${dx}`).toBe(false);
+    }
   });
 
   it('shows her three hulls on plinths at the window, apart from her parts, the desk and the door', () => {

@@ -1,62 +1,71 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { GATE_AT, OFFICE_AT, planBay } from '../../src/game/bayPlan';
-import { boardPicture, officeCounter } from '../../src/game/officeCounter';
+import { GANGWAY, GATE_AT } from '../../src/game/bayPlan';
+import { BOOTH, boardPicture, officeCounter } from '../../src/game/officeCounter';
+import { shipDoor } from '../../src/game/shipDoor';
 
 const facing = (o: THREE.Object3D) => new THREE.Vector3(0, 0, 1).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
+const boxOf = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
 
 describe('the flight office’s counter', () => {
-  it('is a counter with a board facing the hall, and the same words on its back, fixed to it', () => {
-    const c = officeCounter(), screen = c.root.getObjectByName('screen')!, back = c.root.getObjectByName('screen-back') as THREE.Mesh;
+  it('is a counter between two walls, with its sign over it facing the hall and fixed to it', () => {
+    const c = officeCounter(), screen = c.root.getObjectByName('screen')!, counter = c.root.getObjectByName('counter')!;
     c.root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(c.root.getObjectByName('counter')!);
-    expect(box.max.y).toBeGreaterThan(0.9);
-    expect(box.max.y).toBeLessThan(1.3);
+    expect(boxOf(counter).max.y).toBeGreaterThan(0.9);
+    expect(boxOf(counter).max.y).toBeLessThan(1.3);
+    const sides = c.root.children.filter((o) => o.name === 'side').map(boxOf);
+    expect(sides).toHaveLength(2);
+    expect(Math.max(...sides.map((b) => b.max.x))).toBeCloseTo(BOOTH.half, 5);
+    // Over the clerk's head, and out of its board, not inside it.
+    expect(boxOf(screen).min.y).toBeGreaterThan(2.9);
     expect(facing(screen).z).toBeGreaterThan(0.9);
-    expect(facing(back).z).toBeLessThan(-0.9);
-    expect(back.material).toBe((screen as THREE.Mesh).material);
-    // Out of the board, not inside it.
-    const board = new THREE.Box3().setFromObject(c.root.getObjectByName('board')!);
-    expect(back.getWorldPosition(new THREE.Vector3()).z).toBeLessThan(board.min.z);
+    expect(boxOf(screen).min.z).toBeGreaterThan(boxOf(c.root.getObjectByName('board')!).max.z);
     const q = screen.quaternion.clone();
     c.show('Pay for the flight at the office', false);
     expect(screen.quaternion.equals(q)).toBe(true);
     c.dispose();
   });
 
-  it('has the door to the ship beside it, as tall as a door, with its sign facing the hall', () => {
-    const c = officeCounter(), gate = c.root.getObjectByName('gate')!, sign = c.root.getObjectByName('gate-sign')!;
-    c.root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(gate);
-    expect(box.max.y).toBeGreaterThan(2.2);
-    expect(gate.getWorldPosition(new THREE.Vector3()).x).toBeCloseTo(2.8, 5);
-    expect(facing(sign).z).toBeGreaterThan(0.9);
-    c.dispose();
-  });
-
-  it('sets the door in a wall: a short piece either side, a dark panel behind it, and you kept out of both', () => {
-    const c = officeCounter(), gate = c.root.getObjectByName('gate')!;
-    c.root.position.set(OFFICE_AT.x, 0, OFFICE_AT.z);
-    c.root.updateMatrixWorld(true);
-    const walls = gate.children.filter((o) => o.name === 'gate-wall').map((o) => new THREE.Box3().setFromObject(o));
-    expect(walls).toHaveLength(2);
-    const [l, r] = walls.sort((a, b) => a.min.x - b.min.x), door = new THREE.Box3().setFromObject(gate.getObjectByName('gate-door')!);
-    expect(l.max.x).toBeLessThanOrEqual(door.min.x);
-    expect(r.min.x).toBeGreaterThanOrEqual(door.max.x);
-    for (const w of walls) expect(w.max.y).toBeGreaterThan(2.5);
-    const dark = new THREE.Box3().setFromObject(gate.getObjectByName('gate-dark')!);
-    expect(dark.max.z).toBeLessThan(door.min.z);
-    expect(dark.min.x).toBeLessThanOrEqual(door.min.x);
-    expect(dark.max.x).toBeGreaterThanOrEqual(door.max.x);
-    // The plan's rects keep you out of the walls, and the counter is still apart from them.
-    const rects = planBay([]).rects, inside = (x: number, z: number) => rects.some((q) => x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1);
-    for (const w of walls) for (const x of [w.min.x, w.max.x]) for (const z of [w.min.z, w.max.z]) expect(inside(x, z), `${x}, ${z}`).toBe(true);
-    expect(l.min.x).toBeGreaterThan(new THREE.Box3().setFromObject(c.root.getObjectByName('counter')!).max.x);
-    expect(GATE_AT.x).toBeCloseTo(OFFICE_AT.x + 2.8, 5);
-    c.dispose();
-  });
-
   it('draws nothing without a page', () => {
     expect(boardPicture('Flight paid', true)).toBeNull();
+  });
+});
+
+describe('the door to the ship', () => {
+  const gap = (d: ReturnType<typeof shipDoor>) => {
+    d.root.updateMatrixWorld(true);
+    const [l, r] = d.root.children.filter((o) => o.name === 'door-leaf').map(boxOf).sort((a, b) => a.min.x - b.min.x);
+    return { wide: r.min.x - l.max.x, l, r };
+  };
+  const run = (d: ReturnType<typeof shipDoor>, away: number) => {
+    for (let i = 0; i < 120; i++) d.step(1 / 60, away);
+  };
+
+  it('stays shut unpaid; paid it slides open into its frame for who comes near, and shuts behind them', () => {
+    const d = shipDoor();
+    run(d, 1);
+    expect(gap(d).wide).toBeLessThan(0.05);
+    d.show(true);
+    run(d, 20);
+    expect(gap(d).wide).toBeLessThan(0.05);
+    run(d, 1);
+    expect(gap(d).wide).toBeGreaterThan(GANGWAY.half * 2 - 0.05);
+    const frame = d.root.children.filter((o) => o.name === 'door-wall').map(boxOf), { l, r } = gap(d);
+    expect(l.min.x).toBeGreaterThanOrEqual(Math.min(...frame.map((b) => b.min.x)));
+    expect(r.max.x).toBeLessThanOrEqual(Math.max(...frame.map((b) => b.max.x)));
+    run(d, 20);
+    expect(gap(d).wide).toBeLessThan(0.05);
+    d.dispose();
+  });
+
+  it('leads somewhere: a gangway as long as the plan’s, to the room her nose docks at', () => {
+    const d = shipDoor();
+    d.root.position.set(GATE_AT.x, 0, GATE_AT.z);
+    d.root.updateMatrixWorld(true);
+    const way = boxOf(d.root.getObjectByName('gangway')!), end = boxOf(d.root.getObjectByName('gangway-end')!);
+    expect(way.min.z).toBeCloseTo(GANGWAY.z1, 1);
+    expect(end.max.z).toBeGreaterThan(GANGWAY.z1);
+    expect(facing(d.root.getObjectByName('door-sign')!).z).toBeGreaterThan(0.9);
+    d.dispose();
   });
 });

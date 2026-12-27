@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { HULLS, SHIPS } from '../../src/data/ships';
-import { Bay } from '../../src/game/bay';
+import { Bay, HER_OUT, HER_TURN } from '../../src/game/bay';
 import { BERTH, berthOf, buildMothership, NOSE, noseOf, PORT, sizeHer, STATION_SCALE, TANK_REACH } from '../../src/space/models';
 import { SpaceView } from '../../src/space/spaceView';
 import type { Body } from '../../src/space/system';
@@ -112,8 +112,8 @@ describe('her drawn at her size (leasing design)', () => {
 
   it('at the window: larger, her nose where it was, and as before at size 1', () => {
     const herModel = buildMothership(), r = herModel.root;
-    r.position.set(-6, 14, -125);
-    r.rotation.set(0.12, Math.PI / 2 + 0.25, 0);
+    r.position.copy(HER_OUT);
+    r.rotation.copy(HER_TURN);
     const was = r.position.clone(), bay = Object.assign(Object.create(Bay.prototype), { herModel }) as Bay;
     // The nose in the hull's own measure, so it is her nose at any size.
     const nose = () => {
