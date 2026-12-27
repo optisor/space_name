@@ -9,7 +9,7 @@
 ## Rules for all parts
 
 - The real journey is untouched by anything in the simulator but its own facts in the memory (`sim.*`) and, once, the licence's 300 cr.
-- Lesson limits come from the design: 10 s between 10 and 25 m; within 10 m of a mark 150 m away under 1 m/s; from 200 m with no leg bent; 200 m/s; less than 150 t.
+- Lesson limits come from the design: 10 s between 10 and 25 m; within 10 m of a mark 150 m away under 1 m/s; from 200 m with no leg bent; 200 m/s; less than 120 t.
 - The same warning again after 6 s at the earliest; a reminder after 20 s without progress; back at the start 3 s after a crash.
 - Work in the worktree, port 5192, own Vite cache; focused tests and `npx tsc --noEmit`. No attribution lines in commits.
 

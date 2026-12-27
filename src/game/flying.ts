@@ -154,6 +154,32 @@ export class Flying {
     this.look();
   }
 
+  /** Whole and at rest on the ground at a place, or (`up`) that many m over it, going straight down from there (simulator design). */
+  put(x: number, z: number, yaw: number, up: number | null, fuel: number): void {
+    const s = this.state, f = this.flight;
+    s.renew();
+    s.fuel = fuel;
+    this.leaving = false;
+    this.black = up === null ? 0 : 1;
+    this.settling = 0;
+    this.warnedFuel = this.warnedEdge = false;
+    if (up === null) {
+      s.leg = { kind: 'ground' };
+      this.mode = 'ground';
+      return this.stand({ x, y: 0, z, yaw });
+    }
+    s.leg = { kind: 'descent', x, z };
+    this.spot.x = x;
+    this.spot.z = z;
+    this.spot.y = this.host.ground(x, z, 1e4) + up;
+    f.rest(this.spot, yaw);
+    f.landed = false;
+    f.fuel = fuel;
+    this.mode = 'up';
+    this.copyPose();
+    this.look();
+  }
+
   /** Another lander, away over the land: the next of the crew chooses where to bring it down. */
   awayAgain(): void {
     this.state.renew();

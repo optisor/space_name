@@ -56,14 +56,14 @@ Beside the lessons there is flight with no goal at all.
 | 2 | Pick a target | On a way that meets the moon |
 | 3 | Turn round and brake | In orbit round the moon, from a start on the way to it |
 | 4 | Dock at the station | Docked, from a start near it, with no tug |
-| 5 | Save fuel | From the station to the moon on less than 150 t |
+| 5 | Save fuel | From the station to the moon on less than 120 t |
 
 - Any lesson may be taken in any order, again and again.
 - **Free flight:** the lander on any world, with any of the four landers and an empty or a full hold. The mothership from
   the station, anywhere.
 - The autopilots are off in the lessons and there to use in free flight.
-- **Ruling:** 150 t is a first number. It is set by flying the lesson with the test pilot: the autopilot's saving way takes
-  97 t and its fast way 168 t.
+- **Ruling:** 120 t was set by flying the lesson with the autopilot: its saving way takes about 75 t and its fast way 149 t, so full speed
+  does not pass.
 
 ## The instructor
 
