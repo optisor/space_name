@@ -38,8 +38,8 @@ export const TUNING = {
     slipFace: 32,        // degrees, dune lee faces (dry sand avalanches at 30 to 34)
   },
   // Touching down (flight design): up to max* it lands, up to hard* a leg bends, past that or on ground over maxSlope it
-  // is a wreck; at over `deadly` m/s the pilot dies too. m/s, m/s, degrees, degrees.
-  landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22, hardDown: 6.5, hardSide: 4.5, hardTilt: 25, deadly: 10 },
+  // is a wreck, and the pilot dies. m/s, m/s, degrees, degrees.
+  landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22, hardDown: 6.5, hardSide: 4.5, hardTilt: 25 },
   // Flying the lander (flight design, part 1); the ships themselves are in ships.ts.
   flight: {
     step: 1 / 60,            // s, longest step of the flight sums
@@ -53,6 +53,9 @@ export const TUNING = {
     // straight down at, m it stays over everything on the way, m/s it falls and goes across (fast, saving) at most, m/s
     // it touches down at, and the share of the engine's spare push it counts on to brake.
     auto: { slope: 10, search: 60, look: 80, over: 1.5, clear: 30, fall: 45, across: [32, 15], touch: 1.2, brake: 0.55 },
+    // The lander's lights (lights design): by themselves under `dark` of full daylight, off again over `bright` (the
+    // helmet's lamp too); m they reach in the air and standing.
+    lights: { color: 0xf2f6ff, off: 0x59606b, dark: 0.05, bright: 0.08, penumbra: 0.45, decay: 0.35, reach: 160, standing: 40, down: { angle: 0.95, intensity: 16 }, ahead: { angle: 0.5, intensity: 26 } },
     drag: 0.02,              // 1/s the air of a world with air slows it by
     descentSeconds: 80,      // s a careful way down takes, for the size of the tank
     upCare: 1.25,            // engine a person uses going up, over the least it takes
@@ -117,6 +120,7 @@ export const TUNING = {
     arrive: [9, 7],          // s that going into orbit and docking take
     tug: 1200,               // s the station's tug takes to bring her home
     saveEvery: 5,            // s between saves on the way
+    saveOrbit: 30,           // s between saves while she circles and nobody flies her
     sunLift: 0.21,           // rad the sun stands over the plane of the orbits
     cruise: [1.6, 0.7] as number[],     // km/s the guide closes on the target at, at most: any world, and the giant
     saveShare: 0.5,          // share of that the autopilot keeps to when saving fuel

@@ -95,7 +95,9 @@ Rulings made where the answers leave something open are marked **Ruling**.
   cheapest rents), plus the fuel for a round trip to the nearest world, plus one lander tank. The journey ends with
   "Out of money: no flight can be paid for".
 - **Ruling:** this is checked at the office, and on docking.
-- A wreck with no other lander and no money for a rebuild or a rent ends the journey as now.
+- **A wreck** (the user, 2026-12-27) kills its pilot, and the office sends no lander by itself. With no other aboard, she
+  goes back to the station, where one is rented or bought at the counter. Only then, when no flight can be paid for, or
+  when nobody of the crew is left, is the journey over.
 
 ## Prices
 

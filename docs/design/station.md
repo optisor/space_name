@@ -57,7 +57,7 @@ Everything the answers don't settle is a ruling, open to change.
   faster), a **medic** (mends the hurt aboard, slowly, for nothing). Better ones cost more.
 - You choose who goes down with the shuttle, on the mothership's screen, as you choose the shuttle.
 - Those you began with have no trade. They get names and faces.
-- **Hurt:** who walks away from a crash, or was nearly out of air, is hurt: they carry less and tire sooner until the
+- **Hurt:** who was nearly out of air is hurt: they carry less and tire sooner until the
   clinic, or a medic, has mended them.
 - **Losing** stays as it is: with nobody alive there is nobody to hire.
 
@@ -117,7 +117,7 @@ Crew, clinic, your room (part 4):
 - **Trades,** by level: a pilot rights the ship at 0.4 or 0.75 a second with no hand on the keys (bought steering help
   does 1.6); a miner carries 1.25 or 1.4 times as much; a digger's laser is 1.25 or 1.5 times as fast; a medic mends
   one person in 3 or 1.5 hours. The first three count for whoever goes down, a medic wherever they are.
-- **Hurt:** after a crash one walks away from, and after half of the time one can live without air. They carry 0.7
+- **Hurt:** after half of the time one can live without air. They carry 0.7
   times as much and use 1.3 times the air. The clinic takes 120 cr for each.
 - **The wall:** the worlds you landed on, your stars, the names of those who died, and a keepsake of each story that
   shows how it ended.

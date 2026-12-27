@@ -23,7 +23,7 @@ slots (7). Buying equipment comes later, in its own design.
 | Slot | Tier 1 | Tier 2 | Tier 3 |
 |---|---|---|---|
 | Suit: load borne beyond itself | Slim suit, 300 N | Miner's suit, 400 N | Hard suit, 550 N |
-| Helmet | Basic helmet, visor only | Lamp helmet, lamp to 15 m | Survey helmet, lamp to 30 m and a visor display of the aimed block's material and what lies up to 3 m behind it |
+| Helmet | Basic helmet, lamp to 8 m | Lamp helmet, lamp to 15 m | Survey helmet, lamp to 30 m and a visor display of the aimed block's material and what lies up to 3 m behind it |
 | Breathing pack: air | 10 min | 20 min | 40 min |
 | Jetpack: thrust time when full, lift above gravity | 3 s, 5 m/s² | 5 s, 6 m/s² | 8 s, 8 m/s² |
 | Backpack: its own mass limit | 60 kg | 120 kg | 200 kg |
@@ -35,7 +35,8 @@ slots (7). Buying equipment comes later, in its own design.
 - Masses: helmet 3, 4, 5 kg; breathing pack 12, 16, 22 kg; jetpack 15, 20, 26 kg; backpack 3, 4, 6 kg empty; boots
   3, 4, 5 kg; laser 9 kg; pack 4 kg; charge 2.5 kg.
 - The jetpack refills on the ground as now (`jetRecharge` from empty to full).
-- The lamp lights where you look, as a spotlight from the helmet.
+- The lamp lights where you look, as a spotlight from the helmet. It goes on by itself in the dark; L switches it
+  ([lights.md](lights.md)).
 
 ## 3. Load
 
@@ -115,7 +116,7 @@ All rules without Three.js and tested on their own:
 | `src/game/fpArms.ts` | First-person arms and hands |
 
 - The player's movement takes step-up, speeds, jet thrust and time, and air time from the worn items.
-- The helmet lamp is one spotlight kept in the scene; with no lamp its intensity is 0, so shaders never rebuild.
+- The helmet lamp is one spotlight kept in the scene; switched off its intensity is 0, so shaders never rebuild.
 - The cockpit's Equip screen shows the worn slots as pictures.
 - All numbers live in `src/data/tuning.ts` and `src/data/items.ts`.
 

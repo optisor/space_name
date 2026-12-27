@@ -86,6 +86,7 @@ export class Fleet {
   wreck(): void {
     this.flying.wrecked = true;
   }
+
   toJSON(): unknown {
     return { active: this.active, next: this.next, list: this.list };
   }

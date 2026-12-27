@@ -90,10 +90,9 @@ Each part is played and shown before the next starts.
 | Hard | to 6.5 m/s | to 4.5 m/s | to 25° | A leg bends. It must be repaired before the next takeoff |
 | Wreck | over that | over that | over that, or ground over 22° | The ship is lost, the cargo lies around it |
 
-- **The pilot** walks out of a wreck, unless it hit at over 10 m/s. Then that crew member is dead, for good, as
-  everywhere in the game.
-- **After a wreck** the mothership has another basic lander. The next crew member flies it down, or if you lived, it
-  comes down by itself. The wreck and what it carried stay.
+- **The pilot** dies in a wreck, always and for good (the user, 2026-12-27; before, one walked out of a slow one).
+- **After a wreck** no lander comes by itself. The next of the crew is aboard the mothership: they fly another lander
+  down if she has one, or take her to the station for one. The wreck and what it carried stay.
 - **On your base.** The engine harms nothing you built. Touching a building counts as hitting the ground.
 - **The mark.** The place where a base's first lander stood is marked. Set down within 3 m of its middle and the ship is
   drawn onto it, so the loading port meets your belts again. Elsewhere those belts stop short of the port.

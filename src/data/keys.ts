@@ -15,6 +15,7 @@ export const KEYS = {
   swap: ['KeyR'],
   pickup: ['KeyF'],
   wipe: ['KeyZ'],
+  lights: ['KeyL'],
   mule: ['KeyG'],
   muleJump: ['KeyJ'],
   unfocus: ['Escape'],

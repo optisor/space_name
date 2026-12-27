@@ -45,6 +45,14 @@ describe('your shuttles', () => {
     expect(f.rebuild(1, 1, m)).toBe(true);
     expect([m.money, f.flying.n, f.whole.length]).toEqual([0, 1, 1]);
   });
+  it('a lost one takes no place, and comes back for a third', () => {
+    const f = Fleet.start(), m = rich(SHIPS.scout.price), s = f.buy('scout', 2, m)!;
+    f.wreck();
+    expect(f.whole).toEqual([s]);
+    m.money = rebuildCost('basic', NO_PARTS());
+    expect(f.rebuild(1, 2, m)).toBe(true);
+    expect([m.money, f.whole.length]).toEqual([0, 2]);
+  });
   it('are saved with their parts, and nonsense is refused', () => {
     const f = Fleet.start(), m = rich(9000);
     f.buy('crew', 2, m);

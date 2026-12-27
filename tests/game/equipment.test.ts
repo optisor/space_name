@@ -69,7 +69,7 @@ describe('equipment', () => {
 
   it('takes its stats from the worn tiers', () => {
     const me = Equipment.dressed();
-    expect(me.stats()).toMatchObject({ loadN: 300, lampRange: 0, survey: 0, airSeconds: 600, jetSeconds: 3, jetLift: 5,
+    expect(me.stats()).toMatchObject({ loadN: 300, lampRange: 8, survey: 0, airSeconds: 600, jetSeconds: 3, jetLift: 5,
       backpackKg: 60, stepUp: 0.55, speed: 1, toolTier: 0 });
     me.slots.suit = { id: 'suit3' };
     me.slots.helmet = { id: 'helmet3' };

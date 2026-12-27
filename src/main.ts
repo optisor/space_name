@@ -122,7 +122,7 @@ const session = new GameSession(app, saves);
 let space: SpaceGame | null = null;
 try {
   space = new SpaceGame(app, {
-    voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(),
+    voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(), pass: (s) => session.passInOrbit(s),
     shuttle: () => session.fleet.flying,
     arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home' : '')),
     lost, pause: () => {
@@ -407,7 +407,7 @@ const her = (): HerSelf => {
 function aboardHer(note: string): void {
   const y = session.mothership;
   if (y.mode === 'fly') void fly();
-  else if (y.at.R) void mothership(note || 'The shuttle is on her nose, its air full');
+  else if (y.at.R) void mothership(note || (session.noLander ? 'There is no lander aboard: fly to the station for one' : 'The shuttle is on her nose, its air full'));
   else station(note);
 }
 

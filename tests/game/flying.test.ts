@@ -18,7 +18,7 @@ const make = (o: { state?: ShipState; ground?: (x: number, z: number) => number;
     say: (t) => host.said.push(t), tookOff: () => host.log.push('off'), landed: (t: Touch, m, bends) => host.log.push(`${t.verdict}${m ? ' mark' : ''}${bends ? ' bends' : ''}`),
     wrecked: () => {
       host.log.push('wreck');
-      fly.callNext(fly.flight.x, fly.flight.z);
+      fly.awayAgain();
     },
     away: () => host.log.push('away'), arrived: () => host.log.push('arrived'),
   };
@@ -133,28 +133,16 @@ describe('the ship at work', () => {
     expect(state.bent).toBeGreaterThanOrEqual(0);
   });
 
-  it('sends another lander down after a wreck, onto a free mark near by', () => {
-    const { fly, host, state, run } = make({ clear: (x, z) => Math.hypot(x - 2000, z - 2000) > 9 });
-    state.marks.push({ x: 2000, y: 0, z: 2000, yaw: 0 }, { x: 2100, y: 0, z: 2000, yaw: 1 });
+  it('sends no lander down after a wreck: it is away, and none is on its way', () => {
+    const { fly, host, state, run } = make();
+    state.marks.push({ x: 2100, y: 0, z: 2000, yaw: 1 });
     run(1, { engine: true });
     fly.flight.y = 0.5;
     fly.flight.vy = -9;
     run(0.5);
-    expect(host.log).toEqual(['off', 'wreck']);
-    expect(fly.mode).toBe('next');
-    expect(state.at).toMatchObject({ x: 2100, z: 2000 });
-    expect(fly.pose.y).toBeGreaterThan(100);
-    run(T.flight.next, {}, false);
-    expect(host.log.at(-1)).toBe('arrived');
-    expect(fly.here).toBe(true);
-  });
-
-  it('finds the flattest clear ground when no mark is near', () => {
-    // Steep everywhere but round one place.
-    const { fly, state } = make({ ground: (x, z) => (Math.hypot(x - 2040, z - 2000) < 12 ? 0 : 0.6 * Math.abs(x - 2040)), clear: (x, z) => Math.hypot(x - 2000, z - 2000) > 9 });
-    fly.callNext(2000, 2000);
-    expect(Math.hypot(state.at.x - 2040, state.at.z - 2000)).toBeLessThan(14);
-    expect(fly.view.slope).toBeLessThan(T.landing.maxSlope);
+    expect(host.log).toEqual(['off', 'wreck', 'away']);
+    run(60, {}, false);
+    expect([fly.mode, state.next, state.leg.kind, host.log.length]).toEqual(['away', null, 'away', 3]);
   });
 
   it('warns before the edge of the surveyed land, and past it is away', () => {

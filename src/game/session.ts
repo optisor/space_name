@@ -81,7 +81,7 @@ import { CargoDesk, type DeskStore } from './cargoDesk';
 import { CargoScreenView } from './cargoScreenView';
 import { cargoHits, type CargoHit, type CargoState, type CargoUi } from './cargoScreen';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
-import { Crew, aimedBody, type Body } from './crew';
+import { Crew, aimedBody, type Body, type Member } from './crew';
 import { HURT, tradeOf } from '../data/hands';
 import { Memory } from './memory';
 import { stationHour } from './stationPlan';
@@ -99,6 +99,7 @@ import { GroundItems, groundItemAt, itemSpot, loadPickups, pileSpots, stowItem, 
 import { GroundItemsView } from './groundItemsView';
 import { Helmet, Sway, airTemp, coldOf, sunSeen, type HelmetInput } from './helmet';
 import { HelmetLamp } from './helmetLamp';
+import { LanderLights, LightSwitch } from './landerLights';
 import { HelmetView, type GlassState } from './helmetView';
 import { Wiper, glassHalf } from './visorWipe';
 import { Input, moveInput } from './input';
@@ -132,9 +133,9 @@ import { newJourney } from './joinGames';
 import { gather, stepLaunchers, type Orbits } from './launcher';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
-import { cannotFly, cheapestLander, OUT_OF_MONEY, Office, rescue, TANK_KG, type FlightNow } from './office';
+import { cannotFly, OUT_OF_MONEY, Office, TANK_KG, type FlightNow } from './office';
 import { eat, isFed, StationLife } from './stationLife';
-import { dockFromTrip, legCharge, wreckCharge } from './trips';
+import { dockFromTrip, legCharge, returnWrecks, wreckCharge } from './trips';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -313,7 +314,6 @@ const NO_NAME = (): string => '';
 const NO_WEATHER = newWeatherNow();
 /** The most blocks and lumps a wreck throws about; the rest stay in it (flight design). */
 const SPILL = 90;
-const NO_SHUTTLE = 'No lander is left, and there is not the money to rent one.';
 /** Why a set-down found no ground clear of the base and the lander near the set-down point. */
 const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
@@ -490,6 +490,11 @@ export class GameSession {
   private readonly fpGait = new Gait();
   /** The helmet lamp: one spotlight for the whole visit, dark when off. */
   private lamp: HelmetLamp | null = null;
+  /** The lander's lights, and what turns each on: by itself in the dark, or L (lights design). */
+  private landerLights: LanderLights | null = null;
+  private readonly lampSwitch = new LightSwitch();
+  private readonly landerSwitch = new LightSwitch();
+  private lightsTold = false;
   /** The built machines and hatches in the scene, with the hatch screens and the leak marker. */
   private baseView: BaseView | null = null;
   /** Build mode and its ghost, made at the start of each visit. */
@@ -1000,6 +1005,22 @@ export class GameSession {
     if (this.voyage.mode === 'dock' && !this.planet && !this.over) this.time += Math.max(0, s);
   }
   /**
+   * Seconds go by while she circles a world or lies beside an asteroid (space flight design). The world below, still
+   * open or not, goes on with them: its sun moves, and its base is run through them on the way down.
+   */
+  passInOrbit(s: number): void {
+    if (!(s > 0) || this.voyage.mode !== 'orbit' || !this.aloft || this.over) return;
+    if (this.planet) {
+      // Not run while you are up here: from now on it is a base left alone.
+      if (this.site && this.caughtUp) {
+        this.site.at = this.time;
+        this.caughtUp = false;
+      }
+      this.skyClock += s;
+    }
+    this.time += s;
+  }
+  /**
    * Hours go by in your bed at the station; why not, or null. As safe as a flight: bases run through the time when you
    * next see them, prices and the board of work go by the clock.
    */
@@ -1049,6 +1070,7 @@ export class GameSession {
     }
     this.countShips();
     if (this.stranded()) return '';
+    if (this.noLander) d.notes.push('You have no lander: rent or buy one at the flight office, or have a wrecked one of yours mended');
     this.saveNow();
     return d.notes.join(' · ');
   }
@@ -1111,6 +1133,8 @@ export class GameSession {
   }
   /** The shuttle aboard her is filled from the lander tanks (flight office design): on leaving a planet, on undocking, when another flies. */
   private topUp(): void {
+    // A wreck takes none.
+    if (this.noLander) return;
     this.ship.fuel = this.office.fill(this.ship.fuel, shipTankKg(this.ship.spec));
   }
   /** What lies at the station. */
@@ -1358,6 +1382,8 @@ export class GameSession {
     this.stores.limitKg = f.hold;
     this.voyage.fit(f);
     this.packsStale = true;
+    // A rented wreck that was the last there was could not go back on docking: it does with another in its place.
+    returnWrecks(this.fleet, this.office);
     this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
@@ -1393,6 +1419,7 @@ export class GameSession {
     const old: THREE.Object3D | null = this.landerModel, lander = buildLander(this.ship.id, this.ship.parts), F = this.flightScene!;
     lander.add(F.flame, F.jets);
     F.setShip(this.ship.id);
+    this.landerLights?.setShip(this.ship.id);
     setLegs(lander, this.ship.bent);
     if (old) {
       lander.visible = old.visible;
@@ -1405,26 +1432,19 @@ export class GameSession {
     lander.getObjectByName('loadingPortRig')!.visible = false;
   }
 
-  /**
-   * The ship is lost: the next one is another that is whole, yours or rented, or the flight office rents the cheapest
-   * lander for the rest of the trip, paid now with money and then with ore to sell (flight office design). Returns what
-   * to say, or null when there is no other and no paying for one.
-   */
-  private nextShuttle(): string | null {
-    const f = this.fleet, m = this.market;
+  /** The ship is lost. Another whole one aboard her flies from now on: its name, or null when there is none. None is bought. */
+  private spareShuttle(): string | null {
+    const f = this.fleet;
     f.wreck();
-    const other = f.whole[0];
-    if (other) {
-      f.active = other.n;
-      this.refit(true);
-      return `${this.office.isRented(other.n) ? 'The rented' : 'Your'} ${SHIPS[other.id].name}`;
-    }
-    const id = cheapestLander(), rent = SHIPS[id].rent, sold = raise(rent, [this.station, this.stores], m, this.mothership.time);
-    if (sold === null || !m.pay(rent)) return null;
-    if (sold) this.sold(sold);
-    if (!rescue(this.office, f)) return null;
+    const spare = f.whole[0];
+    if (!spare) return null;
+    f.active = spare.n;
     this.refit(true);
-    return `${SHIPS[id].name}, rented from the flight office for ${credits(rent)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}`;
+    return SHIPS[spare.id].name;
+  }
+  /** No lander of yours can fly: there is no way down to a world until the station has given you one. */
+  get noLander(): boolean {
+    return !this.fleet.whole.length;
   }
   /** The planet open now. */
   get openPlanet(): string | null {
@@ -1643,6 +1663,7 @@ export class GameSession {
     this.auto = null;
     this.flying = new Flying(this.ship, this.flyHost, p.meta.landingAreas);
     this.flightScene = new FlightScene((o, k) => s.addObject(o, k), (o) => s.detachObject(o), typeOf(p).surface[2]);
+    this.landerLights = new LanderLights((o, k) => s.addObject(o, k));
     this.buildShip();
     // Aboard the lander the light stays as it is (mines design, 1): the cabin does not read the light grid.
     this.cockpit = new Cockpit((o, key) => s.addObject(o, key, { light: false }), (o) => s.removeObject(o));
@@ -1786,6 +1807,8 @@ export class GameSession {
     this.fpArms?.dispose();
     this.fpArms = null;
     this.lamp = null;
+    this.landerLights?.dispose();
+    this.landerLights = null;
     this.planet = null;
     await this.saves.flush();
   }
@@ -2667,6 +2690,7 @@ export class GameSession {
     }
     // The autopilot is asked for on the ground and in the air alike.
     if (this.aboard && (a === 'autoFast' || a === 'autoSave')) return this.askAuto(a === 'autoFast' ? 'fast' : 'save');
+    if (a === 'lights') return this.switchLights();
     // At the controls the keys fly the ship and do nothing else.
     if (this.flying.up && a !== 'debug') return;
     if (this.build?.open && this.buildKey(a)) return;
@@ -4552,7 +4576,7 @@ export class GameSession {
     this.crossing = null;
     if (this.flying.mode === 'up') {
       // Nobody at the controls: the ship goes down with its pilot.
-      this.crash(true);
+      this.crash();
       return;
     }
     if (this.flying.mode === 'next') this.flying.arriveNow();
@@ -4923,7 +4947,7 @@ export class GameSession {
       // Away or lost, its autopilot's work is done: a new way down begins in your hands.
       wrecked: (t) => {
         this.autoOff();
-        this.crash(t.deadly, t);
+        this.crash(t);
       },
       away: () => {
         this.autoOff();
@@ -5086,9 +5110,10 @@ export class GameSession {
 
   /**
    * The ship breaks up where it is (flight design, "Touching down"): what it carried lies round it, the rest stays in the
-   * wreck. The pilot walks out and the next lander comes by itself, or dies and the next of the crew brings one down.
+   * wreck. The pilot dies, always, and no other lander comes by itself: the next of the crew is aboard her, and goes down in
+   * another one if she has it, or fetches one at the station.
    */
-  private crash(deadly: boolean, t?: Touch): void {
+  private crash(t?: Touch): void {
     // A rented one's wreck is owed now, while it is still rented and the one that flies (flight office design).
     const lost = this.fleet.flying;
     this.office.damaged(lost.n, `${SHIPS[lost.id].name}: wrecked`, wreckCharge(lost.id, lost.parts));
@@ -5100,8 +5125,6 @@ export class GameSession {
     this.spill(cargo, x, z);
     this.ship.wrecks.push({ x, y, z, yaw: f.yaw, cargo, ship: this.ship.id });
     this.groundWork.thrownOut(x, z);
-    // With more seats than the pilot's, somebody lives through it.
-    const lives = deadly && this.ship.spec.seats > 1 && this.crew.left > 1;
     this.memory.add('did.wreck', 1, this.time);
     this.base.setWrecks(this.ship.wrecks);
     this.base.setLander(null);
@@ -5116,34 +5139,7 @@ export class GameSession {
     const out = { x: x + Math.sin(f.yaw) * 5, y, z: z + Math.cos(f.yaw) * 5 };
     out.y = this.flyGround(out.x, out.z, 1e4);
     const how = t ? `${t.down.toFixed(1)} m/s down, ${t.side.toFixed(1)} sideways, tilted ${Math.round(t.tilt)}°, on ground sloping ${Math.round(t.slope)}°` : '';
-    if (lives) {
-      this.lose({ x: out.x, y: out.y + CHEST, z: out.z });
-      this.selected = 0;
-      this.drawBodies();
-      this.oxygen = new Oxygen();
-      this.refreshKit();
-      this.oxygen.refill();
-    }
-    const next = this.nextShuttle();
-    if (!deadly || lives) {
-      this.aboard = false;
-      this.showAboard(false);
-      this.player = new Player(out.x, out.y, out.z);
-      this.stepLag = 0;
-      this.yaw = f.yaw;
-      this.pitch = 0;
-      this.followShape();
-      if (!next) return this.end(NO_SHUTTLE);
-      this.flying.callNext(x, z);
-      const at = this.ship.at;
-      this.lander.moveTo(at.x, at.y, at.z, this.ship.yaw);
-      this.onMessage(`The ship is lost: ${how}`, true);
-      this.onMessage(`${lives ? 'The pilot is dead. Another of the crew walks' : 'You walk'} away from the wreck. On its way down: ${next}`, true);
-      this.hurtYou('from the crash');
-      this.dirty = true;
-      this.saveNow();
-      return;
-    }
+    const dead = this.crew.you, spare = this.spareShuttle();
     const outcome = this.lose({ x: out.x, y: out.y + CHEST, z: out.z });
     this.selected = 0;
     this.drawBodies();
@@ -5156,13 +5152,12 @@ export class GameSession {
       this.onRunOver();
       return;
     }
-    this.onMessage(how ? `Ship and pilot are lost: ${how}` : 'Ship and pilot are lost', true);
     this.oxygen = new Oxygen();
     this.refreshKit();
     this.oxygen.refill();
     this.followShape();
-    if (!next) return this.end(NO_SHUTTLE);
-    this.deadNote = `The pilot is dead. The next of the crew flies on. ${next}.`;
+    const who = (m: Member | null) => (m ? nameOf(m.id) : 'The pilot');
+    this.deadNote = `The lander is lost${how ? `: ${how}` : ''}. ${who(dead)} died in it. ${spare ? `${who(this.crew.you)} goes down next, in your ${spare}` : 'There is no other lander aboard: fly to the station for one'}.`;
     this.flying.awayAgain();
   }
   private deadNote: string | null = null;
@@ -5352,6 +5347,7 @@ export class GameSession {
    * takes, from the lander tanks when its own is short.
    */
   descentRefusal(gravity: number): string | null {
+    if (this.noLander) return 'There is no lander aboard: fly to the station for one';
     const need = (): number => fuelToLand(this.ship.spec, gravity, this.lander.hold.kg());
     if (this.ship.fuel >= need()) return null;
     this.topUp();
@@ -6384,8 +6380,31 @@ export class GameSession {
       fp.update(this.fpGait.step(dt, speed), speed / O.walk);
       fp.wipe(this.wiper.t);
     }
-    this.lamp?.place(eye, this.dir, !this.aboard && !this.over);
+    this.placeLights(eye);
     this.placeMuzzle(shoulder);
+  }
+
+  /** The helmet's lamp and the lander's lights, by the daylight where each is. */
+  private placeLights(eye: Readonly<Vec3>): void {
+    const day = (x: number, y: number, z: number): number => this.sun * this.scene.lightAt(x, y, z).day;
+    const f = this.flying, p = f.pose, m = this.landerModel, out = !this.aboard && !this.over;
+    this.lampSwitch.look(day(eye.x, eye.y, eye.z));
+    this.landerSwitch.look(f.up ? this.sun : day(p.x, p.y + 3, p.z));
+    this.lamp?.place(eye, this.dir, out && this.lampSwitch.on);
+    if (!m) return;
+    // No lights without shadows through the rock into a mine under it.
+    const under = out && eye.y < p.y - 1 && this.scene.lightAt(eye.x, eye.y, eye.z).day < 0.1;
+    this.landerLights?.place(m, { on: this.landerSwitch.on && f.mode !== 'away' && !under, seen: m.visible, up: f.mode !== 'ground' });
+    if (this.lightsTold || !(this.aboard ? this.landerSwitch : this.lampSwitch).on || this.over || this.choosing) return;
+    this.lightsTold = true;
+    this.onMessage('L: lights off or on');
+  }
+
+  /** L: the lander's lights from its seat, your helmet's lamp on foot. */
+  private switchLights(): void {
+    if (this.aboard) return this.onMessage(`Lander’s lights ${this.landerSwitch.press() ? 'on' : 'off'}`);
+    if (!this.kit.stats().lampRange) return this.onMessage('No lamp: you wear no helmet');
+    this.onMessage(`Helmet lamp ${this.lampSwitch.press() ? 'on' : 'off'}`);
   }
 
   /** Seated: the clamped head turn, eased toward a focused screen's pose and back. */

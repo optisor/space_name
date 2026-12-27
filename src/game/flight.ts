@@ -24,7 +24,7 @@ export interface FlightWorld {
 
 export type Verdict = 'safe' | 'hard' | 'wreck';
 /** A touchdown: m/s down and sideways, degrees of tilt and of ground slope, and what came of it. */
-export interface Touch { down: number; side: number; tilt: number; slope: number; verdict: Verdict; /** Hit hard enough to kill the pilot. */ deadly: boolean }
+export interface Touch { down: number; side: number; tilt: number; slope: number; verdict: Verdict }
 
 /** What a touchdown does (flight design, "Touching down"); `legs`: how much harder a one its legs take. */
 export function judge(down: number, side: number, tilt: number, slope: number, legs = 1): Verdict {
@@ -95,7 +95,7 @@ export class Flight {
   /** On its feet: it rests until the engine lifts it. */
   landed = true;
   /** The last touchdown. */
-  readonly touch: Touch = { down: 0, side: 0, tilt: 0, slope: 0, verdict: 'safe', deadly: false };
+  readonly touch: Touch = { down: 0, side: 0, tilt: 0, slope: 0, verdict: 'safe' };
   private readonly probes: Float64Array;
   private readonly p = { x: 0, y: 0, z: 0 };
 
@@ -253,7 +253,6 @@ export class Flight {
       this.vz *= -0.3;
       return null;
     }
-    t.deadly = t.verdict === 'wreck' && speed > L.deadly;
     this.stop();
     this.landed = true;
     return t;

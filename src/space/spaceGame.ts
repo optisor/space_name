@@ -19,14 +19,16 @@ export interface SpaceHost {
   voyage(): Voyage;
   /** t in her hold. */
   cargo(): number;
-  /** The shuttle on her nose. */
-  shuttle(): { id: ShipId; parts: Readonly<Parts> };
+  /** The shuttle on her nose; wrecked, there is none. */
+  shuttle(): { id: ShipId; parts: Readonly<Parts>; wrecked: boolean };
   /** Something changed worth keeping, or it is time to: the journey's clock follows the voyage's. */
   save(): void;
   /** She came into orbit of a world, or docked; `how`: 'tug' when she was brought. */
   arrived(at: Body, how: 'self' | 'tug'): void;
   /** She fell onto a world. */
   lost(at: Body): void;
+  /** Seconds go by while nobody flies her: she circles on. */
+  pass(seconds: number): void;
   /** Esc while flying. */
   pause(): void;
 }
@@ -259,11 +261,21 @@ export class SpaceGame {
 
   private frame(dt: number): void {
     const y = this.game.voyage(), cargo = this.game.cargo(), s = this.game.shuttle();
-    this.view.setShuttle(s.id, s.parts);
+    this.view.setShuttle(s.id, s.parts, !s.wrecked);
     if (this.flying && !this.paused) this.step(dt, y);
+    else if (!this.flying) this.wait(dt);
     this.view.draw(dt, y, cargo, !this.outside);
     if (!this.flying) return;
     this.cockpit.update(this.paused ? 0 : dt, y, this.view, cargo, this.outside);
+  }
+
+  /** She circles: time goes on, and is kept now and then. */
+  private wait(dt: number): void {
+    this.game.pass(dt);
+    this.sinceSave += dt;
+    if (this.sinceSave < T.voyage.saveOrbit) return;
+    this.sinceSave = 0;
+    this.game.save();
   }
 
   private step(dt: number, y: Voyage): void {

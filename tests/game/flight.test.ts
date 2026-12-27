@@ -49,8 +49,7 @@ describe('touching down', () => {
   it('reads them from the ship as it comes down', () => {
     expect(drop({ down: 2 }).verdict).toBe('safe');
     expect(drop({ down: 5 }).verdict).toBe('hard');
-    expect(drop({ down: 8 })).toMatchObject({ verdict: 'wreck', deadly: false });
-    expect(drop({ down: 11 })).toMatchObject({ verdict: 'wreck', deadly: true });
+    expect(drop({ down: 8 })).toMatchObject({ verdict: 'wreck' });
     expect(drop({ side: 3.4 }).verdict).toBe('hard');
     expect(drop({ tilt: 20 }).verdict).toBe('hard');
     expect(drop({ slope: 15 }).verdict).toBe('safe');

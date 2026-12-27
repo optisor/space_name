@@ -44,7 +44,7 @@ export const ITEMS: Readonly<Record<ItemId, ItemDef>> = {
   suit1: def('suit1', 'suit', 1, 'Slim suit', 10, { loadN: 300 }),
   suit2: def('suit2', 'suit', 2, "Miner's suit", 14, { loadN: 400 }),
   suit3: def('suit3', 'suit', 3, 'Hard suit', 20, { loadN: 550 }),
-  helmet1: def('helmet1', 'helmet', 1, 'Basic helmet', 3, { lampRange: 0, survey: 0 }),
+  helmet1: def('helmet1', 'helmet', 1, 'Basic helmet', 3, { lampRange: 8, survey: 0 }),
   helmet2: def('helmet2', 'helmet', 2, 'Lamp helmet', 4, { lampRange: 15, survey: 0 }),
   helmet3: def('helmet3', 'helmet', 3, 'Survey helmet', 5, { lampRange: 30, survey: 3 }),
   breath1: def('breath1', 'breath', 1, 'Breathing pack, 10 min', 12, { airSeconds: 600 }),

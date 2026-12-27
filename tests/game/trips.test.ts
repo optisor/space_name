@@ -6,6 +6,8 @@ import { Cargo } from '../../src/game/cargo';
 import { buyHullOffer, giveBack, rentLander } from '../../src/game/counter';
 import { decodeJourney } from '../../src/game/journey';
 import { journeyOf } from './journeyWorld';
+import { Crew } from '../../src/game/crew';
+import { Equipment } from '../../src/game/equipment';
 import { Fleet } from '../../src/game/fleet';
 import { Laws } from '../../src/game/laws';
 import { Market } from '../../src/game/market';
@@ -392,76 +394,6 @@ describe('the shuttle’s fuel on a planet', () => {
     expect(s.onMothership).toHaveBeenCalledWith('The air is full; the tank is 100%', true);
   });
 
-  it('loses the fuel of a wrecked shuttle: the next one is filled from the tanks, and none is drained back', () => {
-    const { s } = session();
-    Object.assign(s, {
-      flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, callNext: () => {} }, flyGround: () => 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
-      groundWork: { thrownOut: () => {} }, base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 },
-      showAboard: () => {}, followShape: () => {}, end: vi.fn(),
-    });
-    s.market.money = 1e6;
-    s.ship.fuel = 0.8;
-    s.office.landerKg = 2 * TANK_KG;
-    (s as unknown as { crash(deadly: boolean): void }).crash(false);
-    expect(s.end).not.toHaveBeenCalled();
-    expect([s.ship.fuel, s.office.landerKg]).toEqual([1, TANK_KG]);
-  });
-  /** What a crash on a planet touches, with `money`. */
-  const crashing = (money: number) => {
-    const { s } = session();
-    Object.assign(s, {
-      flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, callNext: () => {} }, flyGround: () => 0, lander: { hold: new Cargo(Infinity), locker: new Cargo(Infinity) },
-      groundWork: { thrownOut: () => {} }, base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 },
-      showAboard: () => {}, followShape: () => {}, end: vi.fn(),
-    });
-    s.market.money = money;
-    return s;
-  };
-  const crash = (s: GameSession) => (s as unknown as { crash(deadly: boolean): void }).crash(false);
-
-  it('with no other lander, the office rents the cheapest for the rest of the trip, its rent paid now', () => {
-    const s = crashing(1000), rent = SHIPS[cheapestLander()].rent;
-    crash(s);
-    expect(s.end).not.toHaveBeenCalled();
-    const now = s.fleet.flying;
-    expect([now.id, now.wrecked, s.office.isRented(now.n), s.market.money]).toEqual([cheapestLander(), false, true, 1000 - rent]);
-  });
-
-  it('pays what money does not cover of that rent with ore from her stores', () => {
-    const rent = SHIPS[cheapestLander()].rent, s = crashing(rent / 2);
-    for (let i = 0; i < 1000; i++) s.stores.add({ kind: 'ore', slot: 1 }, 1000);
-    const kg = s.stores.kg();
-    crash(s);
-    expect(s.end).not.toHaveBeenCalled();
-    expect(s.stores.kg()).toBeLessThan(kg);
-    expect(s.onMessage).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`rented from the flight office for ${credits(rent)}, .+ of it from ore sold$`)), true);
-  });
-
-  it('docked after that, only the lander sent is left to choose: the wrecked rental went back', () => {
-    const s = crashing(1000);
-    s.office.undock();
-    s.office.near = false;
-    crash(s);
-    const n = s.fleet.flying.n;
-    expect(s.fleet.list.map((x) => x.n)).toEqual([1, n]);
-    s.market.money = 1e6;
-    s.docked();
-    expect([s.fleet.list.map((x) => x.n), s.office.rented, s.fleet.flying.n]).toEqual([[n], [n], n]);
-  });
-
-  it('flies another lander that is there, for nothing', () => {
-    const s = crashing(0);
-    s.fleet.buy('scout', 9, Object.assign(new Market(0), { money: 1e6 }));
-    crash(s);
-    expect([s.fleet.flying.id, s.fleet.list.length]).toEqual(['scout', 2]);
-    expect(s.end).not.toHaveBeenCalled();
-  });
-
-  it('with no money and nothing to sell for the rent, the journey ends', () => {
-    const s = crashing(0);
-    crash(s);
-    expect(s.end).toHaveBeenCalledWith('No lander is left, and there is not the money to rent one.');
-  });
 });
 
 /** A session at the station with what choosing, buying and giving back shuttles touch; the flight not yet paid. */
@@ -534,10 +466,10 @@ describe('the shuttles you have bought', () => {
 function renting() {
   const t = hauling(0);
   Object.assign(t.s, {
-    flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, outside: false, callNext: () => {} }, flyGround: () => 0, groundWork: { thrownOut: () => {} },
-    base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2 }, showAboard: () => {}, standShip: () => {}, followShape: () => {}, end: vi.fn(),
+    flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, outside: false, awayAgain: () => {} }, flyGround: () => 0, groundWork: { thrownOut: () => {} },
+    base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2, die: () => 'next' }, drawBodies: () => {}, refreshKit: () => {}, showAboard: () => {}, standShip: () => {}, followShape: () => {}, end: vi.fn(),
   });
-  const x = t.s as unknown as { crash(deadly: boolean): void; landed(touch: { verdict: string }, onMark: boolean, bends: boolean): void };
+  const x = t.s as unknown as { crash(): void; landed(touch: { verdict: string }, onMark: boolean, bends: boolean): void };
   /** What is owed for damage, as lines. */
   const owed = () => t.s.office.owed.filter((l) => l.kind === 'damage').map((l) => [l.text, l.cr]);
   return { ...t, x, owed };
@@ -574,7 +506,7 @@ describe('the session’s damage to a rented ship', () => {
     const { s, n, x, owed } = renting();
     s.market.money = 1e6;
     const price = wreckCharge('hauler', s.fleet.get(n)!.parts);
-    x.crash(false);
+    x.crash();
     expect(s.end).not.toHaveBeenCalled();
     expect([s.fleet.flying.n, s.fleet.get(n)!.wrecked]).toEqual([1, true]);
     expect(owed()).toEqual([['Hauler: wrecked', price]]);
@@ -597,6 +529,91 @@ describe('the session’s damage to a rented ship', () => {
     s.docked();
     expect([s.fleet.get(n), s.fleet.flying.n, s.ship.id, s.ship.fuel]).toEqual([undefined, 1, 'basic', 1]);
     expect([s.office.landerKg, s.office.tanks]).toEqual([(T.office.keepTanks - 1) * TANK_KG, 1]);
+  });
+
+  it('keeps a rented wreck that was the last lander until there is another, and owes it once', () => {
+    const { s, n, x, owed } = renting();
+    s.market.money = 1e6;
+    s.fleet.list.splice(0, 1);
+    s.office.goBack(1);
+    x.crash();
+    s.office.undock();
+    s.office.near = false;
+    s.docked();
+    expect([s.fleet.get(n)!.wrecked, s.undock()]).toEqual([true, false]);
+    expect(owed()).toHaveLength(1);
+    expect(rentLander(s.buyer(), 'basic').buy()).toBe(true);
+    s.bought();
+    expect([s.fleet.get(n), s.office.isRented(n), s.fleet.flying.wrecked, s.noLander]).toEqual([undefined, false, false, false]);
+    expect(owed()).toHaveLength(1);
+  });
+});
+
+describe('a crash', () => {
+  /** One basic lander, money and ore enough to buy another; `crew` alive. */
+  const crashing = (crew: number) => {
+    const t = shopping(), s = t.s, awayAgain = vi.fn(), people = Array.from({ length: crew }, (_, i) => Equipment.start(() => i + 1));
+    s.market.money = 1e6;
+    s.ship.fuel = 0.8;
+    s.office.landerKg = 2 * TANK_KG;
+    Object.assign(s, {
+      flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, awayAgain }, flyGround: () => 0, groundWork: { thrownOut: () => {} }, base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} },
+      crew: new Crew(people), showAboard: () => {}, followShape: () => {}, drawBodies: () => {}, refreshKit: () => {}, endInput: () => {}, onRunOver: vi.fn(),
+    });
+    return { ...t, awayAgain, note: () => (s as unknown as { deadNote: string | null }).deadNote, crash: () => (s as unknown as { crash(): void }).crash() };
+  };
+
+  it('with no other lander costs the pilot, buys none, and leaves no way down', () => {
+    const { s, crash, awayAgain, note } = crashing(2);
+    crash();
+    expect([s.crew.left, s.crew.bodies.length, s.isOver]).toEqual([1, 1, false]);
+    expect([s.market.money, s.fleet.list.length, s.noLander]).toEqual([1e6, 1, true]);
+    expect(awayAgain).toHaveBeenCalledOnce();
+    expect(note()).toContain('There is no other lander aboard: fly to the station for one');
+    expect(s.descentRefusal(1.6)).toBe('There is no lander aboard: fly to the station for one');
+    // The wreck is not filled from the tanks aboard.
+    expect([s.ship.fuel, s.office.landerKg]).toEqual([0, 2 * TANK_KG]);
+  });
+
+  it('is got over at the station: a lander rented there is filled and can go down', () => {
+    const { s, crash } = crashing(2);
+    crash();
+    Object.assign(s, { planet: null });
+    s.office.undock();
+    s.office.near = false;
+    expect(s.docked()).toContain('You have no lander');
+    expect(rentLander(s.buyer(), 'basic').buy()).toBe(true);
+    s.bought();
+    expect([s.noLander, s.ship.fuel, s.descentRefusal(1.6)]).toEqual([false, 1, null]);
+  });
+
+  it('never leaves you docked on a paid flight with no lander and none to be had', () => {
+    const { s, crash } = crashing(2);
+    s.office.paid = true;
+    s.office.away = false;
+    crash();
+    expect(s.docked()).toContain('You have no lander');
+    expect(s.office.paid).toBe(false);
+    expect(rentLander(s.buyer(), 'basic').buy()).toBe(true);
+  });
+
+  it('with another lander aboard costs the pilot too; that one flies next, filled from the tanks', () => {
+    const { s, crash, note } = crashing(2);
+    const spare = s.fleet.buy('scout', 5, s.market)!;
+    const money = s.market.money;
+    crash();
+    expect([s.crew.left, s.fleet.flying.n, s.noLander, s.market.money]).toEqual([1, spare.n, false, money]);
+    expect(note()).toContain('goes down next, in your Scout');
+    expect(s.ship.id).toBe('scout');
+    expect(s.ship.fuel).toBeGreaterThan(0);
+  });
+
+  it('ends the journey with the last of the crew', () => {
+    const { s, crash, awayAgain } = crashing(1);
+    crash();
+    expect(s.isOver).toBe(true);
+    expect(s.onRunOver).toHaveBeenCalledOnce();
+    expect(awayAgain).not.toHaveBeenCalled();
   });
 
 });

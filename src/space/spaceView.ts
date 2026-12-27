@@ -104,10 +104,13 @@ export class SpaceView {
     this.setShuttle('basic', NO_PARTS());
   }
 
-  /** The shuttle on her nose is this one; the same one again does nothing. */
-  setShuttle(id: ShipId, parts: Readonly<Parts>): void {
+  /** The shuttle on her nose is this one; the same one again builds nothing. `there`: false when it is lost and her nose is bare. */
+  setShuttle(id: ShipId, parts: Readonly<Parts>, there = true): void {
     const key = id + JSON.stringify(parts);
-    if (key === this.shuttleKey) return;
+    if (key === this.shuttleKey) {
+      this.lander.visible = there;
+      return;
+    }
     this.shuttleKey = key;
     this.shuttleId = id;
     this.lander.removeFromParent();
@@ -123,6 +126,7 @@ export class SpaceView {
     this.flame.position.y = SHIPS[id].shape.flame[0] - 2 * k;
     this.flameK = k;
     l.add(this.flame);
+    l.visible = there;
     this.ship.root.add(l);
     this.moor();
   }

@@ -3,7 +3,7 @@ import { HULLS, SHIPS } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
-import { cannotFly, cheapestFlight, cheapestLander, flightLine, Office, OUT_OF_MONEY, PACK_IDS, PACKS, packRent, rescue, TANK_KG, type FlightNow } from '../../src/game/office';
+import { cannotFly, cheapestFlight, cheapestLander, flightLine, Office, OUT_OF_MONEY, PACK_IDS, PACKS, packRent, TANK_KG, type FlightNow } from '../../src/game/office';
 
 const O = T.office;
 const money = (cr: number) => {
@@ -225,17 +225,6 @@ describe('the end: no flight can be paid for (flight office design, "The end")',
     expect(OUT_OF_MONEY).toBe('Out of money: no flight can be paid for.');
     expect(cannotFly(o, f, need - 10, 9)).toBe(true);
     expect(cannotFly(o, f, need - 10, 10)).toBe(false);
-  });
-});
-
-describe('a wreck far from home', () => {
-  it('rents the cheapest lander for the rest of the trip, when no other flies', () => {
-    const { o, fleet } = start();
-    fleet.wreck();
-    const got = rescue(o, fleet)!;
-    expect(fleet.get(got.n)!.id).toBe(cheapestLander());
-    expect(got.cr).toBe(SHIPS[cheapestLander()].rent);
-    expect([o.isRented(got.n), fleet.flying.n]).toEqual([true, got.n]);
   });
 });
 

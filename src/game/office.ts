@@ -293,18 +293,6 @@ export const cheapestFlight = (o: Office, f: FlightNow): number => {
 /** Whether the journey is over: money and all you may sell (`worth`) do not pay for the cheapest flight. */
 export const cannotFly = (o: Office, f: FlightNow, money: number, worth: number): boolean => money + worth + 1e-6 < cheapestFlight(o, f);
 
-/**
- * The only shuttle that flew is wrecked far from home: the office sends the cheapest lander, rented for the rest of the
- * trip (its rent is paid now, by the caller). It comes whatever places her bay has; null only if the fleet gives none.
- */
-export const rescue = (o: Office, fleet: Fleet): { n: number; cr: number } | null => {
-  const id = cheapestLander(), s = fleet.take(id, Infinity);
-  if (!s) return null;
-  fleet.active = s.n;
-  o.rentIn(s.n);
-  return { n: s.n, cr: SHIPS[id].rent };
-};
-
 /** The corner line in the bay (flight office design): whether the next flight is paid. Nothing on the planet. */
 export interface FlightLine { text: string; paid: boolean }
 export const flightLine = (o: Office, due: number): FlightLine =>

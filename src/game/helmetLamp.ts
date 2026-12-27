@@ -6,7 +6,7 @@ const L = T.equip.lamp;
 
 /**
  * The helmet lamp (equipment design, 2 and 9): one spotlight from the helmet lighting where you look, added once at the
- * start of a visit and kept in the scene. With no lamp in the helmet, or aboard, its intensity is 0; it is never
+ * start of a visit and kept in the scene. With no helmet, switched off, or aboard, its intensity is 0; it is never
  * removed or added during play, since a change in the scene's lights rebuilds every shader.
  */
 export class HelmetLamp {
