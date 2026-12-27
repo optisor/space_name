@@ -38,8 +38,8 @@ export const TUNING = {
     slipFace: 32,        // degrees, dune lee faces (dry sand avalanches at 30 to 34)
   },
   // Touching down (flight design): up to max* it lands, up to hard* a leg bends, past that or on ground over maxSlope it
-  // is a wreck; at over `deadly` m/s the pilot dies too. m/s, m/s, degrees, degrees.
-  landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22, hardDown: 6.5, hardSide: 4.5, hardTilt: 25, deadly: 10 },
+  // is a wreck, and the pilot dies. m/s, m/s, degrees, degrees.
+  landing: { maxDown: 3.5, maxSide: 2.5, maxTilt: 14, maxSlope: 22, hardDown: 6.5, hardSide: 4.5, hardTilt: 25 },
   // Flying the lander (flight design, part 1); the ships themselves are in ships.ts.
   flight: {
     step: 1 / 60,            // s, longest step of the flight sums

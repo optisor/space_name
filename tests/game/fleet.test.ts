@@ -37,56 +37,13 @@ describe('your shuttles', () => {
     expect([f.list.length, f.flying.id]).toEqual([1, 'basic']);
     expect(f.remove(f.list[0].n)).toBe(false);
   });
-  it('a lost one is followed by another of yours for nothing', () => {
+  it('a lost one takes no place, and comes back for a third', () => {
     const f = Fleet.start(), m = rich(SHIPS.scout.price), s = f.buy('scout', 2, m)!;
     f.wreck();
-    expect(f.replace(2, m)).toEqual({ ship: s, cost: 0 });
-    expect(f.flying.id).toBe('scout');
-    expect(f.whole).toHaveLength(1);
-    // The wrecked one takes no place, and comes back for a third.
+    expect(f.whole).toEqual([s]);
     m.money = rebuildCost('basic', NO_PARTS());
     expect(f.rebuild(1, 2, m)).toBe(true);
     expect([m.money, f.whole.length]).toEqual([0, 2]);
-  });
-  it('with none whole the cheapest way back is paid for, and with too little there is none', () => {
-    const f = Fleet.start(), back = rebuildCost('basic', NO_PARTS()), m = rich(back - 1);
-    f.wreck();
-    expect(f.cheapest()).toBe(back);
-    expect(f.replace(1, m)).toBeNull();
-    m.money = back + 200;
-    expect(f.replace(1, m)).toMatchObject({ cost: back, ship: { id: 'basic', wrecked: false } });
-    expect(m.money).toBe(200);
-  });
-  it('a new basic one when that is cheaper than bringing a dear one back', () => {
-    const f = Fleet.start(), m = rich(20_000), h = f.buy('hauler', 2, m)!;
-    f.active = h.n;
-    f.flying.parts.engine = 3;
-    f.wreck();
-    f.active = 1;
-    f.list.splice(0, 1);
-    f.active = h.n;
-    expect(f.cheapest()).toBe(SHIPS.basic.price);
-    expect(f.replace(2, m)!.ship.id).toBe('basic');
-  });
-  it('never brings a rented wreck back: the cheapest way is a new basic lander', () => {
-    const f = Fleet.start(), m = new Market(0), rented = new Set<number>();
-    m.money = 1e6;
-    const h = f.take('hauler', 5)!;
-    rented.add(h.n);
-    f.list[0].wrecked = true;
-    f.active = h.n;
-    f.wreck();
-    const own = (s: { n: number }) => !rented.has(s.n);
-    expect(f.cheapest(own)).toBe(Math.min(SHIPS.basic.price, rebuildCost('basic', f.list[0].parts)));
-    expect(f.replace(5, m, own)!.ship.n).not.toBe(h.n);
-  });
-  it('buys a new one rather than bring back a rented wreck that would be cheaper', () => {
-    const f = Fleet.start(), m = rich(1e6);
-    f.wreck();
-    const own = () => false;
-    expect(f.cheapest(own)).toBe(SHIPS.basic.price);
-    expect(f.replace(1, m, own)).toMatchObject({ cost: SHIPS.basic.price, ship: { n: 2, wrecked: false } });
-    expect(f.list[0].wrecked).toBe(true);
   });
   it('are saved with their parts, and nonsense is refused', () => {
     const f = Fleet.start(), m = rich(9000);

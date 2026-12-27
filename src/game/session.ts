@@ -81,7 +81,7 @@ import { CargoDesk, type DeskStore } from './cargoDesk';
 import { CargoScreenView } from './cargoScreenView';
 import { cargoHits, type CargoHit, type CargoState, type CargoUi } from './cargoScreen';
 import { Fade, ScreenCache, blendPose, ease, type Pose } from './cockpitView';
-import { Crew, aimedBody, type Body } from './crew';
+import { Crew, aimedBody, type Body, type Member } from './crew';
 import { HURT, tradeOf } from '../data/hands';
 import { Memory } from './memory';
 import { stationHour } from './stationPlan';
@@ -135,7 +135,7 @@ import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
 import { billLine, cover, Lender, TANK_KG } from './lender';
 import { eat, isFed, StationLife } from './stationLife';
-import { dockFromTrip, legCharge, LENDER_TOOK, wreckCharge } from './trips';
+import { dockFromTrip, legCharge, LENDER_TOOK, returnWrecks, wreckCharge } from './trips';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -152,7 +152,7 @@ import { HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } f
 import { ShuttlePilot, type PilotMode } from './shuttlePilot';
 import { Fleet, type Shuttle } from './fleet';
 import type { Buyer } from './shop';
-import { credits, raise } from './trade';
+import { credits } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
 import { fuelToLand } from './flight';
 import { FlightView as FlightScene } from './flightView';
@@ -316,7 +316,6 @@ const NO_NAME = (): string => '';
 const NO_WEATHER = newWeatherNow();
 /** The most blocks and lumps a wreck throws about; the rest stay in it (flight design). */
 const SPILL = 90;
-const NO_SHUTTLE = 'No shuttle is left, and there is not the money for another.';
 /** Why a set-down found no ground clear of the base and the lander near the set-down point. */
 const NO_ROOM = 'No room here: step away from the machines and the lander';
 /** What each cockpit screen shows. */
@@ -1056,6 +1055,7 @@ export class GameSession {
       return none;
     }
     y.fuel = Math.min(y.frame.tank, y.fuel + d.fuel);
+    if (this.noLander) d.notes.push('You have no lander: rent, lease or buy one, or have a wrecked one of yours mended');
     // A lease to own may have run out: that one is yours now.
     this.countShips();
     this.saveNow();
@@ -1120,6 +1120,8 @@ export class GameSession {
   }
   /** The shuttle aboard her is filled from the lander tanks (leasing design): on leaving a planet, on undocking, when another flies. */
   private topUp(): void {
+    // A wreck takes none.
+    if (this.noLander) return;
     this.ship.fuel = this.lender.fill(this.ship.fuel, shipTankKg(this.ship.spec));
   }
   /** What lies at the station. */
@@ -1372,6 +1374,8 @@ export class GameSession {
       }
     }
     this.packsStale = true;
+    // A rented wreck that was the last there was could not go back on docking: it does with another in its place.
+    returnWrecks(this.fleet, this.lender);
     this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
@@ -1397,22 +1401,19 @@ export class GameSession {
     lander.getObjectByName('loadingPortRig')!.visible = false;
   }
 
-  /**
-   * The ship is lost: the next one is another of yours, or the cheapest to be had is paid for, with what there is to
-   * sell if the money is short. Returns what to say, or null when there is no other and no paying for one.
-   */
-  private nextShuttle(): string | null {
-    const f = this.fleet, m = this.market;
+  /** The ship is lost. Another whole one aboard her flies from now on: its name, or null when there is none. None is bought. */
+  private spareShuttle(): string | null {
+    const f = this.fleet;
     f.wreck();
-    // A rented wreck is the lender's: it is not paid for and brought back.
-    const own = (s: Shuttle) => this.lender.holding({ kind: 'shuttle', n: s.n }) !== 'rented';
-    const cost = f.cheapest(own), sold = raise(cost, [this.station, this.stores], m, this.mothership.time), got = sold === null ? null : f.replace(1, m, own);
-    if (!got) return null;
-    // One paid for to go on with is not news.
-    this.ships = f.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
+    const spare = f.whole[0];
+    if (!spare) return null;
+    f.active = spare.n;
     this.refit(true);
-    const name = SHIPS[got.ship.id].name;
-    return got.cost ? `${name} for ${credits(got.cost)}${sold ? `, ${credits(sold)} of it from ore sold` : ''}` : `Your ${name}`;
+    return SHIPS[spare.id].name;
+  }
+  /** No lander of yours can fly: there is no way down to a world until the station has given you one. */
+  get noLander(): boolean {
+    return !this.fleet.whole.length;
   }
   /** The planet open now. */
   get openPlanet(): string | null {
@@ -4544,7 +4545,7 @@ export class GameSession {
     this.crossing = null;
     if (this.flying.mode === 'up') {
       // Nobody at the controls: the ship goes down with its pilot.
-      this.crash(true);
+      this.crash();
       return;
     }
     if (this.flying.mode === 'next') this.flying.arriveNow();
@@ -4915,7 +4916,7 @@ export class GameSession {
       // Away or lost, its autopilot's work is done: a new way down begins in your hands.
       wrecked: (t) => {
         this.autoOff();
-        this.crash(t.deadly, t);
+        this.crash(t);
       },
       away: () => {
         this.autoOff();
@@ -5077,9 +5078,10 @@ export class GameSession {
 
   /**
    * The ship breaks up where it is (flight design, "Touching down"): what it carried lies round it, the rest stays in the
-   * wreck. The pilot walks out and the next lander comes by itself, or dies and the next of the crew brings one down.
+   * wreck. The pilot dies, always, and no other lander comes by itself: the next of the crew is aboard her, and goes down in
+   * another one if she has it, or fetches one at the station.
    */
-  private crash(deadly: boolean, t?: Touch): void {
+  private crash(t?: Touch): void {
     // A rented one's wreck is billed now, while it is still the one that flies (leasing design).
     const lost = this.fleet.flying;
     this.lender.damaged({ kind: 'shuttle', n: lost.n }, `${SHIPS[lost.id].name}: wrecked`, wreckCharge(lost.id, lost.parts));
@@ -5091,8 +5093,6 @@ export class GameSession {
     this.spill(cargo, x, z);
     this.ship.wrecks.push({ x, y, z, yaw: f.yaw, cargo, ship: this.ship.id });
     this.groundWork.thrownOut(x, z);
-    // With more seats than the pilot's, somebody lives through it.
-    const lives = deadly && this.ship.spec.seats > 1 && this.crew.left > 1;
     this.memory.add('did.wreck', 1, this.time);
     this.base.setWrecks(this.ship.wrecks);
     this.base.setLander(null);
@@ -5107,34 +5107,7 @@ export class GameSession {
     const out = { x: x + Math.sin(f.yaw) * 5, y, z: z + Math.cos(f.yaw) * 5 };
     out.y = this.flyGround(out.x, out.z, 1e4);
     const how = t ? `${t.down.toFixed(1)} m/s down, ${t.side.toFixed(1)} sideways, tilted ${Math.round(t.tilt)}°, on ground sloping ${Math.round(t.slope)}°` : '';
-    if (lives) {
-      this.lose({ x: out.x, y: out.y + CHEST, z: out.z });
-      this.selected = 0;
-      this.drawBodies();
-      this.oxygen = new Oxygen();
-      this.refreshKit();
-      this.oxygen.refill();
-    }
-    const next = this.nextShuttle();
-    if (!deadly || lives) {
-      this.aboard = false;
-      this.showAboard(false);
-      this.player = new Player(out.x, out.y, out.z);
-      this.stepLag = 0;
-      this.yaw = f.yaw;
-      this.pitch = 0;
-      this.followShape();
-      if (!next) return this.end(NO_SHUTTLE);
-      this.flying.callNext(x, z);
-      const at = this.ship.at;
-      this.lander.moveTo(at.x, at.y, at.z, this.ship.yaw);
-      this.onMessage(`The ship is lost: ${how}`, true);
-      this.onMessage(`${lives ? 'The pilot is dead. Another of the crew walks' : 'You walk'} away from the wreck. On its way down: ${next}`, true);
-      this.hurtYou('from the crash');
-      this.dirty = true;
-      this.saveNow();
-      return;
-    }
+    const dead = this.crew.you, spare = this.spareShuttle();
     const outcome = this.lose({ x: out.x, y: out.y + CHEST, z: out.z });
     this.selected = 0;
     this.drawBodies();
@@ -5147,13 +5120,12 @@ export class GameSession {
       this.onRunOver();
       return;
     }
-    this.onMessage(how ? `Ship and pilot are lost: ${how}` : 'Ship and pilot are lost', true);
     this.oxygen = new Oxygen();
     this.refreshKit();
     this.oxygen.refill();
     this.followShape();
-    if (!next) return this.end(NO_SHUTTLE);
-    this.deadNote = `The pilot is dead. The next of the crew flies on. ${next}.`;
+    const who = (m: Member | null) => (m ? nameOf(m.id) : 'The pilot');
+    this.deadNote = `The lander is lost${how ? `: ${how}` : ''}. ${who(dead)} died in it. ${spare ? `${who(this.crew.you)} goes down next, in your ${spare}` : 'There is no other lander aboard: fly to the station for one'}.`;
     this.flying.awayAgain();
   }
   private deadNote: string | null = null;
@@ -5343,6 +5315,7 @@ export class GameSession {
    * takes, from the lander tanks when its own is short.
    */
   descentRefusal(gravity: number): string | null {
+    if (this.noLander) return 'There is no lander aboard: fly to the station for one';
     const need = (): number => fuelToLand(this.ship.spec, gravity, this.lander.hold.kg());
     if (this.ship.fuel >= need()) return null;
     this.topUp();

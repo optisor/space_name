@@ -154,18 +154,6 @@ export class Flying {
     this.look();
   }
 
-  /** The next lander comes down by itself, onto a base's mark near by or clear flat ground; you wait for it. */
-  callNext(x: number, z: number): void {
-    const s = this.state, at = this.place(x, z);
-    s.renew();
-    s.leg = { kind: 'ground' };
-    s.next = F.next;
-    this.stand(at);
-    this.mode = 'next';
-    this.black = 0;
-    this.leaving = false;
-  }
-
   /** Another lander, away over the land: the next of the crew chooses where to bring it down. */
   awayAgain(): void {
     this.state.renew();
@@ -197,33 +185,6 @@ export class Flying {
     this.rest();
   }
 
-  /** Where the next lander stands: a free mark within 400 m, else the flattest clear place 14 to 80 m off. */
-  private place(x: number, z: number): Mark {
-    const h = this.host;
-    let best: Mark | null = null, bestD = 400;
-    for (const m of this.state.marks) {
-      const d = Math.hypot(m.x - x, m.z - z);
-      if (d < bestD && h.clear(m.x, m.z)) {
-        best = m;
-        bestD = d;
-      }
-    }
-    if (best) return { ...best };
-    const f = this.flight, p = { x: 0, y: 0, z: 0 };
-    let bestS = Infinity;
-    for (let r = 14; r <= 80; r += 6) for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + r, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
-      if (px < 10 || pz < 10 || px > h.size - 10 || pz > h.size - 10 || !h.clear(px, pz)) continue;
-      f.rest({ x: px, y: h.ground(px, pz, 1e4) + 3, z: pz }, 0);
-      const s = f.slope(h, p) + r * 0.05;
-      if (s < bestS) {
-        bestS = s;
-        best = { x: px, y: p.y, z: pz, yaw: 0 };
-      }
-    }
-    return best ?? { x, y: h.ground(x, z, 1e4), z, yaw: 0 };
-  }
-
   /** `input` is the keys held; `seated` whether somebody is aboard to hold them. */
   step(dt: number, input: Readonly<FlightInput>, seated: boolean): void {
     this.sinceSay += dt;
@@ -247,7 +208,7 @@ export class Flying {
     else this.view.leave = fuelToLeave(s.spec, this.host.gravity, this.host.cargoKg());
   }
 
-  /** The next lander is down now, not in a while. */
+  /** The next lander is down now, not in a while: only a journey saved with one on its way has any. */
   arriveNow(): void {
     if (this.mode !== 'next') return;
     this.state.next = null;

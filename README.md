@@ -336,8 +336,9 @@ is in [docs/design/flight-guide.md](docs/design/flight-guide.md).
   than 22°, breaks the ship. The dials are green where it is safe. Real mass counts: a full hold climbs and stops slowly.
   600 m up and climbing at 20 m/s you are away, and the ship docks with the mothership.
   The place where a base's first lander stood is marked with a ring; set down within 3 m of its middle and the loading
-  port meets your belts again. After a wreck you walk out, unless it hit at over 10 m/s, and another lander comes down;
-  the cargo lies round the wreck. The design is in [docs/design/flight.md](docs/design/flight.md).
+  port meets your belts again. A wreck kills its pilot, and no other lander comes down by itself: the
+  next of the crew flies another one down if there is one aboard, or takes the mothership to the station for one. With
+  nobody left the journey is over. The cargo lies round the wreck. The design is in [docs/design/flight.md](docs/design/flight.md).
 - **Fuel.** The lander fills from the tanks kept aboard the mothership when it leaves a planet and when she undocks;
   without the fuel to land it will not go down. On the ground a **fuel maker** (one in the kit, Machines) makes it from water and power
   into its own 400 kg tank, and its hose fills a ship standing within 15 m. Without enough fuel to get up, press F in the

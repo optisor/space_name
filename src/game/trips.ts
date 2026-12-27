@@ -28,6 +28,13 @@ export const legCharge = (id: ShipId): number => Math.round(SHIPS[id].price * T.
 /** cr a wrecked rented ship costs: what bringing it back would, a third of its price, parts and all. */
 export const wreckCharge = (id: ShipId, parts: Readonly<Parts>): number => rebuildCost(id, parts);
 
+/** Wrecked rentals go back to the lender; never the last lander there is, which waits until there is another. */
+export function returnWrecks(f: Fleet, l: Lender): void {
+  for (const s of f.list.filter((x) => x.wrecked && l.holding({ kind: 'shuttle', n: x.n }) === 'rented')) {
+    if (f.remove(s.n)) l.release({ kind: 'shuttle', n: s.n });
+  }
+}
+
 /** The basic lander a journey began with: the first basic one, or the first of all. */
 export const firstLander = (f: Fleet): number => (f.list.filter((s) => s.id === 'basic').sort((a, b) => a.n - b.n)[0] ?? f.list[0]).n;
 
@@ -61,9 +68,7 @@ export function dockFromTrip(w: TripWorld): Docked | null {
     notes.push(SIGNED);
   }
   // A wrecked rental goes back to the lender on this bill, which has its fee: released only now, so that it does.
-  for (const s of w.fleet.list.filter((x) => x.wrecked && l.holding({ kind: 'shuttle', n: x.n }) === 'rented')) {
-    if (w.fleet.remove(s.n)) l.release({ kind: 'shuttle', n: s.n });
-  }
+  returnWrecks(w.fleet, l);
   if (owned.length) notes.push(`${owned.join(' and ')} ${owned.length > 1 ? 'are' : 'is'} yours now`);
   if (Math.round(l.bill!.fuel.t) > 0) notes.push(`${Math.round(l.bill!.fuel.t)} t of fuel put in`);
   notes.push(l.due > 0 ? `The bill: ${credits(l.due)}, due before you undock` : 'Nothing to pay the lender');

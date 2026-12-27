@@ -19,8 +19,8 @@ export interface SpaceHost {
   voyage(): Voyage;
   /** t in her hold. */
   cargo(): number;
-  /** The shuttle on her nose. */
-  shuttle(): { id: ShipId; parts: Readonly<Parts> };
+  /** The shuttle on her nose; wrecked, there is none. */
+  shuttle(): { id: ShipId; parts: Readonly<Parts>; wrecked: boolean };
   /** Something changed worth keeping, or it is time to: the journey's clock follows the voyage's. */
   save(): void;
   /** She came into orbit of a world, or docked; `how`: 'tug' when she was brought. */
@@ -266,7 +266,7 @@ export class SpaceGame {
 
   private frame(dt: number): void {
     const y = this.game.voyage(), cargo = this.game.cargo(), s = this.game.shuttle();
-    this.view.setShuttle(s.id, s.parts);
+    this.view.setShuttle(s.id, s.parts, !s.wrecked);
     if (this.flying && !this.paused) this.step(dt, y);
     else if (!this.flying) this.wait(dt);
     this.view.draw(dt, y, cargo, !this.outside);

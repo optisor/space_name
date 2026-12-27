@@ -33,8 +33,8 @@ export const mara: PersonTalk = {
     } },
     { id: 'wreck', on: 'did.wreck', nodes: {
       start: n([['did.wreck>=3', 'Another ship. That is {wrecks} now. You are the best customer the scrap dealer never met.'], 'They tell me your shuttle is now a lot of small shuttles.'],
-        r('I walked away from it.', 'walked'), r('The ground came up too fast.', 'ground')),
-      walked: n('That is the part I would keep. Ships have a price. I can look it up.'),
+        r('And its pilot is dead.', 'pilot'), r('The ground came up too fast.', 'ground')),
+      pilot: n('I know. Ships have a price. I can look it up. For the other thing I have only the coins.'),
       ground: n('The ground does not move. I checked. It was you. Come down slower, and you will have more to sell me.'),
     } },
     { id: 'big', if: 'did.sale>=1500', nodes: {

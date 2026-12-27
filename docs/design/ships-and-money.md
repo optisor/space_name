@@ -39,8 +39,8 @@ Everything the answers don't settle is a ruling, open to change.
 
 - **Shuttle wrecked:** another of yours can fly at once. The wrecked one comes back for a third of its price, parts and
   all. A new ship costs its full price.
-- **The journey is over** when you cannot go on: nobody is alive; or the mothership is lost; or no shuttle is left and
-  neither your money nor what you could sell pays for one.
+- **The journey is over** when you cannot go on: nobody is alive; or the mothership is lost; (until 2026-12-27) no shuttle
+  was left and none could be paid for. Now that ends nothing by itself: see "A crash" below.
 - This replaces two older rules: the free basic lander after a wreck, and going back to the last safe place when the
   mothership falls onto a world.
 - A journey from before this feature is copied aside once before the new rules touch it.
@@ -73,9 +73,10 @@ Steps bought at the station: hold (400 t and up), tank, engine, and bay places f
 ## Settled while building
 
 - **The losing rule** was approved by the user on 2026-12-24, as written above.
-- **A crash with no other whole shuttle** is paid for at once: the cheapest way back (500 cr for a wrecked basic lander,
-  1,500 for a new one), from the money, then by selling goods. A first crash before 500 cr are earned ends the journey.
-- **Crew ship:** in a deadly crash one of the crew dies and the next walks out. New crew cannot be hired.
+- **A crash** (the user, 2026-12-27: "it has to be negative and not another lander just lands"): the pilot dies, whatever
+  the speed and the seats. Nothing is bought or sold for you. With another whole shuttle aboard, the next of the crew may
+  fly it down. With none there is no way down to any world: she goes to the station, where one is rented, leased, bought
+  or mended. With nobody left the journey is over.
 - **The present journey:** its bases use their own kits first, then what is bought. It is given the small kit too.
 - **A bigger hold alone** may leave too little fuel for the farthest world when full. The tank step answers that, and the
   tug is still there.
