@@ -1,0 +1,37 @@
+{
+  "board": "simulator",
+  "answers": [
+    {
+      "question": "What does the simulator room look like?",
+      "pick": "B",
+      "choice": "B: Two open seats",
+      "note": ""
+    },
+    {
+      "question": "Who teaches you? Listen to each.",
+      "pick": "C",
+      "choice": "C: The simulator itself",
+      "note": ""
+    },
+    {
+      "question": "How do they pop up while you fly?",
+      "pick": "A",
+      "choice": "A: A small window in the corner",
+      "note": "i can choose to train without the advice"
+    },
+    {
+      "question": "How does a lesson go? (pick as many as you like)",
+      "pick": "C",
+      "choice": "C: Free flight too",
+      "note": ""
+    },
+    {
+      "question": "Do the lessons matter for the rest of the game?",
+      "pick": "C",
+      "choice": "C: A pilot’s licence",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-27T17:15:01.973Z"
+}
