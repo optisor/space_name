@@ -48,18 +48,12 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .station .bill-row { margin: 0; font-size: 14px; color: #ffd27a; }
 #menu .station .bill-row.warn { color: #ff8a7a; }
 #menu .station .bill-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
-#menu .station [data-bill-open] { flex: none; width: auto; margin: 0; }
+#menu .station [data-office-open] { flex: none; width: auto; margin: 0; }
 #menu .hold-bar.full i { background: #ffb36a; }
 #menu .panel.station { width: min(980px, 97vw); margin: auto 0 26px; }
 #menu .dock-cols { display: grid; grid-template-columns: 1fr 1fr 210px; gap: 20px; align-items: start; }
 #menu .dock-cols .go { margin-top: 14px; }
-/* The lender's bill (leasing design). */
-#menu .panel.bill { width: min(520px, 94vw); background: rgba(13, 16, 26, 0.92); }
-#menu .bill-lines { margin: 0 0 12px; padding: 0; list-style: none; }
-#menu .bill-lines li { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 14px; border-bottom: 1px solid #262c3d; }
-#menu .bill-lines svg { flex: none; width: 40px; height: 40px; }
-#menu .bill-lines span { flex: 1; }
-#menu .bill-lines b { white-space: nowrap; text-align: right; }
+/* The flight office (flight office design). */
 #menu .bill-ask { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 14px; }
 #menu .bill-ask svg { flex: none; width: 40px; height: 40px; }
 #menu .bill-ask span { flex: 1; }
@@ -67,11 +61,23 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .bill-ask small { display: block; color: #ffd27a; }
 #menu .bill-ask button { flex: none; width: 36px; margin: 0; }
 #menu .bill-ask b { min-width: 110px; text-align: center; }
-#menu .bill-sum { font-size: 18px; }
-#menu .bill-sum span { margin-left: 8px; font-size: 13px; }
-#menu .bill .her-does small { display: block; }
-#menu .bill .her-does.warn { color: #ffb36b; border-color: #7a5230; }
-#menu .bill .link { margin-top: 12px; }
+#menu .panel.office { width: min(860px, 96vw); max-height: 92vh; overflow-y: auto; background: rgba(13, 16, 26, 0.94); }
+#menu .office h2 { margin: 14px 0 6px; font-size: 14px; color: #9aa3b5; font-weight: 600; }
+#menu .office-row { display: flex; flex-wrap: wrap; gap: 10px; }
+#menu .office-card { display: flex; flex-direction: column; gap: 4px; width: 180px; padding: 8px; border: 1px solid #2b3244; border-radius: 6px; font-size: 13px; }
+#menu .office-card[data-pack] { width: 240px; }
+#menu .office-card.on { border-color: #4fd27a; }
+#menu .office-card small { color: #ffd27a; min-height: 2.4em; }
+#menu .office-card button { margin: 2px 0 0; padding: 4px 6px; font-size: 12px; }
+#menu .office-pics { display: flex; align-items: flex-end; justify-content: center; height: 84px; }
+#menu .office-pics img { max-height: 84px; max-width: 100%; min-width: 0; object-fit: contain; }
+#menu .office-lines { margin: 12px 0; padding: 0; list-style: none; }
+#menu .office-lines li { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 14px; border-bottom: 1px solid #262c3d; }
+#menu .office-lines svg { flex: none; width: 40px; height: 40px; }
+#menu .office-lines span { flex: 1; }
+#menu .office-lines b { white-space: nowrap; text-align: right; }
+#menu .office-sum { font-size: 18px; }
+#menu .office .her-does small { display: block; }
 #menu .ship-top .money { color: #ffd27a; font-size: 18px; white-space: nowrap; }
 #menu .shuttles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
 #menu .shuttles button { padding: 4px; color: inherit; font: inherit; text-align: center; background: #171b28; border: 1px solid #262c3d; border-radius: 8px; cursor: pointer; }
@@ -197,9 +203,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sp-say { position: absolute; left: 50%; top: 44px; width: max-content; max-width: 86%; box-sizing: border-box; padding: 6px 16px; font-size: 17px; text-align: center; background: rgba(0, 0, 0, 0.66); border-radius: 8px; transform: translateX(-50%); }
 .sp-say:empty { display: none; }
 .sp-say.warn { color: #ffb36a; }
-.cockpit-bill { position: absolute; right: 18px; top: 44px; max-width: 240px; padding: 4px 10px; font-size: 13px; text-align: right; color: #ffd27a; background: rgba(0, 0, 0, 0.66); border-radius: 8px; }
-.cockpit-bill.warn { color: #ff8a7a; }
-.cockpit-bill[hidden], .space.film .cockpit-bill { display: none; }
 .sp-back { position: absolute; left: 50%; top: 88px; padding: 6px 18px; color: #04100c; font: inherit; font-size: 15px; background: #7ff3ff; border: 0; border-radius: 8px; transform: translateX(-50%); cursor: pointer; pointer-events: auto; }
 .sp-back[hidden], .space.film .sp-back { display: none; }
 .sp-keys { position: absolute; left: 0; right: 0; top: 18px; color: #9fb0c4; font-size: 12px; font-weight: 500; text-align: center; text-shadow: 0 1px 2px #000; }
@@ -482,11 +485,12 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .sim-card em { position: absolute; right: 7px; top: 7px; padding: 2px 8px; font-size: 12px; font-style: normal; font-weight: 700; color: #06131a; background: #4fd27a; border-radius: 6px; }
 #menu .sim-free { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 #menu .sim-free p { margin: 0; }
-#menu .sim-free .go { flex: none; padding: 14px 38px; color: #06131a; font: 700 18px 'Work Sans', system-ui, sans-serif; background: #59d8ff; border: 0; border-radius: 8px; cursor: pointer; }
+#menu .sim-free > div { flex: 1; min-width: 0; }
+#menu .sim-free .go { flex: none; width: auto; padding: 14px 38px; color: #06131a; font: 700 18px 'Work Sans', system-ui, sans-serif; background: #59d8ff; border: 0; border-radius: 8px; cursor: pointer; }
 #menu .sim-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 #menu .sim-pick { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; min-height: 46px; color: inherit; font: 600 13px 'Work Sans', system-ui, sans-serif; background: #171b28; border: 2px solid #262c3d; border-radius: 8px; cursor: pointer; }
 #menu .sim-pick.on { border-color: #59d8ff; background: #12303d; }
-#menu .sim-pick i { width: 32px; height: 32px; border-radius: 50%; }
+#menu .sim-pick i { flex: none; width: 32px; height: 32px; border-radius: 50%; }
 #menu .sim-pick img { width: 38px; height: 38px; object-fit: contain; }
 #menu .sim-pick[data-full] { padding-left: 12px; }
 #menu .sim-switches { display: flex; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #262c3d; }

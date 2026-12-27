@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { HULL_IDS, HULLS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
-import { DOOR, HALL, LENDER_AT, lookedAt, markOn, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
-import { shuttleSign } from '../../src/game/bay';
+import { DOOR, GATE_AT, HALL, lookedAt, markOn, OFFICE_AT, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { AT_OFFICE, priceLine, shuttleSign } from '../../src/game/bay';
 import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
 
@@ -31,20 +31,24 @@ function canSee(plan: ReturnType<typeof planBay>, t: Target): boolean {
 }
 
 describe('the bay', () => {
-  it('has the lender’s desk by the door, clear of the ships, which takes you to the bill', () => {
-    const plan = planBay(fleetOfAll().list), desk = plan.targets.filter((t) => t.thing.kind === 'lender');
-    expect(desk).toHaveLength(1);
-    const [t] = desk, mid = (i: number) => (t.lo[i] + t.hi[i]) / 2;
-    expect(Math.hypot(mid(0) - LENDER_AT.x, mid(2) - LENDER_AT.z)).toBeLessThan(0.5);
-    expect(Math.hypot(mid(0) - DOOR.x, mid(2) - DOOR.z)).toBeLessThan(20);
-    for (const p of plan.posts) expect(Math.hypot(p.x - LENDER_AT.x, p.z - LENDER_AT.z)).toBeGreaterThan(p.r + 1.2);
+  it('has the flight office’s counter by the door, the door to the ship beside it, both clear of the ships', () => {
+    const plan = planBay(fleetOfAll().list);
+    for (const [kind, at] of [['office', OFFICE_AT], ['gate', GATE_AT]] as const) {
+      const ts = plan.targets.filter((t) => t.thing.kind === kind);
+      expect(ts, kind).toHaveLength(1);
+      const [t] = ts, mid = (i: number) => (t.lo[i] + t.hi[i]) / 2;
+      expect(Math.hypot(mid(0) - at.x, mid(2) - at.z)).toBeLessThan(0.5);
+      expect(Math.hypot(mid(0) - DOOR.x, mid(2) - DOOR.z)).toBeLessThan(20);
+      for (const p of plan.posts) expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeGreaterThan(p.r + 1.2);
+    }
+    expect(Math.hypot(GATE_AT.x - OFFICE_AT.x, GATE_AT.z - OFFICE_AT.z)).toBeLessThan(3.5);
   });
 
   it('shows her three hulls on plinths at the window, apart from her parts, the desk and the door', () => {
     const plan = planBay(fleetOfAll().list), hulls = plan.targets.filter((t) => t.thing.kind === 'hull');
     expect(new Set(hulls.map((t) => (t.thing as { id: string }).id))).toEqual(new Set(HULL_IDS));
     for (const t of hulls) for (const o of plan.targets) {
-      if (o === t || !['hull', 'her', 'lender', 'jets', 'machine', 'aboard', 'sale', 'mine'].includes(o.thing.kind)) continue;
+      if (o === t || !['hull', 'her', 'office', 'gate', 'jets', 'machine', 'aboard', 'sale', 'mine'].includes(o.thing.kind)) continue;
       expect([0, 1, 2].every((i) => t.lo[i] < o.hi[i] && o.lo[i] < t.hi[i]), `${JSON.stringify(t.thing)} into ${JSON.stringify(o.thing)}`).toBe(false);
     }
   });
@@ -117,11 +121,12 @@ describe('the bay', () => {
 
 describe('the sign over a shuttle', () => {
   it('says that it flies next and how it is held, both', () => {
-    expect(shuttleSign(false, true, 'rented')).toBe('Flies next · Rented');
-    expect(shuttleSign(false, true, 'leaseToOwn')).toBe('Flies next · Leased');
-    expect(shuttleSign(false, true, 'owned')).toBe('Flies next');
-    expect(shuttleSign(false, false, 'rented')).toBe('Rented');
-    expect(shuttleSign(false, false, 'owned')).toBe('Yours');
-    expect(shuttleSign(true, true, 'rented')).toBe('Wrecked');
+    expect(shuttleSign(false, true, true)).toBe('Flies next · Rented');
+    expect(shuttleSign(false, true, false)).toBe('Flies next');
+    expect(shuttleSign(false, false, true)).toBe('Rented');
+    expect(shuttleSign(false, false, false)).toBe('Yours');
+    expect(shuttleSign(true, true, true)).toBe('Wrecked');
+    expect(AT_OFFICE).toBe('Rent or buy it at the flight office, by the door to the ship');
+    expect(priceLine(70, 2000)).toBe('Rent 70 cr a trip · buy 2,000 cr');
   });
 });

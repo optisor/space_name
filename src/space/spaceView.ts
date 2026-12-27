@@ -359,8 +359,11 @@ export class SpaceView {
   /** Where something in this direction from her is seen. */
   see(x: number, y: number, z: number, out: Seen): Seen {
     const cam = this.camera, l = Math.hypot(x, y, z) || 1, v = this.a.set((x / l) * 1000, (y / l) * 1000, (z / l) * 1000).add(cam.position);
-    out.back = this.b.copy(v).applyMatrix4(cam.matrixWorldInverse).z > 0;
-    v.project(cam);
+    v.applyMatrix4(cam.matrixWorldInverse);
+    // Exactly beside the eye there is no point on the picture: it counts as just behind.
+    if (Math.abs(v.z) < 1e-3) v.z = 1e-3;
+    out.back = v.z > 0;
+    v.applyMatrix4(cam.projectionMatrix);
     out.x = (v.x * 0.5 + 0.5) * this.width;
     out.y = (0.5 - v.y * 0.5) * this.height;
     return out;

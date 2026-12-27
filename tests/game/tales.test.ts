@@ -8,6 +8,7 @@ import { Crew } from '../../src/game/crew';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { newJourney } from '../../src/game/joinGames';
 import { Memory } from '../../src/game/memory';
+import { Office } from '../../src/game/office';
 import { KEEPSAKES } from '../../src/game/roomWall';
 import { Talk, type TalkHost } from '../../src/game/talk';
 import { guestsNow, healCost, seekersNow } from '../../src/game/talkHost';
@@ -196,7 +197,7 @@ describe('the work of a story', () => {
     for (let i = 0; i < 3; i++) expect(c.take(offer(i), 0)).not.toBeNull();
     expect(c.on('moon-1001')).toHaveLength(5);
     expect(c.on('ice-1005').map((k) => k.story)).toEqual(['noor']);
-    const desk = openDesk(c, 1e8, { buyer: { market: j.market, fleet: j.fleet, lender: j.lender, stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 9, shed: () => true }, stores: [j.stores, j.station] });
+    const desk = openDesk(c, 1e8, { buyer: { market: j.market, fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 9, shed: () => true }, stores: [j.stores, j.station] });
     expect(desk.jobs).toHaveLength(3);
     const cards = jobCards(desk, pics).slice(3);
     expect(cards).toHaveLength(6);

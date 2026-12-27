@@ -28,29 +28,29 @@
 
 ## Part 1: the room, its seats, and the lander
 
-- [ ] Test: the room's door, map and seats stand clear of each other and are reached on foot (`tests/game/simulator.test.ts`)
-- [ ] `station.ts`: room `simulator` at s −1, far side, 13 × 10 m; the first map moves to the right of its door
-- [ ] `Thing` `{ kind: 'seat'; ship: 'lander' | 'her' }`, its targets, plate and `ListKind` `'simLander' | 'simHer'`
-- [ ] `GameSession.sim: SimHooks | null`: a crash, a landing and getting away are told to it and do nothing else; its keys are only those that fly
-- [ ] `Flying.put(...)`: on the ground at a place, or in the air over it, at rest
-- [ ] Free flight in the lander: world, ship, hold
-- [ ] Test: a journey's saved bytes are the same after a crash, a landing and getting away in the simulator
+- [x] Test: the room's door, map and seats stand clear of each other and are reached on foot (`tests/game/simulator.test.ts`)
+- [x] `station.ts`: room `simulator` at s −1, far side, 13 × 10 m; the first map moves to the right of its door
+- [x] `Thing` `{ kind: 'seat'; ship: 'lander' | 'her' }`, its targets, plate and `ListKind` `'simLander' | 'simHer'`
+- [x] `GameSession.sim: SimHooks | null`: a crash, a landing and getting away are told to it and do nothing else; its keys are only those that fly
+- [x] `Flying.put(...)`: on the ground at a place, or in the air over it, at rest
+- [x] Free flight in the lander: world, ship, hold
+- [x] Test: a journey's saved bytes are the same after a crash, a landing and getting away in the simulator
 
 ## Part 2: the mothership
 
-- [ ] `SpaceGame.lend(host | null)`, `SpaceHost.refuse?(action)`
-- [ ] Free flight from the station; a fall puts her back at its start; an arrival goes on after a moment
-- [ ] Test: the real voyage's record is the same afterwards
+- [x] `SpaceGame.lend(host | null)`, `SpaceHost.refuse?(action)`
+- [x] Free flight from the station; a fall puts her back at its start; an arrival goes on after a moment
+- [x] Test: the real voyage's record is the same afterwards
 
 ## Part 3: the instructor and the lander's lessons
 
-- [ ] `Instructor` with `see(dt, seen)`, `event(...)`, `next()`: tests for every warning, the 6 s, the 20 s, and silence in a good flight
-- [ ] The five lessons flown by a test pilot, and not passed by one who does nothing
-- [ ] Lines recorded; test: every line has its sound and every sound its line
-- [ ] Window, voice, goal line, advice on and off (seat, Esc, I)
+- [x] `Instructor` with `see(dt, seen)`, `event(...)`, `next()`: tests for every warning, the 6 s, the 20 s, and silence in a good flight
+- [x] The five lessons flown by a test pilot, and not passed by one who does nothing
+- [x] Lines recorded; test: every line has its sound and every sound its line
+- [x] Window, voice, goal line, advice on and off (seat, Esc, I)
 
 ## Part 4: the mothership's lessons and the licence
 
-- [ ] The five lessons flown by the autopilot's hands, and not passed by one who does nothing
-- [ ] All ten: the licence on your room's wall and 300 cr, once
-- [ ] Browser: both seats, a crash in each, advice off, back to the room; README and design brought up to date
+- [x] The five lessons flown by the autopilot's hands, and not passed by one who does nothing
+- [x] All ten: the licence on your room's wall and 300 cr, once
+- [x] Browser: both seats, a crash in each, advice off, back to the room; README and design brought up to date

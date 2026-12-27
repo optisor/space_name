@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS } from '../data/items';
-import { NAMED, type Looks, type Named } from '../data/people';
+import { CLERK, NAMED, type Looks, type Named } from '../data/people';
 import { BUILD_KINDS } from '../data/modules';
 import { ARM_IDS, ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, whiteArm } from '../data/prices';
 import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type ShipSpec } from '../data/ships';
@@ -10,16 +10,17 @@ import { TUNING as T } from '../data/tuning';
 import { buildMothership, NOSE, sizeHer } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, CRATES_AT, DOOR, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, LENDER_AT, lookedAt, markOn, MULE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, CRATES_AT, DOOR, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
-import { lenderDesk } from './lenderDesk';
+import { officeCounter } from './officeCounter';
 import { buildMachine } from './itemIcons';
 import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
-import { armOffer, herOffer, hullOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, shipOffer, termsOf, tradeIn, type Buyer, type Offer } from './shop';
-import { sameCraft, type Holding } from './lender';
+import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, type Buyer, type Offer } from './shop';
+import { tradeIn } from './counter';
+import type { FlightLine } from './office';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
 import { herPartModel, shipPartModel } from './partModels';
@@ -43,7 +44,7 @@ import { TalkPanel } from './talkPanel';
 import { CARD_PX, drawCard, payText, type CardFace, type WorkPictures } from './workCards';
 
 /** The lists one can open while standing in the station. */
-export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer' | 'bill' | 'simLander' | 'simHer';
+export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer' | 'office' | 'simLander' | 'simHer';
 
 /** What can be done with an opened card; each says what came of it. */
 export interface CardDeeds { take(): string; hand(): string; drop(): string }
@@ -53,8 +54,8 @@ export interface BayHost {
   life(): StationLife;
   laws(): { laws: Laws; clock: number };
   buyer(): Buyer;
-  /** The lender's line: the bill due now, or the next. */
-  bill(): { text: string; warn: boolean } | null;
+  /** Whether the next flight is paid. */
+  flight(): FlightLine;
   /** Another shuttle flies from now on; why not, or null. */
   use(n: number): string | null;
   /** Something was bought: the game takes it up and saves. */
@@ -81,12 +82,15 @@ export interface BayHost {
 }
 /** Where you come in: beside your shuttle, before the board of work, or where you were. */
 export type Arrival = 'ship' | 'board' | 'back';
-/** What the sign over one of your shuttles says: wrecked, or whether it flies next and how you hold it. */
-export function shuttleSign(wrecked: boolean, flies: boolean, how: Holding): string {
+/** What the sign over one of your shuttles says: wrecked, or whether it flies next, and whether it is rented. */
+export function shuttleSign(wrecked: boolean, flies: boolean, rented: boolean): string {
   if (wrecked) return 'Wrecked';
-  const held = how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : null;
-  return flies ? (held ? `Flies next · ${held}` : 'Flies next') : (held ?? 'Yours');
+  return flies ? (rented ? 'Flies next · Rented' : 'Flies next') : rented ? 'Rented' : 'Yours';
 }
+/** What E at a craft for sale or a mothership's plinth says: choosing and paying is done at the counter. */
+export const AT_OFFICE = 'Rent or buy it at the flight office, by the door to the ship';
+/** A craft's two prices, on its plate. */
+export const priceLine = (rent: number, price: number): string => `Rent ${credits(rent)} a trip · buy ${credits(price)}`;
 export const hourText = (h: number): string => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 const SLEEP = 8 * 3600;
 
@@ -119,7 +123,8 @@ export class Bay {
   private readonly rack = new RackSuits(this.mats);
   private readonly sun: THREE.DirectionalLight;
   private readonly mule = buildMule();
-  private readonly lender = lenderDesk();
+  /** The flight office's counter and the door to the ship. */
+  private readonly counter = officeCounter();
   private readonly herModel = buildMothership();
   /** What changes when something is bought. */
   private readonly shown = new THREE.Group();
@@ -320,8 +325,8 @@ export class Bay {
       this.fit(g, 1.15, L.x, L.shelf, L.z + i * L.step);
       this.armModels.push(o);
     });
-    this.lender.root.position.set(LENDER_AT.x, 0, LENDER_AT.z);
-    this.scene.add(this.lender.root);
+    this.counter.root.position.set(OFFICE_AT.x, 0, OFFICE_AT.z);
+    this.scene.add(this.counter.root);
     // The mule, whose jets are sold.
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
@@ -515,7 +520,7 @@ export class Bay {
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
       if (!s) this.sign(S.name, credits(S.price), p.x, top, p.z, 2.6, g, { hung: true });
       else {
-        this.sign(S.name, shuttleSign(s.wrecked, s === b.fleet.flying, b.lender.holding({ kind: 'shuttle', n: s.n })), p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
+        this.sign(S.name, shuttleSign(s.wrecked, s === b.fleet.flying, b.office.isRented(s.n)), p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
       }
     }
     // A ring on every part there is to better, seen from near.
@@ -536,9 +541,8 @@ export class Bay {
       this.sign(HER_PARTS[part].name, o.cost === null ? 'The best' : credits(o.cost), HER_AT[part], 0.42, HER_Z + 1.12, 1.5, g, { lean: 0.6 });
     }
     for (const id of HULL_IDS) {
-      const H = HULLS[id], x = HULLS_AT[id], here = id === b.hull, how = b.lender.holding({ kind: 'her' });
-      // Before signing she is in no contract, and not yet yours to call so.
-      this.sign(H.name, !here ? credits(H.price) : how === 'rented' ? 'Rented' : how === 'leaseToOwn' ? 'Leased' : b.lender.signed ? 'Yours' : '', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
+      const H = HULLS[id], x = HULLS_AT[id], here = id === b.hull;
+      this.sign(H.name, !here ? credits(H.price) : b.office.own === id ? 'Yours' : 'Rented', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
       if (!here) continue;
       // The one she is: a ring of light round her on its plinth.
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.035, 8, 48), new THREE.MeshBasicMaterial({ color: 0x4fd27a }));
@@ -562,7 +566,7 @@ export class Bay {
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
     this.shopSigns(g);
     this.priceBoard();
-    this.showBill();
+    this.showFlight();
     const wall = this.host.wall();
     drawWall(this.model.wall, wall);
     this.model.license(wall.licence);
@@ -572,12 +576,12 @@ export class Bay {
     this.showWork();
   }
 
-  /** The lender's line as it is now, in the corner and on the desk's screen. */
-  private showBill(): void {
-    const bill = this.host.bill(), el = this.hud.querySelector<HTMLElement>('.bay-bill')!;
-    el.textContent = bill?.text ?? '';
-    el.classList.toggle('warn', !!bill?.warn);
-    this.lender.show(bill?.text ?? 'Nothing owed', !!bill?.warn);
+  /** Whether the next flight is paid, in the corner and on the counter's board. */
+  private showFlight(): void {
+    const line = this.host.flight(), el = this.hud.querySelector<HTMLElement>('.bay-bill')!;
+    el.textContent = line.text;
+    el.classList.toggle('warn', !line.paid);
+    this.counter.show(line.text, line.paid);
   }
 
   private newcomers(): void {
@@ -847,7 +851,6 @@ export class Bay {
     };
     input.onPress = (a) => {
       if (a === 'board') this.use();
-      else if (a === 'belt1' || a === 'belt2' || a === 'belt3') this.term(Number(a.slice(4)) - 1);
       else if (a === 'equipment') this.list('all');
       // The first Esc frees the mouse and is the browser's own; the next one comes here.
       else if (a === 'unfocus' && document.pointerLockElement !== this.canvas) this.list('all');
@@ -990,14 +993,12 @@ export class Bay {
   offerAt(t: Thing): Offer | null {
     const b = this.host.buyer();
     switch (t.kind) {
-      case 'sale': return shipOffer(b, t.id);
       case 'mine': return t.part ? partOffer(b, t.n, t.part) : b.fleet.get(t.n)?.wrecked ? rebuildOffer(b, t.n) : null;
       case 'item': return itemOffer(b, t.id);
       case 'machine': return machineOffer(b, t.id);
       case 'jets': return jetsOffer(b);
       case 'arm': return armOffer(b, t.id, t.what);
       case 'her': return herOffer(b, t.part);
-      case 'hull': return hullOffer(b, t.id, 'owned');
       case 'part': return partOffer(b, this.bench().n, t.part);
       default: return null;
     }
@@ -1009,15 +1010,20 @@ export class Bay {
     if (!t) return;
     switch (t.kind) {
       case 'desk': return this.list('trade');
-      case 'lender': return this.list('bill');
+      case 'office': return this.list('office');
       case 'survey': return this.list('survey');
       case 'counter': return void (this.minded('mara', 'trade-counter') || this.list('trade'));
       case 'aboard':
+      case 'gate':
         this.close();
         return this.onAway();
       case 'smith': return void (this.minded('tomas', 'shop-counter') || this.nextBench());
       case 'bed': return this.sleep();
-      case 'person': return this.greet(this.crowd.people[t.id]);
+      case 'person': {
+        const p = this.crowd.people[t.id];
+        // The clerk is the office: E at her opens its screen.
+        return p.who?.id === CLERK.id ? this.list('office') : this.greet(p);
+      }
       case 'map': case 'keep': return;
       case 'laws': return this.list('laws');
       case 'seat': return this.list(t.ship === 'lander' ? 'simLander' : 'simHer');
@@ -1038,6 +1044,7 @@ export class Bay {
       if (f) this.openCard(f);
       return;
     }
+    if (t.kind === 'sale' || t.kind === 'hull') return this.say(AT_OFFICE, false);
     const o = this.offerAt(t);
     if (!o) {
       if (t.kind !== 'mine' || b.fleet.flying.n === t.n) return;
@@ -1047,18 +1054,6 @@ export class Bay {
       return;
     }
     if (!o.buy()) return this.say(o.why ?? 'That could not be bought', true);
-    this.host.bought();
-    this.say(o.done ?? `${o.name} bought for ${credits(o.cost!)}`, false);
-    this.refresh();
-  }
-
-  /** 1, 2 or 3 at a craft: one of its terms. */
-  private term(i: number): void {
-    const t = this.target?.thing, o = t && termsOf(this.host.buyer(), t)[i];
-    if (!o) return;
-    if (!o.buy()) return this.say(o.why ?? 'That could not be done', true);
-    // What was looked at may be gone; the next frame looks again.
-    this.target = null;
     this.host.bought();
     this.say(o.done ?? `${o.name} bought for ${credits(o.cost!)}`, false);
     this.refresh();
@@ -1160,11 +1155,11 @@ export class Bay {
       m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
       m.rotation.z = f.a;
     }
-    const key = (this.host.bill()?.text ?? '') + (t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`);
+    const key = this.host.flight().text + (t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`);
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
-    this.showBill();
+    this.showFlight();
     const el = this.hud.querySelector<HTMLElement>('.bay-plate')!;
     el.hidden = !t;
     if (t) el.innerHTML = this.plateOf(t.thing, b);
@@ -1172,10 +1167,8 @@ export class Bay {
 
   private plateOf(t: Thing, b: Buyer): string {
     switch (t.kind) {
-      case 'lender': {
-        const bill = this.host.bill();
-        return `<b>The lender</b><p>${esc(bill?.text ?? 'Nothing owed')}</p><u>E: the bill and her fuel</u>`;
-      }
+      case 'office': return `<b>The flight office</b><p>${esc(this.host.flight().text)}</p><u>E: choose and pay for the flight</u>`;
+      case 'gate': return `<b>To your ship</b><p>${esc(this.host.flight().text)}</p><u>E: go aboard and undock</u>`;
       case 'hull': return hullPlate(b, t.id);
       case 'desk': return '<b>The scales</b><p>Sell what is in her hold and in your store</p><u>E: sell ore</u>';
       case 'survey': return '<b>Ground surveys</b><p>What may lie in a world\'s ground, how deep, and why</p><u>E: open</u>';
@@ -1184,7 +1177,7 @@ export class Bay {
       case 'counter': return `<b>${this.crowd.isAt('mara', 'trade-counter') ? 'Mara Voss, trader' : 'The scales'}</b><p>${this.crowd.isAt('mara', 'trade-counter') ? 'Buys ore and goods at the day\'s prices' : 'Nobody is behind the counter; the scales pay the same'}</p><u>E: ${this.crowd.isAt('mara', 'trade-counter') ? 'talk and sell' : 'sell'}</u>`;
       case 'person': {
         const p = this.crowd.people[t.id];
-        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: talk</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
+        return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: ${p.who.id === CLERK.id ? 'the flight office' : 'talk'}</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
       }
       case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
@@ -1228,16 +1221,11 @@ export class Bay {
     const o = this.offerAt(t), s = t.kind === 'mine' ? b.fleet.get(t.n)! : null;
     const does = o ? (o.cost === null ? `<u>${esc(o.why!)}</u>` : `<u class="${o.why ? 'no' : ''}">${o.why ? `${credits(o.cost)} · ${esc(o.why)}` : `E: buy for ${credits(o.cost)}`}</u>`)
       : `<u>${s && b.fleet.flying === s ? 'It flies next' : 'E: fly this one next'}</u>`;
-    if (t.kind === 'sale') {
-      const trips = SHIPS[t.id].lease[1];
-      return `<b>${esc(o!.name)}</b><p>${esc(o!.about)}</p>${bars(SHIPS[t.id])}${keyRows(termsOf(b, t), ['rent', 'lease to own', 'buy'], [' a trip', ` a trip × ${trips}`, ''])}`;
-    }
+    if (t.kind === 'sale') return `<b>${esc(SHIPS[t.id].name)}</b><p>${esc(SHIPS[t.id].about)}</p>${bars(SHIPS[t.id])}<p>${priceLine(SHIPS[t.id].rent, SHIPS[t.id].price)}</p><u>${AT_OFFICE}</u>`;
     if (s && t.kind === 'mine') {
       if (!t.part) {
-        const craft = { kind: 'shuttle', n: s.n } as const, k = b.lender.contractOf(craft);
-        const held = !k ? '' : k.how === 'rented' ? `Rented, ${credits(k.parts.find((x) => sameCraft(x.craft, craft))!.fee)} a trip` : `Leased to own: trip ${k.of - k.left} of ${k.of} paid`;
-        const rows = k ? keyRows(termsOf(b, t), [k.how === 'rented' ? 'hand it back' : 'stop the lease', '', 'buy it outright'], ['', '', '']) : '';
-        return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${held ? `<p>${held}</p>` : ''}${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}${rows}`;
+        const held = b.office.isRented(s.n) ? `<p>Rented: ${credits(SHIPS[s.id].rent)} a trip</p>` : '';
+        return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${held}${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}`;
       }
       return `<b>${esc(PARTS[t.part].name)}</b>${pips(s.parts[t.part as PartId], PARTS[t.part].cost.length)}<p>${esc(o!.about)}</p>${does}`;
     }
@@ -1254,28 +1242,23 @@ export function lampsAt(hour: number): number {
 const LIFE = T.stationLife;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'lender', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'seat', 'stage', 'pool', 'door', 'keep']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'office', 'gate', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'seat', 'stage', 'pool', 'door', 'keep']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
-/** The terms at a craft, a row for each with its key, its price after it. */
-function keyRows(os: (Offer | null)[], verbs: string[], after: string[]): string {
-  return `<div class="terms">${os.map((o, i) => (o ? `<u class="${o.why ? 'no' : ''}"><kbd>${i + 1}</kbd> ${verbs[i]}${o.cost ? ` ${credits(o.cost)}${after[i]}` : ''}${o.why ? ` · ${esc(o.why)}` : ''}</u>` : '')).join('')}</div>`;
-}
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {
   const all = Object.values(SHIPS) as ShipSpec[], row = (name: string, of: (x: ShipSpec) => number, text: string) => `<label>${name}<i><i style="width:${Math.min(100, (100 * of(s)) / Math.max(...all.map(of)))}%"></i></i><small>${text}</small></label>`;
   return `<div class="strong">${row('Hold', (x) => x.holdKg, `${Math.round(s.holdKg / 1000)} t`)}${row('Quick', (x) => x.tiltRate, '')}${row('Range', (x) => x.tank, '')}${row('Seats', (x) => x.seats, String(s.seats))}</div>`;
 }
 
-/** A mothership on its plinth: what she carries with your steps, against the most any of the three would, and her terms. */
+/** A mothership on its plinth: what she carries with your steps, against the most any of the three would, her prices and the way to the office. */
 function hullPlate(b: Buyer, id: HullId): string {
-  const H = HULLS[id], all = HULL_IDS.map((k) => herFrame(b.her, k)), f = herFrame(b.her, id), here = id === b.hull;
+  const H = HULLS[id], all = HULL_IDS.map((k) => herFrame(b.her, k)), f = herFrame(b.her, id), here = id === b.hull, own = b.office.own;
   const row = (name: string, of: 'hold' | 'tank' | 'places', text: string) => `<label>${name}<i><i style="width:${(100 * f[of]) / Math.max(...all.map((x) => x[of]))}%"></i></i><small>${text}</small></label>`;
-  const trade = !here && b.lender.signed && b.lender.holding({ kind: 'her' }) === 'owned' ? tradeIn(b.hull, b.lender.herPaid) : 0;
+  const trade = own !== null && own !== id ? tradeIn(own, b.office.herPaid) : 0;
   const worth = trade ? `<p>Yours counts ${credits(trade)}${trade > H.price ? `; buying, ${credits(trade - H.price)} back` : ''}</p>` : '';
   const strong = `<div class="strong">${row('Hold', 'hold', `${Math.round(f.hold / 1000)} t`)}${row('Tank', 'tank', `${Math.round(f.tank)} t`)}${row('Places', 'places', String(f.places))}</div>`;
-  const terms = keyRows(termsOf(b, { kind: 'hull', id }), ['rent', 'lease to own', here ? 'buy her outright' : 'buy'], [' a trip', ` a trip × ${H.lease[1]}`, '']);
-  const rows = !here ? terms : `<u class="no">She is this one</u>${termsOf(b, { kind: 'hull', id })[0] ? '' : terms}`;
-  return `<b>${esc(H.name)}</b><p>${esc(H.about)}</p>${strong}${worth}${rows}`;
+  const held = own === id ? (here ? 'Yours: she flies' : 'Yours: she stays at the station') : here ? `Rented for this trip: ${credits(H.rent)}` : priceLine(H.rent, H.price);
+  return `<b>${esc(H.name)}</b><p>${esc(H.about)}</p>${strong}<p>${held}</p>${worth}<u>${AT_OFFICE}</u>`;
 }
 
 function dotPicture(): THREE.CanvasTexture {

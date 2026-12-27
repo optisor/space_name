@@ -13,11 +13,11 @@ import { Crew } from './crew';
 import { Equipment, smallLocker, startLocker } from './equipment';
 import { Fleet } from './fleet';
 import { Gear } from './gear';
-import { Lender } from './lender';
 import { encodeGround, encodeJourney, type GroundRecord, type JourneyRecord, type SiteRecord } from './journey';
 import { Market } from './market';
 import { itemKg, type ItemKind } from './mass';
 import { Memory } from './memory';
+import { Office } from './office';
 import { MULE_JETS_FITTED } from './muleJets';
 import { allOres, renumber, renumberKit, slotIn, STORE_ORES } from './oreNames';
 import { Oxygen } from './oxygen';
@@ -49,7 +49,7 @@ export function newJourney(month = 0.5): JourneyRecord {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
     stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market, fleet, lender: Lender.start(fleet.flying.n), stock: SMALL_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), orbits: new Map(), contracts: new Contracts(), memory: new Memory(), surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
+    voyage: null, station: new Cargo(Infinity), market, fleet, office: Office.start(fleet.flying.n), stock: SMALL_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), orbits: new Map(), contracts: new Contracts(), memory: new Memory(), surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
   };
 }
 
@@ -150,8 +150,8 @@ export async function joinGames(ds: DigStore, games: readonly OldGame[], at: num
     j.oxygen = f.oxygen;
     j.shipAir = f.shipAir ?? ShipAir.full();
     j.chargeSize = f.chargeSize;
-    // A game from before leasing owes from its next dock, and it is out on a world now.
-    j.lender = Lender.present(true);
+    // A game from before the office owns its ships, and it is out on a world now.
+    j.office = Office.owner('standard', true);
   }
   const store = (c: Cargo, ores: readonly string[]) => {
     renumber(c, ores, STORE_ORES);

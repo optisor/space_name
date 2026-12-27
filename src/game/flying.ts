@@ -19,8 +19,8 @@ export interface FlyingHost extends FlightWorld {
   say(text: string, warn?: boolean): void;
   /** The ship left the ground: its place there is empty now. */
   tookOff(): void;
-  /** It came down on its feet; `state` says where. */
-  landed(t: Touch, onMark: boolean): void;
+  /** It came down on its feet; `state` says where. `bends`: a hard landing bent a leg that was whole. */
+  landed(t: Touch, onMark: boolean, bends: boolean): void;
   /** It broke up where it is. */
   wrecked(t: Touch): void;
   /** It is away: a place to come down is to be chosen. */
@@ -358,7 +358,7 @@ export class Flying {
     const s = this.state, f = this.flight, o = this.from;
     this.copyPose();
     Object.assign(o, this.pose);
-    const mark = s.marks.find((m) => Math.hypot(m.x - f.x, m.z - f.z) <= F.mark);
+    const mark = s.marks.find((m) => Math.hypot(m.x - f.x, m.z - f.z) <= F.mark), bends = t.verdict === 'hard' && s.bent < 0;
     if (t.verdict === 'hard') {
       s.bent = this.lowLeg();
       s.mended = 0;
@@ -381,7 +381,7 @@ export class Flying {
     this.mode = 'ground';
     this.settling = F.settle;
     this.warnedFuel = false;
-    this.host.landed(t, !!mark);
+    this.host.landed(t, !!mark, bends);
   }
 
   /** The leg that took the blow: the lowest one. */

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { handOf, HIRES, HURT, MOST_CREW, OWN_CREW, tradeOf } from '../../src/data/hands';
-import { NAMED, SPOTS } from '../../src/data/people';
+import { CLERK, NAMED, SPOTS } from '../../src/data/people';
 import { SHIPS } from '../../src/data/ships';
 import { TALKS } from '../../src/data/talk';
 import { TUNING as T } from '../../src/data/tuning';
-import { Crowd } from '../../src/game/crowd';
+import { OFFICE_AT } from '../../src/game/bayPlan';
+import { Crowd, spotAt } from '../../src/game/crowd';
 import { Flight, NO_FLIGHT_INPUT } from '../../src/game/flight';
 import { newJourney } from '../../src/game/joinGames';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
@@ -193,6 +194,19 @@ describe('the crew', () => {
 });
 
 describe('at the station', () => {
+  it('the flight office’s clerk is always at the counter', () => {
+    const g = gameOf();
+    expect(guestsNow(g).list.find((x) => x.who.id === CLERK.id)?.day).toEqual([[0, 'office-counter']]);
+    const spot = SPOTS.find((s) => s.id === 'office-counter')!, at = spotAt(spot), to = spotAt(spot, ...spot.to);
+    expect(spot).toMatchObject({ zone: 'bay', doing: 'stand', own: 'clerk' });
+    // Close behind the counter's back edge (its top is 1 m deep), clear of it, in its middle, facing the hall's door.
+    const back = OFFICE_AT.z - 0.5;
+    expect(back - at.z).toBeGreaterThan(0.27);
+    expect(back - at.z).toBeLessThan(0.4);
+    expect(at.x).toBeCloseTo(OFFICE_AT.x, 5);
+    expect([to.x - at.x, Math.sign(to.z - at.z)]).toEqual([0, 1]);
+  });
+
   it('your crew stand by the window, those for hire sit in the bar, and Juno is in one place only', () => {
     const g = gameOf(), c = new Crowd(plan, 3), show = () => {
       const l = guestsNow(g);

@@ -174,34 +174,53 @@ which of them you go on. The old saves are kept beside the new one.
 a story that goes on from visit to visit. In the bar you can hire a crew, each good at something; who goes down is chosen on
 the mothership's screen. The clinic mends whoever came back hurt.
 
-**The lender.** A journey starts with the mothership and the basic lander leased to own: 490 cr a trip (392 for her,
-98 for the lander) for 6 trips, about 5 hours of play. A trip runs from undocking to docking again; turning straight back
-is no trip. On each docking from a trip the lender draws up the bill: the fees, her fuel (the station fills her tank, at
-0.45 cr a tonne), lander fuel in tanks kept aboard her (19 cr a tank, topped up to 3), damage to a rented craft, 5%
-interest on any debt and a quarter of the debt back. The lender's desk stands by the bay door, the bill is also in the
-station list, and its next sum is in the corner on the planet and in the cockpit. Undocking opens the bill: pay with
-money, sell cargo at the day's price for the rest, ask for less fuel or fewer tanks, or go without paying. What is not
-paid becomes debt and a miss; after a miss the lender takes cargo at 60% of the price at the next dock, and three misses
-in a row lose her and end the journey. With no open bill, her fuel and lander tanks are bought there for cash.
+**The flight office.** A clerk, Ada Kerr, stands at a counter in the bay beside the door to the ship. Everything a
+flight needs as far as craft go is chosen and paid for on one screen there: the mothership and the landers (yours, or
+rented for this trip one by one or as a package), her fuel (the station fills her tank at 0.45 cr a tonne; ask for less),
+lander tanks (19 cr each, topped up to 3; ask for fewer, or buy more for cash), damage owed on the last trip's rentals,
+and buying a craft outright. Pay with money, then sell cargo at the day's price for the rest. You cannot undock until
+the flight is paid: the door to the ship, the steps up to her and "Undock and fly" in the station list all open the
+office while anything is unpaid. The corner in the bay says "Flight paid" or "Pay for the flight at the office"; nothing
+shows on the planet or in her cockpit.
 
-Every shuttle in the bay has three terms on its plate: rent (1) by the trip, lease to own (2) over 10 trips at 1.3 times
-the price, or buy (3); a leased one can be bought out at its price, a rented one handed back. Damage to a rented craft
-is billed when it happens (a bent leg 5% of its price, a wreck a third, and the wreck goes back); parts cannot be
-fitted to it.
+Rent is for one trip: on docking the rented craft go back, and the next screen starts with the same choice, so renting
+again is one click. A new journey owns nothing, and its first flight (the start package, her fuel and 3 lander tanks) is
+paid for it. A bent leg on a rented craft costs 5% of its price, a wreck a third and the wreck goes back; it is paid
+before the next flight. A wreck with no other lander aboard leaves no way down: take the mothership back to the station
+and rent or buy one at the office. Parts and steps cannot be fitted to rented craft. Buying another mothership
+trades yours in for half its price, never more than you paid into her; her steps stay yours on any hull. Cargo over a
+smaller hull's hold goes to the storehouse.
 
-| Craft | Rent a trip | Lease to own | Price |
-|---|---|---|---|
-| Basic lander | 150 cr | 260 cr × 10 | 2,000 cr |
-| Scout | 250 cr | 429 cr × 10 | 3,300 cr |
-| Crew ship | 400 cr | 689 cr × 10 | 5,300 cr |
-| Hauler | 610 cr | 1,040 cr × 10 | 8,000 cr |
-| Mothership | 1,830 cr | 2,600 cr × 12 | 24,000 cr |
-| Freighter (twice the hold, a bigger tank, 3 places) | 4,120 cr | 4,680 cr × 15 | 54,000 cr |
-| Carrier (5 places) | 6,410 cr | 7,280 cr × 15 | 84,000 cr |
+**The end.** When money, the cargo in her hold, the lander's load and the storehouse cannot pay for the cheapest flight
+(a mothership and a lander, yours or the cheapest rents, fuel for a round trip to the nearest world and one lander
+tank), the journey is over: "Out of money: no flight can be paid for".
 
-The bigger motherships stand on three plinths by the window, drawn as the present one, larger; take one with keys 1 to 3
-and yours goes back. An owned one counts toward the new one for half its price, but never more than was paid into her;
-her steps stay yours on any hull. The design is in [docs/design/leasing.md](docs/design/leasing.md).
+| Craft | Rent a trip | Price |
+|---|---|---|
+| Basic lander | 70 cr | 2,000 cr |
+| Scout | 120 cr | 3,300 cr |
+| Crew ship | 190 cr | 5,300 cr |
+| Hauler | 280 cr | 8,000 cr |
+| Mothership | 290 cr | 40,000 cr |
+| Freighter (twice the hold, a bigger tank, 3 places) | 650 cr | 90,000 cr |
+| Carrier (5 places) | 1,020 cr | 140,000 cr |
+
+| Package (10% under its parts) | Rent a trip |
+|---|---|
+| Mothership + basic lander (the start) | 324 cr |
+| Mothership + hauler | 513 cr |
+| Freighter + 2 haulers | 1,089 cr |
+| Carrier + crew ship + 2 haulers | 1,593 cr |
+
+The ships and the bigger motherships still stand in the bay and on three plinths by the window, with their rent and
+price, as a showroom; choosing is done at the counter. The design is in
+[docs/design/flight-office.md](docs/design/flight-office.md).
+
+**The flight simulator.** Straight across the street from the bay's door. Two seats, one for the lander and one for the
+mothership, with five lessons at each and free flight. An instructor made of light tells you what to do in a small window, with
+a voice; you can fly without the advice (at the seat, in the Esc menu, or I while flying). A crash in here does nothing: the flight
+starts again. All ten lessons passed give you a pilot's licence, which hangs in your room, and 300 cr. The voice's lines are in
+`src/data/lessons.ts`; `scripts/simVoice.ts` lists them and takes over the recorded sounds.
 
 **Ground surveys** are sold at a screen in the station's library, for each world: low (50 m, 250 cr), middle (150 m, 1,200 cr), and deep and full
 (500 m, 5,000 cr, with areas on the map to begin in). They say what is suspected, how deep, how likely and why; they can be

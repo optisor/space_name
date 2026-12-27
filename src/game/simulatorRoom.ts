@@ -82,6 +82,9 @@ export class SimulatorRoom {
     const S = SCREEN, map = new THREE.TextureLoader().load(picture), wide = S.round, from = -wide / 2;
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
+    // Seen from inside, a drum's picture is mirrored: turned back.
+    map.wrapS = THREE.RepeatWrapping;
+    map.repeat.x = -1;
     const face = new THREE.Mesh(new THREE.CylinderGeometry(S.r, S.r, S.h, S.parts * 4, 1, true, from, wide), new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, toneMapped: false }));
     face.position.y = S.y;
     const back = new THREE.Mesh(new THREE.CylinderGeometry(S.r + 0.05, S.r + 0.05, S.h + 0.16, S.parts * 4, 1, true, from - 0.03, wide + 0.06), new THREE.MeshStandardMaterial({ color: 0x1a1f28, side: THREE.DoubleSide, roughness: 0.8 }));

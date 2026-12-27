@@ -15,7 +15,7 @@ const make = (o: { state?: ShipState; ground?: (x: number, z: number) => number;
   const host: Host = {
     log: [], said: [], kg: 0, gravity: o.g ?? 1.6, air: false, wind: { x: 0, z: 0 }, size: SIZE,
     solid: (x, y, z) => ground(x, z) - y, ground: (x, z) => ground(x, z), cargoKg: () => host.kg, clear: o.clear ?? (() => true),
-    say: (t) => host.said.push(t), tookOff: () => host.log.push('off'), landed: (t: Touch, m) => host.log.push(`${t.verdict}${m ? ' mark' : ''}`),
+    say: (t) => host.said.push(t), tookOff: () => host.log.push('off'), landed: (t: Touch, m, bends) => host.log.push(`${t.verdict}${m ? ' mark' : ''}${bends ? ' bends' : ''}`),
     wrecked: () => {
       host.log.push('wreck');
       fly.awayAgain();
@@ -102,7 +102,7 @@ describe('the ship at work', () => {
     fly.flight.y = 0.5;
     fly.flight.vy = -5;
     run(1);
-    expect(host.log.at(-1)).toBe('hard');
+    expect(host.log.at(-1)).toBe('hard bends');
     expect(state.bent).toBeGreaterThanOrEqual(0);
     run(2, { engine: true });
     expect(fly.mode).toBe('ground');
@@ -120,6 +120,17 @@ describe('the ship at work', () => {
     state.bent = -1;
     run(2, { engine: true });
     expect(fly.mode).toBe('up');
+  });
+
+  it('says a hard landing bent no leg when one was bent already', () => {
+    const { fly, host, state, run } = make();
+    run(1, { engine: true });
+    state.bent = 2;
+    fly.flight.y = 0.5;
+    fly.flight.vy = -5;
+    run(1);
+    expect(host.log.at(-1)).toBe('hard');
+    expect(state.bent).toBeGreaterThanOrEqual(0);
   });
 
   it('sends no lander down after a wreck: it is away, and none is on its way', () => {

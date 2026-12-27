@@ -1,76 +1,48 @@
 import { rebuildCost, SHIPS, type Parts, type ShipId } from '../data/ships';
-import type { Cargo } from './cargo';
-import type { Fleet } from './fleet';
 import { TUNING as T } from '../data/tuning';
-import { wholeTanks, type Lender } from './lender';
-import type { Market } from './market';
+import type { Fleet } from './fleet';
+import type { Office } from './office';
 import { credits } from './trade';
 
-/** What the end of a trip touches (leasing design, "The bill"). */
-export interface TripWorld {
-  lender: Lender;
-  market: Market;
-  fleet: Fleet;
-  /** Her hold, the lander's hold and the storehouse, in that order: what the lender may take. */
-  cargo: readonly Cargo[];
-  clock: number;
-  /** t in her tank as she docks, and t it takes. */
-  her: { fuel: number; tank: number };
-}
-/** What docking from a trip did: what to say, t of fuel the station put in her tank, and whether the lender took her; `warn`: it took cargo. */
-export interface Docked { notes: string[]; fuel: number; lost: boolean; warn: boolean }
-
-export const LENDER_TOOK = 'The lender took the mothership.';
-const SIGNED = 'You signed the lease to own for her and the basic lander';
+/** What the end of a trip touches (flight office design). */
+export interface TripWorld { office: Office; fleet: Fleet }
+/** What docking from a trip did: what to say. */
+export interface Docked { notes: string[] }
 
 /** cr a bent leg of a rented ship costs to mend. */
-export const legCharge = (id: ShipId): number => Math.round(SHIPS[id].price * T.lease.legMend);
+export const legCharge = (id: ShipId): number => Math.round(SHIPS[id].price * T.office.legMend);
 /** cr a wrecked rented ship costs: what bringing it back would, a third of its price, parts and all. */
 export const wreckCharge = (id: ShipId, parts: Readonly<Parts>): number => rebuildCost(id, parts);
 
-/** Wrecked rentals go back to the lender; never the last lander there is, which waits until there is another. */
-export function returnWrecks(f: Fleet, l: Lender): void {
-  for (const s of f.list.filter((x) => x.wrecked && l.holding({ kind: 'shuttle', n: x.n }) === 'rented')) {
-    if (f.remove(s.n)) l.release({ kind: 'shuttle', n: s.n });
+/** Wrecked rentals go back to the flight office; never the last lander there is, which waits until there is another. Returns what went. */
+export function returnWrecks(f: Fleet, o: Office): ShipId[] {
+  const gone: ShipId[] = [];
+  for (const s of f.list.filter((x) => x.wrecked && o.isRented(x.n))) {
+    if (!f.remove(s.n)) continue;
+    o.goBack(s.n);
+    gone.push(s.id);
   }
+  return gone;
 }
 
-/** The basic lander a journey began with: the first basic one, or the first of all. */
-export const firstLander = (f: Fleet): number => (f.list.filter((s) => s.id === 'basic').sort((a, b) => a.n - b.n)[0] ?? f.list[0]).n;
-
 /**
- * Docked from a trip, once per trip (null otherwise, and for going straight back without leaving the station's space): after a miss the lender takes cargo; three misses with the debt
- * standing and it takes her; else the bill is drawn up, and a journey from before leasing signs.
+ * Docked from a trip, once per trip (null otherwise, and for going straight back without leaving the station's space):
+ * wrecked rentals go back, the rest stand as the next flight's choice, and the next flight is to be paid. A wreck's
+ * damage was owed when it crashed, while it was still rented.
  */
 export function dockFromTrip(w: TripWorld): Docked | null {
-  const l = w.lender;
-  if (!l.away) return null;
-  if (l.near) {
-    l.away = l.near = false;
+  const o = w.office;
+  // A paid flight with no lander left is over however she came: else none could be rented, and she could never leave.
+  const stuck = o.paid && !w.fleet.whole.length;
+  if (!o.away && !stuck) return null;
+  if (o.near && !stuck) {
+    o.away = o.near = false;
     return null;
   }
-  const notes: string[] = [];
-  let warn = false;
-  if (l.seizeNext) {
-    const cr = l.seize(w.cargo, w.market, w.clock);
-    if (cr > 0) notes.push(`The lender took cargo worth ${credits(cr)} to them against the debt`);
-    warn = cr > 0;
-  }
-  if (l.lost) {
-    l.away = false;
-    return { notes, fuel: 0, lost: true, warn: true };
-  }
-  // The station fills her on docking and tops the lander tanks up, and puts both on the bill.
-  const tanks = Math.max(0, T.lease.keepTanks - wholeTanks(l.landerKg));
-  const room = Math.max(0, w.her.tank - w.her.fuel), fresh = !l.signed, owned = l.drawUp({ had: w.her.fuel, room, t: room }, tanks);
-  if (fresh) {
-    l.sign(firstLander(w.fleet));
-    notes.push(SIGNED);
-  }
-  // A wrecked rental goes back to the lender on this bill, which has its fee: released only now, so that it does.
-  returnWrecks(w.fleet, l);
-  if (owned.length) notes.push(`${owned.join(' and ')} ${owned.length > 1 ? 'are' : 'is'} yours now`);
-  if (Math.round(l.bill!.fuel.t) > 0) notes.push(`${Math.round(l.bill!.fuel.t)} t of fuel put in`);
-  notes.push(l.due > 0 ? `The bill: ${credits(l.due)}, due before you undock` : 'Nothing to pay the lender');
-  return { notes, fuel: l.bill!.fuel.t, lost: false, warn };
+  const notes = returnWrecks(w.fleet, o).map((id) => `The wrecked ${SHIPS[id].name} went back to the flight office`);
+  o.backFromTrip();
+  const owed = o.owed.reduce((s, l) => s + l.cr, 0);
+  if (owed > 0) notes.push(`Owed for damage to rented craft: ${credits(owed)}`);
+  notes.push('Pay for the next flight at the flight office');
+  return { notes };
 }

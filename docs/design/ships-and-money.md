@@ -75,7 +75,7 @@ Steps bought at the station: hold (400 t and up), tank, engine, and bay places f
 - **The losing rule** was approved by the user on 2026-12-24, as written above.
 - **A crash** (the user, 2026-12-27: "it has to be negative and not another lander just lands"): the pilot dies, whatever
   the speed and the seats. Nothing is bought or sold for you. With another whole shuttle aboard, the next of the crew may
-  fly it down. With none there is no way down to any world: she goes to the station, where one is rented, leased, bought
+  fly it down. With none there is no way down to any world: she goes to the station, where one is rented, bought
   or mended. With nobody left the journey is over.
 - **The present journey:** its bases use their own kits first, then what is bought. It is given the small kit too.
 - **A bigger hold alone** may leave too little fuel for the farthest world when full. The tank step answers that, and the

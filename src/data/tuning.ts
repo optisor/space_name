@@ -61,7 +61,7 @@ export const TUNING = {
     upCare: 1.25,            // engine a person uses going up, over the least it takes
     tripShare: 0.6,          // share of the tank a careful trip down and up takes with a half-full hold
     leaveSpare: 1.3,         // engine kept for getting away, over the least it takes
-    landSpare: 1.4,          // fuel a way down must start with, over a careful one's: on an asteroid it takes longest
+    landSpare: 1.6,          // fuel a way down must start with, over a careful one's: the autopilot's on an asteroid takes 1.06 x 1.4 of it
     start: { up: 600, aside: 500, down: 6, side: 8 }, // m over the place chosen and m from it, m/s down and towards it, where a way down starts
     edge: 150,               // m from the edge of the surveyed land where the ship warns
     mark: 3,                 // m from a base's mark within which a ship set down is drawn onto it
@@ -973,31 +973,20 @@ export const TUNING = {
     depth: [900, 400, 100],   // t of a common, uncommon and rare ore that take its price down to 1/e
     recover: 7200,            // s of play in which a price wins back all but 1/e of what selling took
   },
-  // Leasing (leasing design): cr, t and trips. One lender for everything; set from measured earnings per trip (balance).
-  lease: {
-    // cr a trip for her and for the basic lander in the start's lease to own, and its trips. A trip is 52.4 min and brings
-    // 1,067 cr (balance, 2026-12-26): 6 trips are 5.2 h, and 490 cr, 4 to 1, leaves 377 of it, over `play.keep`.
-    start: { her: 392, lander: 98, trips: 6 },
-    interest: 0.05,          // of the debt, each trip
-    debtPart: 0.25,          // share of the debt each bill asks back
-    debtLeast: 100,          // cr a bill asks back of a debt at least (all of a smaller one)
-    seize: 0.6,              // share of the day's price the lender sells taken cargo at
-    misses: 3,               // missed payments in a row that, the debt not cleared, end the journey
-    fuel: 0.45,              // cr a tonne of her fuel at the station: a trip’s 369 t are 166 cr, about 15% of what it brings
-    tank: 19,                // cr a lander tank (T.fuelMaker.tankKg of fuel): a trip’s 1.8 are 34 cr, about 3% of what it brings
-    keepTanks: 3,            // lander tanks the lender tops you up to on docking, unless you ask for fewer
-    startTanks: 3,           // lander tanks aboard a new journey, and the present one when it first reads
-    legMend: 0.05,           // share of a rented craft's price a bent leg's mending costs
-    tradeIn: 0.5,            // share of its price an owned mothership counts for when you take another
-    // What a trip of play is, for the balance (task 15): checked by timing a trip in the browser.
-    play: {
-      loads: 3,              // lander holds brought up in a trip
-      loadMinutes: 12,       // minutes on the ground for one: down, dig and fill the hold, up
-      tanksPerLoad: 0.6,     // lander tanks a load burns
-      mix: [0.7, 0.25, 0.05] as number[], // the ore brought, by tier: common, uncommon, rare
-      stationMinutes: 4,     // minutes at the station: the bill, selling, buying
-      keep: 0.35,            // share of a trip's earnings the start's fee leaves you, at least
-    },
+  // The flight office (flight office design): cr, t and shares. Each craft's rent is in ships.ts, set from measured
+  // earnings per trip (tests/game/officeBalance.test.ts).
+  office: {
+    fuel: 0.45,              // cr a tonne of her fuel at the station: a trip's 369 t are 166 cr, about 15% of what it brings
+    tank: 19,                // cr a lander tank (T.fuelMaker.tankKg of fuel): a trip's 1.8 are 34 cr, about 3% of what it brings
+    keepTanks: 3,            // lander tanks a flight tops you up to, unless you ask for fewer
+    startTanks: 3,           // lander tanks aboard a new journey, and an older one when it first reads
+    legMend: 0.05,           // share of a rented craft's price a bent leg costs
+    tradeIn: 0.5,            // share of its price your mothership counts for when you buy another, never more than was paid into her
+    packOff: 0.1,            // a package rents for this share under its parts
+    leastFuel: 280,          // t of her fuel the cheapest flight is reckoned to need: a round trip to the nearest world (balance: shortest 282 t)
+    // What a trip of play is, for the balance test: three loads of 12 min with 0.6 lander tanks each, the ore in this
+    // mix of tiers, 4 min at the station; the start must leave this share of what a basic trip brings.
+    play: { loads: 3, loadMinutes: 12, tanksPerLoad: 0.6, mix: [0.7, 0.25, 0.05], stationMinutes: 4, keep: 0.5 },
   },
   // The council's laws (council design): s a proposal hangs, turns a law lasts, laws beside the tax at most, stars for a vote and for proposals.
   laws: {

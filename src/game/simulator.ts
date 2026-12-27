@@ -204,7 +204,7 @@ export class Simulator {
       const y = (this.voyage = new Voyage(h.planets(), () => 0, 0, herFrame({ ...NO_STEPS(), autopilot: l ? 0 : 1 })));
       placeHer(y, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
       space.lend({
-        voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: NO_PARTS(), wrecked: false }), save: () => {}, bill: () => null, pass: () => {},
+        voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: NO_PARTS(), wrecked: false }), save: () => {}, pass: () => {},
         arrived: (at) => this.arrived(at.id), lost: () => this.crash('fell'), pause: () => this.pause(),
         refuse: (a) => (!this.lesson ? null : a === 'autoFast' || a === 'autoSave' ? 'No autopilot in a lesson: you fly' : a === 'tug' ? 'No tug in a lesson' : null),
       });
@@ -334,6 +334,8 @@ export class Simulator {
     this.ship = this.lesson = this.teach = this.then = null;
     this.paused = false;
     this.host.view.show(false);
+    // Left from the pause menu, it was held: the next flight's instructor must not be.
+    this.host.view.hold(false);
     this.host.loading(null);
     if (was === 'her') this.host.space?.lend(null);
     this.voyage = null;

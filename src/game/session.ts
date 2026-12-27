@@ -133,9 +133,9 @@ import { newJourney } from './joinGames';
 import { gather, stepLaunchers, type Orbits } from './launcher';
 import { Surveys } from './groundSurvey';
 import { Laws } from './laws';
-import { billLine, cover, Lender, TANK_KG } from './lender';
+import { cannotFly, OUT_OF_MONEY, Office, TANK_KG, type FlightNow } from './office';
 import { eat, isFed, StationLife } from './stationLife';
-import { dockFromTrip, legCharge, LENDER_TOOK, returnWrecks, wreckCharge } from './trips';
+import { dockFromTrip, legCharge, returnWrecks, wreckCharge } from './trips';
 import type { Grade } from '../data/surveyKinds';
 import type { CommodityId } from '../data/resources';
 import { oreSlot } from '../geology/materials';
@@ -147,12 +147,12 @@ import { UNKNOWN, worldCells, type Cell, type RoomWorld } from './rooms';
 import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
-import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId } from '../data/prices';
+import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId, type HerFrame } from '../data/prices';
 import { HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { ShuttlePilot, type PilotMode } from './shuttlePilot';
-import { Fleet, type Shuttle } from './fleet';
+import { Fleet } from './fleet';
 import type { Buyer } from './shop';
-import { credits } from './trade';
+import { credits, raise } from './trade';
 import { Flying, type FlightView, type FlyingHost } from './flying';
 import { fuelToLand } from './flight';
 import { FlightView as FlightScene } from './flightView';
@@ -179,8 +179,6 @@ export interface CargoLine {
 export interface HudState {
   /** A heap of thrown-out things is looked at, at hand. */
   heap?: boolean;
-  /** The lender's line in the corner (leasing design); left out or null: none. */
-  bill?: { text: string; warn: boolean } | null;
   /** The view is close to a screen of the world: only messages show over it. */
   closeUp?: boolean;
   /** The sky chip (day and night design, 8): local time and the next sunrise or sunset; null before landing. */
@@ -221,6 +219,8 @@ export interface HudState {
   /** The fuel the mothership sent, until it is taken; and what is said aboard about too little of it. */
   pod?: { dist: number; bearing: number } | null;
   call?: string | null;
+  /** Flown in the simulator, seen from outside or from the seat: nobody and nothing else is here. */
+  sim?: 'out' | 'in' | null;
   /** Beside the mule lying on its side (day and night design, 7); left out: no. */
   muleTipped?: boolean;
   /** Looking at a dusty solar row to wipe (day and night design, 7); left out: no. */
@@ -363,8 +363,8 @@ export class GameSession {
   ship = new ShipState({ x: 0, y: 0, z: 0 });
   /** Your shuttles (ships and money design): `ship` is the one of them that flies. */
   fleet = Fleet.start();
-  /** The lender (leasing design). */
-  lender = new Lender();
+  /** The flight office's book (flight office design). */
+  office = new Office();
   /** Machines to build with at any base, what was bought for the mothership, and your mules' jets. */
   stock = noMachines();
   her = NO_STEPS();
@@ -964,7 +964,7 @@ export class GameSession {
     this.memory = j.memory;
     this.surveys = j.surveys;
     this.laws = this.market.rules = new Laws(this.memory, this.market);
-    this.ships = j.fleet.list.filter((s) => j.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
+    this.ships = j.fleet.list.filter((s) => !j.office.isRented(s.n)).length;
     this.mended = j.clock;
     this.choked = 0;
     // Nobody wrote down where you had been before they remembered; where you are now is known.
@@ -984,7 +984,7 @@ export class GameSession {
     this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.load(j.voyage, j.clock, j.planet);
     this.onHull(HULLS[this.hull].size);
-    this.lender = j.lender;
+    this.office = j.office;
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
     this.over = this.crew.left <= 0 || this.ended !== null;
@@ -1010,8 +1010,8 @@ export class GameSession {
     if (y.mode === 'fly' || y.mode === 'arrive') this.time = y.time;
     else if (y.time < this.time) y.wait(this.time);
     else this.time = y.time;
-    // Out of the station's space: the trip counts from here (leasing design).
-    if (this.lender.near && !this.voyage.isAt(this.voyage.station)) this.lender.near = false;
+    // Out of the station's space: the trip counts from here (flight office design).
+    if (this.office.near && !this.voyage.isAt(this.voyage.station)) this.office.near = false;
     if (y.mode !== 'dock') this.memory.leave();
     else if (this.aloft && !this.over) this.life([]).rent();
     this.tend();
@@ -1048,95 +1048,110 @@ export class GameSession {
     this.saveNow();
     return null;
   }
-  /** She undocks: a trip begins, and what is unpaid of the bill becomes debt. Only from the dock. */
-  undock(): void {
-    if (this.mothership.mode !== 'dock') return;
-    if (this.lender.undock()) this.onMessage(`The bill was not paid: it is debt now. ${billLine(this.lender, false)?.text ?? ''}`, true);
-    this.lender.near = true;
-    // Tanks bought on the bill go into the shuttle before the trip.
-    this.topUp();
-    this.saveNow();
+  /** What the office prices the flight from, now. */
+  flightNow(): FlightNow {
+    return { hull: this.hull, fleet: this.fleet, her: { fuel: this.voyage.fuel, tank: this.voyage.frame.tank } };
   }
-
-  /** Docked from a trip: the lender's turn; what to say on arrival ('' when this was no trip's end), and whether it is bad news. */
-  docked(): { text: string; warn: boolean } {
-    const y = this.mothership, none = { text: '', warn: false };
-    if (y.mode !== 'dock') return none;
-    const d = dockFromTrip({ lender: this.lender, market: this.market, fleet: this.fleet, cargo: [this.stores, this.lander.hold, this.station], clock: y.time, her: { fuel: y.fuel, tank: y.frame.tank } });
-    if (!d) return none;
-    if (d.lost) {
-      this.end(LENDER_TOOK);
-      return none;
-    }
-    y.fuel = Math.min(y.frame.tank, y.fuel + d.fuel);
-    if (this.noLander) d.notes.push('You have no lander: rent, lease or buy one, or have a wrecked one of yours mended');
-    // A lease to own may have run out: that one is yours now.
-    this.countShips();
-    this.saveNow();
-    return { text: d.notes.join(' · '), warn: d.warn };
+  /** cr the next flight still costs: none once it is paid. */
+  flightDue(): number {
+    return this.office.paid ? 0 : this.office.total(this.flightNow());
   }
-  /** Pays the lender's bill from money, then (`sell`) from cargo at the day's price; says what came of it. */
-  payBill(sell: boolean): string {
-    const l = this.lender, m = this.market, clock = this.mothership.time;
-    let sold = 0;
-    l.pay(m);
-    if (sell && l.due > 0) {
-      sold = cover(l.due, [this.station, this.stores, this.lander.hold], m, clock);
-      this.sold(sold);
-      l.pay(m);
-    }
-    this.saveNow();
-    return l.due > 0 ? `${credits(l.due)} still to pay` : `The bill is paid${sold ? `: cargo sold for ${credits(sold)}` : ''}`;
-  }
-  /** cr all the cargo the bill may be paid with would bring now. */
-  billWorth(): number {
+  /** cr all the cargo a flight may be paid with would bring now. */
+  flightWorth(): number {
     return this.market.worthOf([this.station, this.stores, this.lander.hold], this.mothership.time, STORE_ORES);
   }
-  /** Asks the station for `t` of fuel, on top of what she had on docking; only while the bill is unpaid. */
-  billFuel(t: number): void {
-    const b = this.lender.bill;
-    if (!b || b.paid > 0) return;
-    this.voyage.fuel = Math.min(this.voyage.frame.tank, b.fuel.had + this.lender.setFuel(t));
+  /**
+   * She undocks: a trip begins. Only from the dock, with a lander that flies, and once the flight is paid; a flight that
+   * costs nothing is paid here (flight office design). Returns whether she went.
+   */
+  undock(): boolean {
+    const o = this.office;
+    if (this.mothership.mode !== 'dock' || !this.fleet.whole.length) return false;
+    if (!o.paid && (this.flightDue() > 0 || !o.pay(this.market, this.flightNow()))) return false;
+    o.undock();
+    // Tanks bought with the flight go into the shuttle before the trip.
+    this.topUp();
+    this.saveNow();
+    return true;
+  }
+  /** Docked from a trip: the rentals go back; what to say on arrival ('' when this was no trip's end). The end, if no flight can be paid for. */
+  docked(): string {
+    if (this.mothership.mode !== 'dock') return '';
+    const flew = this.fleet.flying.n, d = dockFromTrip({ office: this.office, fleet: this.fleet });
+    if (!d) return '';
+    // A wreck that flew went back: the next flies, filled from the tanks, and the flight asks for tanks from what is left.
+    if (this.fleet.flying.n !== flew && !this.fleet.flying.wrecked) {
+      this.refit(true);
+      this.office.setTanks(this.office.mostTanks);
+    }
+    this.countShips();
+    if (this.stranded()) return '';
+    if (this.noLander) d.notes.push('You have no lander: rent or buy one at the flight office, or have a wrecked one of yours mended');
+    this.saveNow();
+    return d.notes.join(' · ');
+  }
+  /** The end (flight office design): money and all you may sell do not pay for the cheapest unpaid flight. Ends the journey then. */
+  stranded(): boolean {
+    if (this.over || this.office.paid || !cannotFly(this.office, this.flightNow(), this.market.money, this.flightWorth())) return false;
+    this.end(OUT_OF_MONEY);
+    return true;
+  }
+  /** Pays for the flight from money, then (`sell`) from cargo at the day's price; all of it or nothing. Says what came of it. */
+  payFlight(sell: boolean): string {
+    const o = this.office, m = this.market, f = this.flightNow();
+    if (o.paid) return 'The flight is paid';
+    if (!this.fleet.whole.length) return 'Choose a lander first';
+    const cr = o.total(f);
+    let sold = 0;
+    if (sell && m.money + 1e-6 < cr) {
+      const got = raise(cr, [this.station, this.stores, this.lander.hold], m, this.mothership.time);
+      if (got === null) return this.stranded() ? OUT_OF_MONEY : `Your money and cargo do not cover ${credits(cr)}: choose a cheaper flight`;
+      sold = got;
+      this.sold(sold);
+    }
+    const paid = o.pay(m, f);
+    if (!paid) return `The flight costs ${credits(cr)}, and you have ${credits(m.money)}${sell ? '' : ': sell cargo for the rest'}`;
+    this.voyage.fuel = Math.min(this.voyage.frame.tank, this.voyage.fuel + paid.fuel);
+    this.saveNow();
+    return `The flight is paid: ${credits(paid.cr)}${sold ? `, ${credits(sold)} of it from cargo sold` : ''}`;
+  }
+  /** Asks for `t` of fuel in her tank with the flight. */
+  officeFuel(t: number): void {
+    this.office.setFuel(t, this.flightNow());
     this.saveNow();
   }
-  /**
-   * Buys `t` of fuel for cash at the dock, no more than her tank takes and your money pays; not while a bill with nothing
-   * paid on it can ask for it instead. No trip and no bill. Returns what to say.
-   */
+  /** Asks for `n` lander tanks with the flight, no more than tops the tanks aboard up. */
+  officeTanks(n: number): void {
+    this.office.setTanks(n);
+    this.saveNow();
+  }
+  /** Buys `t` of fuel for cash at the dock once the flight is paid, no more than her tank takes and your money pays. */
   buyFuel(t: number): string {
-    const y = this.mothership, m = this.market, b = this.lender.bill;
-    if (y.mode !== 'dock' || (b && b.paid === 0)) return '';
-    const got = Math.min(t, y.frame.tank - y.fuel, m.money / T.lease.fuel);
+    const y = this.mothership, m = this.market, F = T.office.fuel;
+    if (y.mode !== 'dock' || !this.office.paid) return '';
+    const got = Math.min(t, y.frame.tank - y.fuel, m.money / F);
     if (!(got > 0)) return '';
-    const cr = Math.min(m.money, Math.round(got * T.lease.fuel));
+    const cr = Math.min(m.money, Math.round(got * F));
     if (!m.pay(cr)) return '';
     y.fuel = Math.min(y.frame.tank, y.fuel + got);
     this.saveNow();
     return `${Math.round(got)} t of fuel bought for ${credits(cr)}`;
   }
-  /** Asks for `n` lander tanks on the open bill. */
-  billTanks(n: number): void {
-    this.lender.setTanks(n);
-    this.saveNow();
-  }
-  /**
-   * Buys `n` lander tanks for cash at the dock, as many as your money pays for; not while a bill with nothing paid on it
-   * can ask for them instead. No trip and no bill. Returns what to say.
-   */
+  /** Buys `n` lander tanks for cash at the dock, paid or not, as many as your money pays for. */
   buyTanks(n: number): string {
-    const y = this.mothership, m = this.market, b = this.lender.bill;
-    if (y.mode !== 'dock' || (b && b.paid === 0)) return '';
-    const got = Math.min(Math.floor(n), Math.floor(m.money / T.lease.tank));
-    if (!(got > 0) || !m.pay(got * T.lease.tank)) return '';
-    this.lender.landerKg += got * TANK_KG;
+    const m = this.market, each = T.office.tank;
+    if (this.mothership.mode !== 'dock') return '';
+    const got = Math.min(Math.floor(n), Math.floor(m.money / each));
+    if (!(got > 0) || !m.pay(got * each)) return '';
+    this.office.landerKg += got * TANK_KG;
     this.saveNow();
-    return `${got} lander tank${got === 1 ? '' : 's'} bought for ${credits(got * T.lease.tank)}`;
+    return `${got} lander tank${got === 1 ? '' : 's'} bought for ${credits(got * each)}`;
   }
-  /** The shuttle aboard her is filled from the lander tanks (leasing design): on leaving a planet, on undocking, when another flies. */
+  /** The shuttle aboard her is filled from the lander tanks (flight office design): on leaving a planet, on undocking, when another flies. */
   private topUp(): void {
     // A wreck takes none.
     if (this.noLander) return;
-    this.ship.fuel = this.lender.fill(this.ship.fuel, shipTankKg(this.ship.spec));
+    this.ship.fuel = this.office.fill(this.ship.fuel, shipTankKg(this.ship.spec));
   }
   /** What lies at the station. */
   station = new Cargo(Infinity);
@@ -1271,10 +1286,12 @@ export class GameSession {
     const s = this.fleet.flying, key = this.ship.key;
     if (fresh) {
       // The fuel of the one put away stays aboard. A wrecked one has none: `crash()` emptied it.
-      if (this.ship.fuel > 0) this.lender.drain(this.ship.fuel, shipTankKg(this.ship.spec));
+      if (this.ship.fuel > 0) this.office.drain(this.ship.fuel, shipTankKg(this.ship.spec));
       this.ship.fuel = 0;
       this.ship.become(s.id, s.parts);
       this.topUp();
+      // The fuel drained may fill tanks: unpaid, the flight asks for no more than tops them up.
+      if (!this.office.paid) this.office.setTanks(this.office.tanks);
     } else {
       this.ship.id = s.id;
       this.ship.parts = { ...s.parts };
@@ -1312,7 +1329,7 @@ export class GameSession {
 
   /** Those that are yours, bought or leased to the end, are remembered as they come; a rented or leased one is not. */
   private countShips(): void {
-    const n = this.fleet.list.filter((s) => this.lender.holding({ kind: 'shuttle', n: s.n }) === 'owned').length;
+    const n = this.fleet.list.filter((s) => !this.office.isRented(s.n)).length;
     if (n > this.ships) this.memory.add('did.ship', n - this.ships, this.time);
     this.ships = n;
   }
@@ -1331,7 +1348,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, lender: this.lender, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
+      market: this.market, fleet: this.fleet, office: this.office, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
       get jets() {
         return self.jets;
       },
@@ -1371,30 +1388,46 @@ export class GameSession {
   /** Which mothership she is may have changed: whoever draws her is told how big she is. */
   onHull: (size: number) => void = () => {};
 
-  /** Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another. */
-  bought(): void {
-    const f = herFrame(this.her, this.hull);
-    // What is over a smaller hull's limit stays; nothing more goes in.
+  /**
+   * Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another.
+   * Says what was done with what a smaller one at the dock cannot take ('' when nothing).
+   */
+  bought(): string {
+    const f = herFrame(this.her, this.hull), notes = this.mothership.mode === 'dock' ? this.overSmaller(f) : [];
+    // Away from the dock, what is over a smaller hull's limit stays; nothing more goes in.
     this.stores.limitKg = f.hold;
     this.voyage.fit(f);
-    // A bigger tank taken while the bill is open is filled on it too; a smaller one is billed no more than you asked.
-    const b = this.lender.bill;
-    if (b && b.paid === 0) {
-      const room = Math.max(0, f.tank - b.fuel.had);
-      if (room !== b.fuel.room) {
-        const t = room > b.fuel.room ? room : b.fuel.t;
-        b.fuel.room = room;
-        this.billFuel(t);
-      }
-    }
     this.packsStale = true;
     // A rented wreck that was the last there was could not go back on docking: it does with another in its place.
-    returnWrecks(this.fleet, this.lender);
+    returnWrecks(this.fleet, this.office);
     this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
     this.onHull(HULLS[this.hull].size);
     this.saveNow();
+    return notes.join(' · ');
+  }
+
+  /**
+   * At the dock she becomes a smaller one (flight office design): what her stores hold over its hold goes to the
+   * station's storehouse, and the station buys back the fuel over its tank at its price. Never refused. Says what was done.
+   */
+  private overSmaller(f: HerFrame): string[] {
+    const notes: string[] = [], st = this.stores, was = st.kg();
+    for (let i = st.stacks.length - 1; i >= 0 && st.kg() > f.hold + 1e-6; i--) {
+      const k = st.stacks[i];
+      st.moveSome(i, Math.ceil((st.kg() - f.hold) / (k.kg / k.count) - 1e-9), this.station);
+    }
+    const went = was - st.kg();
+    if (went > 1e-6) notes.push(`${formatMass(went)} of her cargo went to the station’s storehouse: her hold takes ${formatMass(f.hold)}`);
+    const y = this.voyage, over = y.fuel - f.tank;
+    if (over > 1e-6) {
+      const cr = Math.round(over * T.office.fuel);
+      this.market.money += cr;
+      y.fuel = f.tank;
+      notes.push(`The station bought back ${Math.round(over)} t of fuel her tank cannot take, for ${credits(cr)}`);
+    }
+    return notes;
   }
 
   /** The model of the ship that flies, in place of the one before; the flame hangs from it. */
@@ -4962,7 +4995,7 @@ export class GameSession {
       clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && (this.aboard || Math.hypot(this.player.x - x, this.player.z - z) > 9) && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
-      landed: (t, onMark) => this.landed(t, onMark),
+      landed: (t, onMark, bends) => this.landed(t, onMark, bends),
       // Away or lost, its autopilot's work is done: a new way down begins in your hands.
       wrecked: (t) => {
         this.autoOff();
@@ -5112,7 +5145,8 @@ export class GameSession {
     this.saveNow();
   }
 
-  private landed(t: Touch, onMark: boolean): void {
+  /** Down on its feet; `bends`: a leg that was whole is bent now. */
+  private landed(t: Touch, onMark: boolean, bends: boolean): void {
     if (this.sim) {
       this.peek = this.flying.outside;
       this.simLegs(this.ship.bent);
@@ -5128,9 +5162,9 @@ export class GameSession {
     const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
     this.laws.landed({ hurt: !!this.crew.you?.hurt, spare }, this.time);
     if (this.planetId) this.sawWorld(this.planetId);
-    // Billed as it happens: mending it, or a ship renewed, takes nothing back (leasing design).
+    // Owed as it happens, once for each leg bent: mending it, or a ship renewed, takes nothing back (flight office design).
     const s = this.fleet.flying;
-    if (t.verdict === 'hard' && this.lender.damaged({ kind: 'shuttle', n: s.n }, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: the mending of its leg is on the next bill`, true);
+    if (bends && this.office.damaged(s.n, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: mending its leg is paid with the next flight`, true);
     if (t.verdict === 'hard') this.onMessage('Hard landing: a leg is bent. Step out and hold E at it to mend it', true);
     else this.onMessage(onMark ? 'Landed on the mark: the loading port meets your belts' : 'Landed');
     this.saveNow();
@@ -5142,9 +5176,9 @@ export class GameSession {
    * another one if she has it, or fetches one at the station.
    */
   private crash(t?: Touch): void {
-    // A rented one's wreck is billed now, while it is still the one that flies (leasing design).
+    // A rented one's wreck is owed now, while it is still rented and the one that flies (flight office design).
     const lost = this.fleet.flying;
-    this.lender.damaged({ kind: 'shuttle', n: lost.n }, `${SHIPS[lost.id].name}: wrecked`, wreckCharge(lost.id, lost.parts));
+    this.office.damaged(lost.n, `${SHIPS[lost.id].name}: wrecked`, wreckCharge(lost.id, lost.parts));
     // The lost ship's fuel is lost with it.
     this.ship.fuel = 0;
     const f = this.flying.flight, x = f.x, z = f.z, y = this.flyGround(x, z, f.y), cargo = new Cargo(Infinity);
@@ -5381,7 +5415,7 @@ export class GameSession {
     this.topUp();
     this.saveNow();
     if (this.ship.fuel >= need()) return null;
-    return `The shuttle’s tank is ${this.ship.fuel < 0.005 ? 'empty' : 'too low to land'}: buy lander tanks at the station`;
+    return `The shuttle’s tank is ${this.ship.fuel < 0.005 ? 'empty' : 'too low to land'}: buy lander tanks at the flight office`;
   }
 
   /** What the map shows of this planet. */
@@ -6632,10 +6666,9 @@ export class GameSession {
       flying: this.flying.up, auto: this.auto?.mode ?? (this.ship.parts.autopilot ? 'can' : null),
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
       miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
-      bill: billLine(this.lender, false),
       work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
       pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
-      call: this.callLine(),
+      call: this.callLine(), sim: this.sim ? (this.peek ? 'out' : 'in') : null,
       mend: this.mendLine(),
       canBoard: !this.aboard && this.boardsLander(),
       heap: !this.aboard && this.heaps.length > 0 && this.heapAimed(this.scene.camera.getWorldDirection(this.ray)) !== null,
@@ -6699,7 +6732,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, lender: this.lender, fleet: this.fleet, stock: this.stock, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, office: this.office, fleet: this.fleet, stock: this.stock, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

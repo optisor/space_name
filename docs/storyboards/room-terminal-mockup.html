@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>The terminal in your room, and the contract board</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage img,.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mini svg{position:absolute;inset:0;width:100%;height:100%}.mini{overflow:hidden}
+.two{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}.two img{position:static;min-width:0;height:190px}
+.step.live{overflow:visible}.stage.simhost{height:auto}.step.wide .stage.simhost{height:auto}.step.wide .stage.simst{height:460px}.simst canvas{outline:none;cursor:pointer}.simst canvas:focus{box-shadow:0 0 0 2px var(--cy) inset}
+.stage.simst{height:520px}.stage.simst canvas{outline:none}.inst div{min-width:150px}
+.two3{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 12px 12px}.two3 svg{width:100%;height:100%}
+.step:not(.live) .stage:has(.two3){height:240px}
+</style></head><body><header><h1>The terminal in your room, and the contract board</h1><p>A terminal in your room on the station lets you do everything you need from one place, without walking around. And the contract board changes a little every few minutes; some contracts pay badly on purpose, so you learn which to take. Pick how it works.</p></header><main></main><script>const BOARD = 'room-terminal';
+const W = (inner, vb = '0 0 400 190') => `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;background:#0b0f16;border-radius:10px">${inner}</svg>`;
+const label = (x, y, t, c = '#8b97a6', a = 'middle', s = 12) => `<text x="${x}" y="${y}" fill="${c}" font-size="${s}" text-anchor="${a}" font-family="system-ui">${t}</text>`;
+const screen = (x, y, w, h, rows, fs = 12) => `<g transform="translate(${x},${y})"><rect width="${w}" height="${h}" rx="6" fill="#06222a" stroke="#7ff3ff" stroke-width="2"/>${rows.map((r, i) => `<text x="10" y="${18 + i * (fs + 5)}" fill="${r[1] || '#bff8ff'}" font-size="${fs}" font-family="system-ui">${r[0]}</text>`).join('')}</g>`;
+const bed = `<rect x="20" y="120" width="120" height="50" rx="6" fill="#6d5a80"/><rect x="24" y="112" width="34" height="16" rx="4" fill="#e6e0f0"/>`;
+const plant = `<rect x="350" y="60" width="18" height="16" fill="#8a5a3a"/><path d="M359 60 C350 40 345 35 352 30 M359 60 C366 42 372 36 366 30" stroke="#4fd27a" stroke-width="3" fill="none"/>`;
+const tabs = (on) => ['Flight', 'Trade', 'Contracts', 'Stores', 'Surveys', 'Council'].map((t, i) => `<rect x="${18 + i * 62}" y="14" width="58" height="22" rx="5" fill="${i === on ? '#2f6f8f' : '#18222e'}"/>${label(47 + i * 62, 29, t, i === on ? '#e9fff0' : '#8b97a6', 'middle', 11)}`).join('');
+const card = (x, y, who, what, cr, c = '#bff8ff', fresh = false) => `<g transform="translate(${x},${y})"><rect width="110" height="70" rx="6" fill="#0f2a33" stroke="${fresh ? '#ffd27a' : '#2f6f8f'}" stroke-width="${fresh ? 3 : 1.5}"/>${label(8, 18, who, '#7ff3ff', 'start', 11)}${label(8, 36, what, '#bff8ff', 'start', 11)}${label(8, 56, cr, c, 'start', 12)}${fresh ? label(100, 14, 'new', '#ffd27a', 'end', 10) : ''}</g>`;
+const STEPS = [
+  { t: 'Your room has a terminal', p: 'On the desk in your room. E at it opens one screen with everything: the flight, trading, contracts, your stores, surveys, the council.', html: W(`<rect x="10" y="10" width="380" height="170" rx="8" fill="#1a1622" stroke="#263040"/>${bed}<rect x="200" y="120" width="120" height="12" fill="#5a4a3a"/><rect x="230" y="70" width="60" height="48" rx="4" fill="#06222a" stroke="#7ff3ff" stroke-width="2"/>${plant}${label(260, 160, 'the terminal', '#7ff3ff')}`) },
+  { t: 'All in one place', p: 'Tabs along the top. The flight tab is the flight office: rent or buy, fuel, pay, then go straight to the ship.', html: W(`${tabs(0)}${screen(18, 46, 364, 130, [['Flight: Mothership + basic lander, rented', '#7ff3ff'], ['Rent 430 cr · fuel 166 cr · tanks 57 cr'], ['To pay 653 cr', '#ffd27a'], ['Pay and go to the ship', '#4fd27a']])}`) },
+  { t: 'The board changes a little, often', p: 'Every few minutes one or two cards are replaced; the rest stay. A new card is marked.', html: W(`${card(15, 40, 'Collectors', 'Iron 40 t', '1,200 cr')}${card(145, 40, 'Haulers', 'A load', '900 cr', '#bff8ff', true)}${card(275, 40, 'Builders', 'Ice moon', '2,400 cr')}${label(200, 150, 'one card changed, 3 min ago', '#ffd27a')}`) },
+  { t: 'Some contracts are not worth it', p: 'A few pay too little for the work or the distance, with no warning. You learn to tell.', html: W(`${card(60, 50, 'Collectors', 'Gold 40 t, far', '300 cr', '#ff8a7a')}${card(230, 50, 'Collectors', 'Iron 10 t, near', '600 cr', '#4fd27a')}${label(115, 150, 'a bad one', '#ff8a7a')}${label(285, 150, 'a good one', '#4fd27a')}`) },
+];
+const QUESTIONS = [
+  { q: 'What can the terminal in your room do?', opts: [
+    { t: 'A: Everything you do at the station', d: 'Flight (rent, buy, fuel, pay), trading, contracts, your stores, surveys, the council, the shipyard parts. Only talking to people needs you to go to them.', html: W(`${tabs(2)}${screen(18, 46, 364, 130, [['Everything but talking to people', '#7ff3ff'], ['Flight · Trade · Contracts · Stores'], ['Surveys · Council · Parts and upgrades']])}`) },
+    { t: 'B: Everything, and calls to people', d: 'As A, and you can call the people you know from it too.', html: W(`${tabs(0)}${screen(18, 46, 364, 130, [['Everything, and calls', '#7ff3ff'], ['Call: Oskar · Edda · the clerk']])}`) },
+    { t: 'C: Flight, trading and contracts only', d: 'The three you need for every trip. The rest is done in its own room.', html: W(`${tabs(1)}${screen(18, 46, 364, 130, [['Flight · Trade · Contracts', '#7ff3ff'], ['The rest in its own room']])}`) },
+  ] },
+  { q: 'From the terminal, the ship:', opts: [
+    { t: 'A: Go straight to the ship', d: 'Once the flight is paid, a button takes you aboard and away, from your room.', html: W(`${screen(60, 40, 280, 90, [['Paid', '#4fd27a'], ['Go to the ship']])}`) },
+    { t: 'B: Walk to the hangar door', d: 'You pay from your room, then walk to the hangar and through the door by the office.', html: W(`${screen(60, 40, 280, 90, [['Paid', '#4fd27a'], ['The door in the hangar is open']])}`) },
+  ] },
+  { q: 'How does the contract board change?', opts: [
+    { t: 'A: Every 3 minutes, one or two cards', d: 'Every 3 minutes of play, one or two cards are replaced, chosen at random. The rest stay.', html: W(`${card(15, 50, 'Collectors', 'Iron 40 t', '1,200 cr')}${card(145, 50, 'Haulers', 'A load', '900 cr', '#bff8ff', true)}${card(275, 50, 'Builders', 'Ice moon', '2,400 cr')}`) },
+    { t: 'B: About every 3 minutes, sometimes none', d: 'Roughly every 3 minutes, each card has a chance to change; sometimes nothing changes, sometimes two do.', html: W(`${card(15, 50, 'Collectors', 'Iron 40 t', '1,200 cr', '#bff8ff', true)}${card(145, 50, 'Haulers', 'A load', '900 cr')}${card(275, 50, 'Builders', 'Ice moon', '2,400 cr', '#bff8ff', true)}`) },
+  ] },
+  { q: 'Contracts that are not worth it:', opts: [
+    { t: 'A: No warning', d: 'Nothing marks them. You work it out from the pay, the distance and the prices.', html: W(`${card(145, 50, 'Collectors', 'Gold 40 t, far', '300 cr', '#bff8ff')}`) },
+    { t: 'B: Afterwards you see it', d: 'No warning before; after you finish one, it shows what you made on it, so a bad one is plain to see.', html: W(`${screen(60, 40, 280, 100, [['Contract done', '#7ff3ff'], ['Paid 300 cr'], ['Your fuel and time: 520 cr'], ['You lost 220 cr', '#ff8a7a']])}`) },
+  ] },
+];
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+buildBoard();</script></body></html>

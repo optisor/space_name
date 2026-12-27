@@ -1,0 +1,141 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>The flight office</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage img,.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mini svg{position:absolute;inset:0;width:100%;height:100%}.mini{overflow:hidden}
+.two{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}.two img{position:static;min-width:0;height:190px}
+.step.live{overflow:visible}.stage.simhost{height:auto}.step.wide .stage.simhost{height:auto}.step.wide .stage.simst{height:460px}.simst canvas{outline:none;cursor:pointer}.simst canvas:focus{box-shadow:0 0 0 2px var(--cy) inset}
+.stage.simst{height:520px}.stage.simst canvas{outline:none}.inst div{min-width:150px}
+.two3{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 12px 12px}.two3 svg{width:100%;height:100%}
+.step:not(.live) .stage:has(.two3){height:240px}
+</style></head><body><header><h1>The flight office</h1><p>No lender, no lease to own, no debt. In the hangar, next to the door to your ship, is one place where you get everything a flight needs: rent the mothership and a lander for the trip, or buy them, and buy the fuel. You pay before you fly. If you cannot pay and have nothing left to sell, the journey is over. Pick how it looks and works.</p></header><main></main><script>const BOARD = 'flight-office';
+// Pictures, drawn small: the hangar from above, the counter, a person, a screen, the end.
+const W = (inner, vb = '0 0 400 190') => `<svg viewBox="${vb}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%;background:#0b0f16;border-radius:10px">${inner}</svg>`;
+const ship = (x, y, s = 1, c = '#9fb3c8') => `<g transform="translate(${x},${y}) scale(${s})"><path d="M-34 0 L-10 -12 L30 -10 L40 0 L30 10 L-10 12 Z" fill="${c}"/><rect x="-46" y="-6" width="12" height="12" fill="#ff9a4a"/></g>`;
+const lander = (x, y, s = 1) => `<g transform="translate(${x},${y}) scale(${s})"><rect x="-9" y="-10" width="18" height="14" rx="3" fill="#cfd8e3"/><path d="M-9 4 L-15 14 M9 4 L15 14" stroke="#cfd8e3" stroke-width="2.5"/></g>`;
+const person = (x, y, c = '#e6b98a', shirt = '#2f6f8f') => `<g transform="translate(${x},${y})"><circle cy="-30" r="9" fill="${c}"/><rect x="-11" y="-20" width="22" height="26" rx="5" fill="${shirt}"/></g>`;
+const door = (x, y, lbl = 'to the ship') => `<g transform="translate(${x},${y})"><rect x="-16" y="-34" width="32" height="44" rx="3" fill="#1f7a4a"/><circle cx="9" cy="-12" r="2" fill="#e9fff0"/><text x="0" y="24" fill="#8bd6a6" font-size="11" text-anchor="middle" font-family="system-ui">${lbl}</text></g>`;
+const counter = (x, y, w = 120) => `<rect x="${x}" y="${y}" width="${w}" height="22" rx="3" fill="#3a4a60"/><rect x="${x}" y="${y}" width="${w}" height="5" fill="#7ff3ff55"/>`;
+const screen = (x, y, w, h, rows) => `<g transform="translate(${x},${y})"><rect width="${w}" height="${h}" rx="6" fill="#06222a" stroke="#7ff3ff" stroke-width="2"/>${rows.map((r, i) => `<text x="10" y="${20 + i * 17}" fill="${r[1] || '#bff8ff'}" font-size="12" font-family="system-ui">${r[0]}</text>`).join('')}</g>`;
+const label = (x, y, t, c = '#8b97a6', a = 'middle') => `<text x="${x}" y="${y}" fill="${c}" font-size="12" text-anchor="${a}" font-family="system-ui">${t}</text>`;
+const OFFICE = screen(18, 14, 364, 162, [['Flight office', '#7ff3ff'], ['Mothership   rent 1,830 cr a trip   ·   buy 40,000 cr'], ['Basic lander   rent 150 cr a trip   ·   buy 2,000 cr'], ['Hauler           rent 610 cr a trip   ·   buy 8,000 cr'], ['Her fuel        369 t × 0.45 = 166 cr'], ['Lander tanks  3 × 19 = 57 cr'], ['To pay before you fly:  2,203 cr', '#ffd27a'], ['Your money 2,600 cr   ·   E: pay and go to the ship', '#4fd27a']]);
+const STEPS = [
+  { t: 'Back from a trip, you walk into the hangar', p: 'Your ships stand in the hangar as now. By the door to the ship is the flight office.', html: W(`<rect x="10" y="10" width="380" height="170" rx="8" fill="#121a24" stroke="#263040"/>${ship(110, 70, 1.4)}${lander(230, 70, 1.4)}${lander(290, 70, 1.4)}${counter(250, 128, 110)}${person(300, 128)}${door(374, 160)}${person(60, 165, '#e6b98a', '#8a4a2f')}${label(60, 182, 'you')}${label(305, 116, 'the flight office', '#7ff3ff')}`) },
+  { t: 'One screen for the whole flight', p: 'Everything a flight needs, on one screen: the mothership and a lander (yours, or rented for this trip), and the fuel. Buy here too.', html: W(OFFICE) },
+  { t: 'You pay, then the door opens', p: 'No paying, no flight. Rent is for one trip; next trip you pay again, unless you bought the ship.', html: W(`${screen(20, 30, 200, 90, [['Paid: 2,203 cr', '#4fd27a'], ['Mothership: rented, this trip'], ['Lander: rented, this trip'], ['Fuel: full · tanks 3']])}${door(300, 130, 'open: to the ship')}<path d="M230 80 L280 110" stroke="#4fd27a" stroke-width="3" marker-end="url(#a)"/><defs><marker id="a" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#4fd27a"/></marker></defs>`) },
+  { t: 'No money and nothing to sell: the journey ends', p: 'If you cannot pay for the cheapest flight, even after selling your cargo and stored ore, and own no ship you could fuel, you are done.', html: W(`${screen(60, 30, 280, 110, [['The journey is over', '#ff8a7a'], ['Money 40 cr · nothing left to sell'], ['The cheapest flight costs 1,980 cr'], ['Start a new journey']])}`) },
+];
+const QUESTIONS = [
+  { q: 'Who or what is the flight office?', opts: [
+    { t: 'A: A person at a counter', d: 'You walk up, E, and talk to the clerk; the screen is the clerk\'s. Like the other station people.', html: W(`${counter(120, 120, 160)}${person(200, 120)}${screen(150, 30, 100, 50, [['Flight office', '#7ff3ff']])}${person(90, 175, '#e6b98a', '#8a4a2f')}`) },
+    { t: 'B: A big screen on the wall', d: 'A wall terminal by the door to the ship; E at it opens the screen. No person.', html: W(`<rect x="40" y="20" width="320" height="150" fill="#18222e"/>${screen(110, 35, 180, 100, [['Flight office', '#7ff3ff'], ['rent · buy · fuel']])}${door(330, 160)}`) },
+    { t: 'C: A desk with a screen', d: 'Like the lender\'s desk now: a desk with a slanted screen, standing in the hangar.', html: W(`<path d="M150 150 L250 150 L240 110 L160 110 Z" fill="#3a4a60"/><rect x="165" y="60" width="70" height="50" rx="4" fill="#06222a" stroke="#7ff3ff" stroke-width="2" transform="skewX(-8)"/>${label(200, 178, 'desk with a screen')}`) },
+  ] },
+  { q: 'How do you start a new journey?', opts: [
+    { t: 'A: With money for a few flights', d: 'You own nothing. You start with enough money to rent the mothership and the basic lander and buy fuel for about 3 trips.', html: W(`${screen(60, 40, 280, 100, [['A new journey', '#7ff3ff'], ['Money: 7,000 cr', '#4fd27a'], ['Ships: none of your own'], ['Rent them at the flight office']])}`) },
+    { t: 'B: Owning the basic lander', d: 'The lander is yours from the start; you rent the mothership each trip and buy fuel.', html: W(`${lander(120, 95, 2.4)}${label(120, 150, 'yours', '#4fd27a')}${ship(270, 95, 1.6)}${label(270, 150, 'rented each trip', '#ffd27a')}`) },
+    { t: 'C: First flight paid', d: 'The first trip\'s rent and fuel are paid for you; from the second trip you pay.', html: W(`${screen(60, 40, 280, 100, [['First flight', '#7ff3ff'], ['Rent and fuel: paid', '#4fd27a'], ['From the next trip, you pay']])}`) },
+  ] },
+  { q: 'A rented ship comes back damaged:', opts: [
+    { t: 'A: Pay for it before the next flight', d: 'The repair is added to what you pay at the flight office. A wreck costs a third of its price.', html: W(`${screen(60, 40, 280, 100, [['Before you fly', '#7ff3ff'], ['Hauler: a bent leg  400 cr', '#ffd27a'], ['Rent and fuel  2,203 cr'], ['To pay  2,603 cr', '#ffd27a']])}`) },
+    { t: 'B: A deposit when you rent', d: 'You leave a deposit with the rent; damage is taken from it and the rest comes back.', html: W(`${screen(60, 40, 280, 100, [['Hauler: deposit 1,000 cr', '#7ff3ff'], ['Back undamaged: 1,000 cr back', '#4fd27a'], ['A bent leg: 600 cr back', '#ffd27a']])}`) },
+    { t: 'C: No damage charges', d: 'The rent covers damage; only your own ships cost to mend.', html: W(`${screen(60, 40, 280, 100, [['Rented hauler', '#7ff3ff'], ['Damage: covered by the rent', '#4fd27a']])}`) },
+  ] },
+  { q: 'What is rented, per trip?', opts: [
+    { t: 'A: Each ship on its own', d: 'Pick the mothership and each lander, rented or yours, one by one.', html: W(`${ship(110, 90, 1.5)}${label(110, 140, '1,830 cr')}${lander(230, 90, 2)}${label(230, 140, '150 cr')}${lander(310, 90, 2)}${label(310, 140, '610 cr')}`) },
+    { t: 'B: Ready-made packages', d: 'A few set flights: mothership and basic lander, mothership and hauler, and so on, at one price.', html: W(`${screen(40, 30, 320, 120, [['Packages', '#7ff3ff'], ['Mothership + basic lander   1,900 cr'], ['Mothership + hauler           2,350 cr'], ['Freighter + 2 haulers          6,900 cr']])}`) },
+  ] },
+  { q: 'Where is the door to the ship?', opts: [
+    { t: 'A: Right next to the office', d: 'The office stands beside the door; you cannot reach the ship without passing it.', html: W(`<rect x="10" y="10" width="380" height="170" rx="8" fill="#121a24" stroke="#263040"/>${counter(240, 120, 100)}${person(290, 120)}${door(370, 160)}`) },
+    { t: 'B: Through the office', d: 'The office is a small room between the hangar and the ship: you walk through it.', html: W(`<rect x="10" y="10" width="250" height="170" rx="8" fill="#121a24" stroke="#263040"/><rect x="260" y="50" width="130" height="90" fill="#18222e" stroke="#7ff3ff"/>${person(320, 110)}${door(260, 120, '')}${door(390, 120, '')}${label(325, 160, 'the office', '#7ff3ff')}`) },
+  ] },
+];
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+const BOARD_CSS = `
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+`;
+
+buildBoard();</script></body></html>

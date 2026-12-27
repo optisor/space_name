@@ -96,7 +96,6 @@ describe('her keys under way', () => {
     },
   };
   const pause = vi.fn();
-  let bill: { text: string; warn: boolean } | null = null;
   let g: SpaceGame, told: ReturnType<typeof vi.spyOn>, frame: () => void;
   const press = (code: string) => window.dispatchEvent(new KeyboardEvent('keydown', { code, cancelable: true }));
 
@@ -104,11 +103,10 @@ describe('her keys under way', () => {
     Object.assign(y, { flipping: false, burning: false, canFlip: true, event: null, mode: 'fly' });
     Object.assign(jets, { retro: 0, side: 0, up: 0, pitch: 0, yaw: 0, roll: 0 });
     pause.mockClear();
-    bill = null;
     g?.hide();
     g = new SpaceGame(document.createElement('div'), {
       voyage: () => y as unknown as Voyage, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
-      save: () => {}, arrived: () => {}, lost: () => {}, bill: () => bill, pass: () => {}, pause,
+      save: () => {}, arrived: () => {}, lost: () => {}, pass: () => {}, pause,
     } as SpaceHost);
     g.fly();
     told = vi.spyOn(g.cockpit, 'tell');
@@ -120,6 +118,27 @@ describe('her keys under way', () => {
   // Its frame loop must not go on into the next tests.
   afterEach(() => g.hide());
 
+  it('flies another voyage while lent to the simulator, which refuses keys, and hers again after', () => {
+    const own = new Voyage([], () => 0, 0), other = new Voyage([], () => 0, 0), save = vi.fn(), was = JSON.stringify([own.p, own.v, own.fuel, own.time]);
+    const s = new SpaceGame(document.createElement('div'), {
+      voyage: () => own, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: {} }) as never, save, arrived: () => {}, lost: () => {}, pass: save, pause: () => {},
+    } as SpaceHost);
+    const say = vi.spyOn(s.cockpit, 'tell');
+    vi.spyOn(s.cockpit, 'update').mockImplementation(() => {});
+    s.lend({
+      voyage: () => other, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: {} }) as never, save: () => {}, arrived: () => {}, lost: () => {}, pass: () => {}, pause: () => {},
+      refuse: (a) => (a === 'tug' ? 'No tug in a lesson' : null),
+    } as SpaceHost);
+    s.fly();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' }));
+    expect(say).toHaveBeenLastCalledWith('No tug in a lesson', 3);
+    for (let i = 0; i < 40; i++) (s as unknown as { frame(dt: number): void }).frame(0.05);
+    expect(other.time).toBeGreaterThan(0);
+    s.lend(null);
+    expect([JSON.stringify([own.p, own.v, own.fuel, own.time]), save.mock.calls.length]).toEqual([was, 0]);
+    s.hide();
+  });
+
   it('F starts and stops the tail-first turn, and says when there is nothing to brake', () => {
     press('KeyF');
     expect(told).toHaveBeenLastCalledWith('Turning her tail-first. A turn key takes over', 2.5);
@@ -130,13 +149,9 @@ describe('her keys under way', () => {
     expect(told).toHaveBeenLastCalledWith('She hardly moves against the target: nothing to brake', 2.5);
   });
 
-  it('shows the lender’s line in her cockpit', () => {
-    const el = g.cockpit.root.querySelector<HTMLElement>('.cockpit-bill')!;
+  it('has no line about money in her cockpit (flight office design)', () => {
     frame();
-    expect(el.hidden).toBe(true);
-    bill = { text: 'missed 1', warn: true };
-    for (let i = 0; i < 11; i++) frame();
-    expect([el.hidden, el.textContent, el.classList.contains('warn')]).toEqual([false, 'missed 1', true]);
+    expect(g.cockpit.root.querySelector('.cockpit-bill')).toBeNull();
   });
 
   it('says to hold W when she is tail-first', () => {
@@ -188,7 +203,7 @@ describe('the autopilot', () => {
     y.setTarget(bodyOf(y.bodies, 'moon-1001')!);
     g = new SpaceGame(document.createElement('div'), {
       voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
-      save: () => {}, arrived: () => {}, lost: () => {}, bill: () => null, pass: () => {}, pause: () => {},
+      save: () => {}, arrived: () => {}, lost: () => {}, pass: () => {}, pause: () => {},
     } as SpaceHost);
     g.fly();
     told = vi.spyOn(g.cockpit, 'tell');
@@ -408,7 +423,7 @@ describe('going back', () => {
     y.place(id);
     g = new SpaceGame(document.createElement('div'), {
       voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'a', parts: {} }) as never,
-      save, arrived: () => {}, lost: () => {}, bill: () => null, pass: () => {}, pause: () => {},
+      save, arrived: () => {}, lost: () => {}, pass: () => {}, pause: () => {},
     } as SpaceHost);
     g.fly();
     told = vi.spyOn(g.cockpit, 'tell');
