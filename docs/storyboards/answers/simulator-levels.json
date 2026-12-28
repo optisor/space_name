@@ -1,0 +1,43 @@
+{
+  "board": "simulator-levels",
+  "answers": [
+    {
+      "question": "When do the levels open?",
+      "pick": "A",
+      "choice": "A: After the lander's five lessons",
+      "note": ""
+    },
+    {
+      "question": "How do you get to the next level?",
+      "pick": "C",
+      "choice": "C: All open",
+      "note": ""
+    },
+    {
+      "question": "What does the list of levels look like?",
+      "pick": "A",
+      "choice": "A: Pictures in rows",
+      "note": ""
+    },
+    {
+      "question": "What do you get for a landing?",
+      "pick": "C",
+      "choice": "C: Stars and your best result",
+      "note": ""
+    },
+    {
+      "question": "What does the instructor do in the levels?",
+      "pick": "B",
+      "choice": "B: Helps less and less",
+      "note": ""
+    },
+    {
+      "question": "What do you win? (pick as many as you like)",
+      "pick": "A",
+      "choice": "A: A badge on your suit",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-28T16:47:34.824Z"
+}
