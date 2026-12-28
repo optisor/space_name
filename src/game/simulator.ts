@@ -3,6 +3,7 @@ import {
   HER_WARNS, KEY_ROWS, LANDER_WARNS, LESSONS, type HerFrom, type HerLesson, type HerSeen, type LanderFrom, type LanderLesson, type LanderSeen, type Leg, type Lesson, type LineId, type SimShip,
 } from '../data/lessons';
 import { herFrame, NO_STEPS } from '../data/prices';
+import { isLevel, warnsOf, type Circle, type Level } from '../data/levels';
 import { NO_PARTS, type ShipId } from '../data/ships';
 import type { PlanetData } from '../planetgen/generate';
 import type { SpaceGame } from '../space/spaceGame';
@@ -11,6 +12,7 @@ import type { Touch } from './flight';
 import { crashLine, factOf, Instructor, newHerSeen, newLanderSeen, placeHer, seeHer, seeLander } from './instructor';
 import type { InstructorView } from './instructorView';
 import { newJourney } from './joinGames';
+import { bestOf, earned, keep, scoreOf, type Landing, type Result } from './levelScore';
 import { GameSaves } from './saving';
 import { GameSession, type SimHooks } from './session';
 import type { FreeFlight } from './simulatorScreen';
@@ -49,6 +51,8 @@ export interface SimHost {
   /** All ten are passed, for the first time: what is said of it. */
   licence(): string;
   passed(l: Lesson, licence: string | null): void;
+  /** A level is passed: how, what the best was before, and the rank whose badge that earned, or null. */
+  scored(l: Level, now: Result, before: Result | null, badge: number | null): void;
   failed(why: string): void;
 }
 
@@ -70,6 +74,11 @@ export class Simulator {
   private lander = newLanderSeen();
   private her = newHerSeen();
   private mark: { x: number; z: number } | null = null;
+  /** In a level: the part it is in, the circle, the one before it, and the touchdowns in them. */
+  private part = 0;
+  private circle: Circle | null = null;
+  private left: Circle | null = null;
+  private landings: Landing[] = [];
   private teach: { i: Instructor<LanderSeen>; ship: 'lander' } | { i: Instructor<HerSeen>; ship: 'her' } | null = null;
   /** s until what comes next, and what it is. */
   private then: { s: number; go: () => void } | null = null;
@@ -80,7 +89,7 @@ export class Simulator {
   private token = 0;
   private last = 0;
   private readonly hooks: SimHooks = {
-    cargoKg: 0, help: 0, still: false, keys: FLY,
+    cargoKg: 0, help: 0, still: false, keys: FLY, wind: null, dead: false, coughs: false,
     crashed: (t) => this.crashed(t),
     landed: (t) => this.landed(t),
     away: () => this.away(),
@@ -100,6 +109,10 @@ export class Simulator {
 
   get on(): boolean {
     return this.ship !== null;
+  }
+  /** The level flown now, or null. */
+  private get level(): Level | null {
+    return this.lesson && isLevel(this.lesson) ? this.lesson : null;
   }
   isPassed(l: Lesson): boolean {
     return this.host.get(factOf(l)) > 0;
@@ -131,7 +144,7 @@ export class Simulator {
     this.paused = false;
     this.then = null;
     // Each seat's first lesson begins with its keys.
-    this.keysFirst = this.lesson?.n === 1 && this.advice;
+    this.keysFirst = this.lesson?.n === 1 && !this.level && this.advice;
     if (first) this.loop();
     await this.begin(true);
   }
@@ -162,10 +175,11 @@ export class Simulator {
 
   private async beginLander(opens: boolean, token: number): Promise<void> {
     const h = this.host, f = this.free, l = this.lesson as LanderLesson | null, leg: Leg<LanderSeen, LanderFrom> | null = l?.legs[this.leg] ?? null;
-    const from: LanderFrom = leg?.from ?? { world: f!.world, up: TOP.up, aside: TOP.aside, mark: null, full: f!.full, fuel: 1 }, id: ShipId = f?.lander ?? 'basic';
+    const from: LanderFrom = leg?.from ?? { world: f!.world, up: TOP.up, aside: TOP.aside, mark: null, full: f!.full, fuel: 1 }, lv = this.level, id: ShipId = f?.lander ?? lv?.lander ?? 'basic';
     const s = (this.session ??= this.made());
     this.hooks.still = true;
-    const key = `${from.world} ${id} ${!!l}`;
+    // A level holds its own hour and weather, so a lesson after it begins on a world of its own again.
+    const key = `${from.world} ${id} ${lv ? 'level' : !!l}`;
     if (this.with !== key) {
       this.with = '';
       h.loading('Loading the simulator…');
@@ -192,12 +206,22 @@ export class Simulator {
     this.hooks.cargoKg = from.full ? d.ship.spec.holdKg : 0;
     this.hooks.help = h.help();
     this.hooks.keys = l ? FLY : FREE;
+    this.hooks.wind = lv?.wind ? { push: lv.wind, steady: lv.steady } : null;
+    this.hooks.dead = !!lv?.dead;
+    this.hooks.coughs = !!lv?.coughs;
     this.lander = newLanderSeen();
-    this.mark = from.mark === null ? null : flattest(p, z, from.mark);
-    const m = this.mark;
-    s.simPut({ x: z.x + from.aside, z: z.z, yaw: m ? Math.atan2(z.x - m.x, z.z - m.z) : Math.PI / 2, up: from.up, fuel: from.fuel, mark: m ?? { x: z.x, z: z.z } });
+    this.landings = [];
+    this.left = null;
+    this.part = 0;
+    this.circle = leg?.parts[0].at ?? null;
+    this.mark = this.circle ?? (from.mark === null ? null : flattest(p, z, from.mark));
+    const m = this.mark, x0 = from.at?.x ?? z.x + from.aside, z0 = from.at?.z ?? z.z;
+    s.simPut({
+      x: x0, z: z0, yaw: m ? Math.atan2(x0 - m.x, z0 - m.z) : Math.PI / 2, up: from.up, fuel: from.fuel, mark: m ?? { x: z.x, z: z.z }, sky: lv ? { hour: lv.hour, weather: lv.weather } : undefined,
+    });
+    s.simCircle(this.circle);
     this.hooks.still = false;
-    this.teach = { ship: 'lander', i: new Instructor(leg, LANDER_WARNS, opens || this.leg ? this.opening : 'onward') };
+    this.teach = { ship: 'lander', i: new Instructor(leg, lv ? warnsOf(lv.rank) : LANDER_WARNS, opens || this.leg ? this.opening : 'onward') };
   }
 
   private made(): GameSession {
@@ -294,7 +318,14 @@ export class Simulator {
     this.soon(AGAIN, () => void this.begin());
   }
   private landed(t: Touch): void {
-    this.lander.touch = t.verdict === 'hard' ? 'hard' : 'safe';
+    const touch = t.verdict === 'hard' ? 'hard' : 'safe';
+    if (this.level) {
+      const f = this.session!.debugFlight().flying.flight, off = (c: Circle) => Math.hypot(c.x - f.x, c.z - f.z);
+      // Down again where it just took off from: nothing gained, and nothing lost.
+      if (touch === 'safe' && this.left && off(this.left) <= this.left.r) return;
+      if (this.circle) this.landings.push({ down: t.down, off: off(this.circle), r: this.circle.r });
+    }
+    this.lander.touch = touch;
     if (this.lesson) return;
     this.host.view.say(t.verdict === 'hard' ? 'bentFree' : 'landed');
     if (t.verdict === 'hard') this.soon(AGAIN, () => this.session!.simLegs(-1));
@@ -334,6 +365,7 @@ export class Simulator {
       t.i.see(dt, seeHer(y, this.her));
     }
     const i = t.i, p = i.now;
+    if (this.level && p && i.part !== this.part) this.nextPart(i.part, t.i as Instructor<LanderSeen>);
     for (const s of i.take()) view.say(s.line, s.urgent);
     view.goal(!p ? '' : p.hold && p.hold > 2 && i.held > 0 ? `${p.goal}: ${Math.floor(i.held)}` : p.goal);
     if (i.failed) {
@@ -343,9 +375,32 @@ export class Simulator {
     } else if (i.passed) this.pass();
   }
 
+  /** On in a level: another circle, or none, and what is loaded where it stands. */
+  private nextPart(n: number, i: Instructor<LanderSeen>): void {
+    const p = i.now!, s = this.session!;
+    this.part = n;
+    this.lander.touch = null;
+    this.left = this.circle;
+    this.mark = this.circle = p.at ?? null;
+    if (p.full) this.hooks.cargoKg = s.debugFlight().ship.spec.holdKg;
+    s.simCircle(this.circle);
+  }
+
+  private passLevel(l: Level): void {
+    const h = this.host, before = bestOf(h, l), had = earned(h, l.rank), now = scoreOf(this.landings);
+    keep(h, l, now);
+    const badge = !had && earned(h, l.rank) ? l.rank : null;
+    h.view.say(badge !== null ? 'vBadge' : (['vStars1', 'vStars2', 'vStars3'] as const)[now.stars - 1], true);
+    this.soon(CARD, () => {
+      this.still();
+      h.scored(l, now, before, badge);
+    });
+  }
+
   private pass(): void {
     const l = this.lesson!, h = this.host;
     this.teach = null;
+    if (isLevel(l)) return this.passLevel(l);
     if (++this.leg < l.legs.length) {
       h.view.say('passed1', true);
       this.soon(CARD, () => void this.begin());

@@ -1,5 +1,7 @@
 import { HER_LESSONS, LANDER_LESSONS, type Lesson, type SimShip } from '../data/lessons';
+import { LEVELS, PER_RANK, RANKS, type Level } from '../data/levels';
 import { SHIP_IDS, SHIPS, type ShipId } from '../data/ships';
+import type { Result } from './levelScore';
 import { css, worldColours, worldName } from './workCards';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -28,11 +30,23 @@ const PICTURE: Readonly<Record<string, string>> = {
 };
 const picture = (id: string) => `<svg viewBox="0 0 160 96" aria-hidden="true"><rect width="160" height="96" fill="#070b16"/><g fill="#fff" opacity=".7"><circle cx="18" cy="14" r="1"/><circle cx="60" cy="8" r="1"/><circle cx="104" cy="16" r="1"/><circle cx="148" cy="66" r="1"/><circle cx="12" cy="58" r="1"/></g>${PICTURE[id]}</svg>`;
 
+/** A rank's badge: a shield with a bar for each rank; grey until it is earned. */
+export const badgePicture = (rank: number, have: boolean): string => {
+  const c = have ? css(RANKS[rank].colour) : '#3a4255', bars = Array.from({ length: rank + 1 }, (_, i) => `<path d="M12 ${27 - i * 5}l8 -4 8 4" />`).join('');
+  return `<svg class="sim-badge" viewBox="0 0 40 44" aria-hidden="true"><path d="M20 2L37 8V22Q37 36 20 42Q3 36 3 22V8Z" fill="${c}" stroke="${have ? '#fff' : '#566078'}" stroke-width="2"/><g fill="none" stroke="${have ? '#fff' : '#8a93a8'}" stroke-width="3">${bars}</g></svg>`;
+};
+const stars = (n: number): string => `<i class="sim-stars" aria-label="${n} of 3 stars">${[1, 2, 3].map((k) => `<b class="${k <= n ? 'on' : ''}">★</b>`).join('')}</i>`;
+const flown = (r: Result): string => `${r.down.toFixed(1)} m/s · ${r.off.toFixed(1)} m off the middle`;
+
 /** Flying with no goal: the lander down on a world, or her from the station. */
 export interface FreeFlight { world: string; lander: ShipId; full: boolean }
 export interface SeatHost {
   passed(l: Lesson): boolean;
   licence(): boolean;
+  /** The best result of a level, or null; whether a rank's badge is earned; and where the levels' pictures are. */
+  best(l: Level): Result | null;
+  earned(rank: number): boolean;
+  pictures: string;
   worlds: readonly string[];
   /** A lander's picture, or ''. */
   picture(id: ShipId): string;
@@ -46,6 +60,7 @@ export interface SeatHost {
 export class SeatScreen {
   onBack: () => void = () => {};
   onLesson: (l: Lesson) => void = () => {};
+  onLevel: (l: Level) => void = () => {};
   onFree: (f: FreeFlight) => void = () => {};
   private readonly free: FreeFlight;
 
@@ -59,6 +74,12 @@ export class SeatScreen {
   private draw(): void {
     const { root, host, free: f } = this, own = this.ship === 'lander', all = own ? LANDER_LESSONS : HER_LESSONS, next = all.find((l) => !host.passed(l));
     const lessons = all.map((l) => `<button type="button" class="sim-card ${l === next ? 'next' : ''}" data-l="${l.id}">${picture(l.id)}<b>${l.n}. ${esc(l.name)}</b><span>${esc(l.does)}</span>${host.passed(l) ? '<em>✓ Passed</em>' : ''}</button>`).join('');
+    const todo = LANDER_LESSONS.filter((l) => !host.passed(l)).length;
+    const level = (l: Level) => {
+      const b = host.best(l);
+      return `<button type="button" class="sim-card" data-v="${l.id}" ${todo ? 'disabled' : ''}><img src="${host.pictures}${l.id}.jpg" alt=""><b>${l.n}. ${esc(l.name)}</b><span>${esc(l.does)}</span><small>${esc(l.hard)}</small>${todo ? '' : `<u>${stars(b?.stars ?? 0)}${b ? `<small>Best: ${flown(b)}</small>` : ''}</u>`}</button>`;
+    };
+    const levels = !own ? '' : `<h3>Levels${todo ? ` <small>open after the five lessons: ${todo} to go</small>` : ' <small>any of them, in any order. Pass all five of a rank for its badge</small>'}</h3><div class="${todo ? 'sim-shut' : ''}">${RANKS.map((r, k) => `<div class="sim-rank" style="--c:${css(r.colour)}">${badgePicture(k, host.earned(k))}<b>${r.name}</b><small>${host.earned(k) ? 'Badge earned' : `${LEVELS.filter((l) => l.rank === k && host.best(l)).length} of ${PER_RANK} passed`}</small></div><div class="sim-cards">${LEVELS.filter((l) => l.rank === k).map(level).join('')}</div>`).join('')}</div>`;
     const world = (id: string) => {
       const [a, b, c] = worldColours(id);
       return `<button type="button" class="sim-pick ${id === f.world ? 'on' : ''}" data-w="${id}"><i style="background:radial-gradient(circle at 35% 32%, ${css(c)}, ${css(b)} 55%, ${css(a)})"></i>${esc(worldName(id))}</button>`;
@@ -67,6 +88,7 @@ export class SeatScreen {
     const free = own ? `<div class="sim-row">${host.worlds.map(world).join('')}</div><div class="sim-row">${SHIP_IDS.map(shuttle).join('')}<button type="button" class="sim-pick ${f.full ? 'on' : ''}" data-full>${f.full ? '☑' : '☐'} Full hold</button></div>` : '<p class="muted">From the station, anywhere you like. Her autopilot is aboard.</p>';
     root.innerHTML = `<div class="panel ship sim"><div class="ship-top"><h1>Flight simulator: ${own ? 'the lander' : 'the mothership'}</h1><p class="muted">${host.licence() ? 'You have your pilot’s licence' : 'Pass all ten lessons, five at each seat, for your pilot’s licence'}. Crashing in here costs nothing</p><button type="button" class="her-does" data-back>Stand up</button></div>
       <h3>Lessons, in any order</h3><div class="sim-cards">${lessons}</div>
+      ${levels}
       <h3>Free flight</h3><div class="sim-free"><div>${free}</div><button type="button" class="go" data-free>Fly</button></div>
       <div class="sim-switches"><button type="button" class="${host.advice ? 'on' : ''}" data-advice><i></i>Advice: the instructor helps you <small>key I while flying</small></button><button type="button" class="${host.voice ? 'on' : ''}" data-voice ${host.advice ? '' : 'disabled'}><i></i>Their voice</button></div></div>`;
     const on = (sel: string, go: (b: HTMLButtonElement) => void) => root.querySelectorAll<HTMLButtonElement>(sel).forEach((b) => (b.onclick = () => go(b)));
@@ -76,6 +98,7 @@ export class SeatScreen {
     });
     on('[data-back]', () => this.onBack());
     on('[data-l]', (b) => this.onLesson(all.find((l) => l.id === b.dataset.l)!));
+    on('[data-v]', (b) => this.onLevel(LEVELS.find((l) => l.id === b.dataset.v)!));
     on('[data-free]', () => this.onFree({ ...f }));
     pick('[data-w]', (b) => (f.world = b.dataset.w!));
     pick('[data-s]', (b) => (f.lander = b.dataset.s as ShipId));
@@ -89,6 +112,17 @@ export class SeatScreen {
       host.switched();
     });
   }
+}
+
+/** After a level: its stars, this landing beside the best one before it, and a badge if that earned one. */
+export function scoredCard(root: HTMLElement, l: Level, now: Result, before: Result | null, badge: number | null, picture: string, best: boolean, choices: { name: string; go: () => void }[]): void {
+  root.hidden = false;
+  root.classList.add('clear');
+  const for3 = [['Inside the circle', true], ['Softer than 1.8 m/s', now.stars === 3 || now.down < 1.8], ['Near the middle', now.stars === 3 || (now.stars === 2 && now.down >= 1.8)]] as const;
+  root.innerHTML = `<div class="panel sim-passed sim-scored"><img src="${picture}" alt=""><h2>${l.n}. ${esc(l.name)}</h2>${stars(now.stars)}<ul>${for3.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}">${ok ? '★' : '☆'} ${t}</li>`).join('')}</ul>
+    <p>This time: ${flown(now)}</p><p class="${best ? 'best' : 'muted'}">${best ? (before ? `Your best yet! Before: ${flown(before)}` : 'Your first result here') : `Your best: ${'★'.repeat(before!.stars)} ${flown(before!)}`}</p>
+    ${badge === null ? '' : `<div class="sim-won">${badgePicture(badge, true)}<span><b>${RANKS[badge].name} badge</b>You wear the highest one you have on your suit</span></div>`}<div class="list">${choices.map((c, i) => `<button type="button" data-i="${i}"><b>${esc(c.name)}</b></button>`).join('')}</div></div>`;
+  root.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) => (b.onclick = () => choices[Number(b.dataset.i)].go()));
 }
 
 /** After a lesson: passed, and what now. */

@@ -87,6 +87,37 @@ export const LINES = {
   awayFree: "The mothership has picked you up. Let's go again from the top.",
   stranded: "You don't have enough fuel left to finish. Let's try again.",
 
+  // The levels.
+  vHelp: "Follow the yellow arrow to the circle. Stop above it, then come down slowly.",
+  vOutside: "You landed outside the circle. Let's try again.",
+  vAway: "You flew away from the landing area. Let's try again.",
+  vStars1: 'Level passed. You landed inside the circle.',
+  vStars2: 'Level passed, with two stars. Nice flying.',
+  vStars3: 'Level passed, with all three stars. That was a perfect landing.',
+  vBadge: "That's all five levels of this rank. You've earned a new badge. You'll be wearing it on your suit.",
+  v1: 'Level one. Land inside the circle. For all three stars, touch down softly, near the middle.',
+  v2: "Level two. There's almost no gravity here, so be patient. Land in the first circle, then fly to the second.",
+  v2Next: 'Good. Now take off again, and land in the second circle.',
+  v3: 'Level three. The safe ground is small, and there are cracks around it. Stay inside the circle.',
+  v4: "Level four. It's dark, so use your lights. They show you the ground just before you touch down.",
+  v5: 'Level five. The wind will push you the whole way down. Tilt into it, and keep the drift dial in the middle.',
+  v6: "Level six. You're carrying thirty-six tons of ore. The ship is slow to stop, so brake early.",
+  v7: "Level seven. Land on top of the peak. If you miss it, it's a long way down.",
+  v8: "Level eight. You have enough fuel for one good try. Don't waste any of it.",
+  v9: 'Level nine. Everything falls fast on this world. Start braking much earlier than you normally would.',
+  v10: 'Level ten. Come down between the walls of the canyon, and stay away from the sides.',
+  v11: "Level eleven. It's dark, and the wind keeps changing. From here on, I won't speak while you fly.",
+  v12: "Level twelve. Your speed and tilt dials don't work. Look outside, and trust your eyes.",
+  v13: "Level thirteen. This is the Hauler. It's heavy, and slow to turn. Plan every move early.",
+  v14: "Level fourteen. You won't see the ground until you're just above it. Trust your instruments.",
+  v15: 'Level fifteen. The engine keeps cutting out for a moment. Come down slowly, and leave yourself some room.',
+  v16: 'Level sixteen. Land, pick up thirty-six tons of ore, and climb home before the fuel runs out.',
+  v16Up: "The ore is on board. Now climb home, and don't waste any fuel.",
+  v17: "Level seventeen. Land on the ledge beside the cliff. The wind won't make it easy.",
+  v18: 'Level eighteen. There are walls on both sides, dust everywhere, and strong gusts. Good luck.',
+  v19: "Level nineteen. The engine is failing, the dials are dead, and you're low on fuel. Land on the peak.",
+  v20: 'Level twenty. This is the expert exam. Land a fully loaded Hauler, at night, in strong wind. Show me what you can do.',
+
   // The mothership.
   freeHer: "This is free flight, and you've left the dock. Press Tab to choose where to go. I'll only speak up if something goes wrong.",
   h1: 'Lesson one: steering. The station is your target. Use A, D and the arrow keys to put your crosshair on the circle.',
@@ -173,11 +204,14 @@ export interface Part<S> {
   warns?: readonly Warning<S>[];
   /** What is wrong elsewhere, and right in this part. */
   quiet?: readonly LineId[];
+  /** In a level: the circle to land in (null: none), a full hold from here on, and what ends the flight in this part. */
+  at?: { x: number; z: number; r: number } | null; full?: boolean;
+  fails?(s: S): LineId | null;
 }
 /** `or`: the other way to say it, for the next time; without one it is said once. */
 export interface Warning<S> { line: LineId; or?: LineId; when(s: S): boolean }
-/** Where a flight begins. `up`: m over the ground, or null on it; `aside`: m beside the landing zone; `mark`: m to the light. */
-export interface LanderFrom { world: string; up: number | null; aside: number; mark: number | null; full: boolean; fuel: number }
+/** Where a flight begins. `up`: m over the ground, or null on it; `aside`: m beside the landing zone; `mark`: m to the light; `at`: this very place instead. */
+export interface LanderFrom { world: string; up: number | null; aside: number; mark: number | null; full: boolean; fuel: number; at?: { x: number; z: number } }
 /** `free`: km from `by`, still against it but for `closing` km/s towards it; else at the dock. */
 export interface HerFrom { by: string; free: { km: number; closing: number } | null; target: string }
 export interface Leg<S, F> { from: F; parts: readonly Part<S>[]; /** It has to be begun again, and what is said then. */ fails(s: S): LineId | null }

@@ -51,7 +51,9 @@ import { kitNow, onKit, setKit } from './people/kitNow';
 import { bustPictures } from './people/bust';
 import { InstructorView } from './game/instructorView';
 import { Simulator } from './game/simulator';
-import { passedCard, SeatScreen } from './game/simulatorScreen';
+import { LEVELS } from './data/levels';
+import { badgeOf, bestOf, better, earned } from './game/levelScore';
+import { passedCard, scoredCard, SeatScreen } from './game/simulatorScreen';
 import { LESSONS, LICENCE_CR, type SimShip } from './data/lessons';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -532,6 +534,7 @@ const noMenu = () => {
   menu.hidden = true;
   menu.classList.remove('clear');
 };
+const LEVEL_PICTURES = `${import.meta.env.BASE_URL}sim/levels/`;
 const simulator: Simulator = new Simulator({
   root: app, view: instructorView, space, read: readPlanet, planets: () => planetIds, help: () => session.pilotHelp,
   wire: (s) => {
@@ -570,12 +573,26 @@ const simulator: Simulator = new Simulator({
       { name: 'Fly it again', go: () => void simulator.start(l.ship, l) }, { name: 'Back to the room', go: () => void standUp() },
     ]);
   },
+  scored: (l, now, before, badge) => {
+    const worn = badgeOf(session.memory);
+    // The best one is new: somebody at the station has a word to say about it.
+    if (badge !== null && worn > session.memory.get('did.badge')) {
+      session.memory.set('did.badge', worn, session.mothership.time);
+      session.saveNow();
+    }
+    const next = LEVELS.find((k) => k.n === l.n + 1);
+    scoredCard(menu, l, now, before, badge, `${LEVEL_PICTURES}${l.id}.jpg`, better(now, before), [
+      ...(next ? [{ name: `Next: ${next.n}. ${next.name}`, go: () => void simulator.start('lander', next) }] : []),
+      { name: 'Fly it again', go: () => void simulator.start('lander', l) }, { name: 'Back to the list', go: () => void standUp().then(() => bay && quickList('simLander')) },
+    ]);
+  },
   failed: (why) => void standUp(why),
 });
 /** The list at one of its seats. */
 function openSeat(ship: SimShip): void {
   const s = new SeatScreen(menu, ship, {
     passed: (l) => simulator.isPassed(l), licence: () => session.memory.get('sim.licence') > 0, worlds: planetIds, picture: (id) => drawnShip(id),
+    best: (l) => bestOf(session.memory, l), earned: (k) => earned(session.memory, k), pictures: LEVEL_PICTURES,
     advice: simulator.advice, voice: simulator.voice,
     switched() {
       if (this.advice !== simulator.advice) simulator.advise(this.advice);
@@ -589,7 +606,7 @@ function openSeat(ship: SimShip): void {
     void simulator.start(ship, what);
   };
   s.onBack = () => walkOn?.();
-  s.onLesson = sit;
+  s.onLesson = s.onLevel = sit;
   s.onFree = sit;
 }
 const drawnShip = (id: ShipId): string => pictureOfShip({ n: 0, id, parts: NO_PARTS(), wrecked: false });

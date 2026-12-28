@@ -21,6 +21,8 @@ export function steerJets(s: Readonly<{ f: number; r: number; y: number }>): [nu
   return [Math.max(0, -s.f), Math.max(0, s.f), Math.max(s.r, turn), Math.max(-s.r, turn)];
 }
 const JET_FADE = 0.4; // s a shuttle jet takes to die away
+/** Points round a level's circle. */
+const AROUND = 72;
 const PUFFS = 36, PILLARS = 6, PLACE = { target: 0x7ff3ff, base: 0x4fd27a, zone: 0xffd27a } as const;
 
 /**
@@ -39,6 +41,8 @@ export class FlightView {
   private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly shade: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly under = new THREE.Group();
+  /** The circle of a simulator's level, and the ring round its middle third, laid over the ground. */
+  private readonly circle: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly pillars: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly marks: THREE.Group[] = [];
   private readonly puffs: { s: THREE.Sprite; x: number; y: number; z: number; vx: number; vz: number; age: number; life: number }[] = [];
@@ -83,6 +87,16 @@ export class FlightView {
     this.under.add(this.shade, this.ring);
     this.under.rotation.order = 'YXZ';
     add(this.under, 'flight-ring');
+    const lines = new THREE.BufferGeometry(), at0 = new Float32Array(2 * AROUND * 2 * 3), faces: number[] = [];
+    for (let k = 0; k < 2; k++) for (let i = 0; i < AROUND; i++) {
+      const o = (k * AROUND + i) * 2, n = (k * AROUND + ((i + 1) % AROUND)) * 2;
+      faces.push(o, n, o + 1, n, n + 1, o + 1);
+    }
+    lines.setAttribute('position', new THREE.BufferAttribute(at0, 3));
+    lines.setIndex(faces);
+    this.circle = new THREE.Mesh(lines, basic(PLACE.target, 0.8));
+    this.circle.frustumCulled = false;
+    add(this.circle, 'flight-circle');
     for (let i = 0; i < PILLARS; i++) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 200, 8, 1, true), basic(PLACE.target, 0.3));
       p.position.y = 100;
@@ -136,6 +150,19 @@ export class FlightView {
   }
   private wide = 1;
 
+  /** Lays a level's circle over the ground at a place, or takes it away. */
+  setCircle(c: { x: number; z: number; r: number } | null, floor: (x: number, z: number) => number): void {
+    this.circle.visible = !!c;
+    if (!c) return;
+    const p = this.circle.geometry.getAttribute('position') as THREE.BufferAttribute, wide = Math.max(0.3, c.r * 0.05);
+    this.circle.position.set(c.x, floor(c.x, c.z), c.z);
+    for (let k = 0; k < 2; k++) for (let i = 0; i < AROUND; i++) for (let j = 0; j < 2; j++) {
+      const a = (i / AROUND) * Math.PI * 2, r = k ? c.r / 3 - j * wide * 0.5 : c.r - j * wide, x = Math.cos(a) * r, z = Math.sin(a) * r;
+      p.setXYZ((k * AROUND + i) * 2 + j, x, floor(c.x + x, c.z + z) - this.circle.position.y + 0.2, z);
+    }
+    p.needsUpdate = true;
+  }
+
   /** Fires the small jets for what the ship's spins are doing (Flight.steer); after update, which sets the flame. */
   showJets(steer: Readonly<{ f: number; r: number; y: number }>, t: number): void {
     this.jets.visible = this.aloft;
@@ -173,7 +200,7 @@ export class FlightView {
 
   /** The shaders are compiled: everything not in use goes out of sight. */
   warmed(): void {
-    this.under.visible = this.flame.visible = this.jets.visible = false;
+    this.under.visible = this.circle.visible = this.flame.visible = this.jets.visible = false;
     for (const p of this.pillars) p.visible = false;
     for (const p of this.puffs) p.s.visible = false;
     for (const m of this.marks) m.visible = false;
@@ -211,7 +238,7 @@ export class FlightView {
       const y = f.pose.y - v.height, near = Math.max(0, 1 - v.height / 90);
       this.under.position.set(f.pose.x, y + 0.25, f.pose.z);
       this.under.rotation.set(-f.plane.z, f.pose.yaw, -f.plane.x);
-      this.ring.material.color.setHex(GRADE[v.verdict]);
+      this.ring.material.color.setHex(v.dead ? 0xaab4c4 : GRADE[v.verdict]);
       this.ring.material.opacity = 0.35 + 0.5 * near;
       this.shade.material.opacity = 0.5 * near * near;
       this.ring.scale.setScalar(this.wide * (1 + v.height * 0.03));
@@ -265,7 +292,7 @@ export class FlightView {
   }
 
   dispose(): void {
-    for (const o of [this.under, ...this.pillars, ...this.marks, ...this.wrecks, this.pod, this.hose, ...this.puffs.map((p) => p.s)]) {
+    for (const o of [this.under, this.circle, ...this.pillars, ...this.marks, ...this.wrecks, this.pod, this.hose, ...this.puffs.map((p) => p.s)]) {
       this.remove(o);
       o.traverse((c) => {
         if (!(c instanceof THREE.Mesh || c instanceof THREE.Sprite)) return;

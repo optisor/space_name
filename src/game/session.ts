@@ -24,6 +24,8 @@ import { realSky, shiftForParent } from '../sky/realSky';
 import type { StarSystem } from '../sky/system';
 import { Voyage } from '../space/voyage';
 import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
+import { coughAt } from '../data/levels';
+import { badgeOf } from './levelScore';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
 import type { Frost, Plume } from '../render/spaceView';
@@ -336,6 +338,10 @@ export interface SimHooks {
   still: boolean;
   /** The keys that do anything besides flying. */
   keys: ReadonlySet<Action>;
+  /** In a level: its own wind (m/s² on an empty Basic lander at the strongest; `steady`: hardly a gust), dead dials, and an engine that cuts out. */
+  wind: { push: number; steady: boolean } | null;
+  dead: boolean;
+  coughs: boolean;
   crashed(t: Touch): void;
   landed(t: Touch): void;
   away(): void;
@@ -1474,8 +1480,12 @@ export class GameSession {
     if (this.landerModel) setLegs(this.landerModel, bent);
   }
   /** In the simulator: another flight begins, whole, over or on a place (simulator design). */
-  simPut(o: { x: number; z: number; yaw: number; up: number | null; fuel: number; mark: { x: number; z: number } | null }): void {
+  simPut(o: { x: number; z: number; yaw: number; up: number | null; fuel: number; mark: { x: number; z: number } | null; sky?: { hour: number; weather: WeatherId | null } }): void {
     this.autoOff();
+    if (o.sky) {
+      this.debugSkyHour(o.sky.hour);
+      this.debugWeather(o.sky.weather);
+    }
     this.choosing = false;
     this.aboard = true;
     this.muleAboard = true;
@@ -1495,6 +1505,12 @@ export class GameSession {
     this.followShip();
     this.showAboard(true);
     this.placeShip(1);
+  }
+
+  /** In the simulator: the circle to land in, on the ground, and where the arrow points; null: none. */
+  simCircle(c: { x: number; z: number; r: number } | null): void {
+    this.flightScene?.setCircle(c, this.heightNow);
+    if (c) this.ship.leg = { kind: 'descent', x: c.x, z: c.z };
   }
 
   /** The planet open now. */
@@ -2832,6 +2848,7 @@ export class GameSession {
   /** After any change of kit: the walker's numbers, the tank's size, the load and the tool in hand follow it. */
   private refreshKit(): void {
     moveKit(this.kit, this.walkKit);
+    this.kit.badge = badgeOf(this.memory);
     this.oxygen.setCapacity(this.kit.stats().airSeconds);
     this.loadKg = -1;
     this.packsStale = true;
@@ -4735,7 +4752,8 @@ export class GameSession {
     if (this.weather) this.weather.at(this.skyClock, w);
     else Object.assign(w, NO_WEATHER);
     // A world without weather keeps its steady breath of wind.
-    const g = type.wind * (this.weather ? w.wind : 1) * gustAt(this.clock);
+    const own = this.sim?.wind, gust = gustAt(this.clock);
+    const g = own ? (own.push / T.flight.wind) * (own.steady ? 0.85 + 0.15 * gust : gust) : type.wind * (this.weather ? w.wind : 1) * gust;
     this.blow.x = type.windDir[0] * g;
     this.blow.z = type.windDir[1] * g;
     const D = T.weather.devils, at = this.player;
@@ -4992,6 +5010,7 @@ export class GameSession {
       solid: (x, y, z) => this.flySolid(x, y, z),
       ground: (x, z, y) => this.flyGround(x, z, y),
       cargoKg: () => this.sim?.cargoKg ?? this.lander.hold.kg(), help: () => this.sim?.help ?? tradeOf(this.crew.you?.id, 'pilot', 0),
+      dead: () => !!this.sim?.dead,
       clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && (this.aboard || Math.hypot(this.player.x - x, this.player.z - z) > 9) && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
@@ -5083,7 +5102,8 @@ export class GameSession {
     k.right = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
     k.left = (held.has('hands') ? 1 : 0) - (held.has('board') ? 1 : 0);
     if (f.up) this.windAt(f.flight.x, f.flight.z, this.flyHost.wind);
-    f.step(dt, this.autoKeys(k), seated || (this.auto !== null && this.aboard));
+    const keys = this.autoKeys(k), cut = this.sim?.coughs && f.up && coughAt(this.clock);
+    f.step(dt, cut ? { ...keys, engine: false } : keys, seated || (this.auto !== null && this.aboard));
     this.lander.here = f.here;
     if (f.up) this.followShip();
     if (this.aboard || !held.has('board') || !f.atLeg(pl)) return;
@@ -6541,7 +6561,7 @@ export class GameSession {
 
   /** One marker per body: lying where they fell (the chest point stored, less the chest height), with its beacon. */
   private drawBodies(): void {
-    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: b.kit.look(), onMule: b.onMule })), this.muleModel?.bed ?? null);
+    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: { ...b.kit.look(), badge: badgeOf(this.memory) }, onMule: b.onMule })), this.muleModel?.bed ?? null);
   }
 
   /**

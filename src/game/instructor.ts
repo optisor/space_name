@@ -59,9 +59,9 @@ export class Instructor<S> {
   see(dt: number, s: S): void {
     if (this.passed || this.failed) return;
     this.clock += dt;
-    this.failed = this.leg?.fails(s) ?? null;
-    if (this.failed) return this.say(this.failed, true);
     const p = this.now;
+    this.failed = this.leg?.fails(s) ?? p?.fails?.(s) ?? null;
+    if (this.failed) return this.say(this.failed, true);
     if (p) {
       this.held = p.done(s) ? this.held + dt : 0;
       if (this.held > (p.hold ?? 0)) return this.next();

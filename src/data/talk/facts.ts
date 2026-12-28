@@ -6,6 +6,7 @@ export const DID = {
   'did.wreck': 'shuttles broken up', 'did.death': 'people of yours who died', 'did.hurt': 'times somebody of yours was hurt',
   'did.sold': 'cr all sales brought', 'did.sale': 'cr the best single sale brought',
   'did.done': 'work from the board handed over', 'did.late': 'of that, too late', 'did.dropped': 'work given up', 'did.rescue': 'stranded miners brought home by work from the board',
+  'did.badge': 'the best badge from the simulator\'s levels, 1 to 4',
   'did.ship': 'shuttles bought', 'did.slept': 'nights slept in your room', 'did.hired': 'people hired', 'did.healed': 'people mended at the clinic',
   'did.food': 'baskets from the gardens', 'did.fixed': 'things brought to the machine deck', 'did.class': 'worlds the class heard about', 'did.vote': 'votes at the council', 'did.tax': 'cr of sales tax paid', 'did.deal': 'loads sold past the law', 'did.caught': 'times the watch caught you', 'did.show': 'evenings at the theatre', 'did.bath': 'hours at the baths',
   'on.moon': 'you landed on a calm moon', 'on.ice': 'on an ice moon', 'on.asteroid': 'on an asteroid', 'on.storm': 'on a storm world', 'on.giant': 'on a giant',

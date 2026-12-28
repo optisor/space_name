@@ -483,6 +483,30 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .sim-card b { padding: 4px 10px 0; font-size: 15px; }
 #menu .sim-card span { padding: 0 10px; font-size: 13px; color: #a9b0c2; }
 #menu .sim-card em { position: absolute; right: 7px; top: 7px; padding: 2px 8px; font-size: 12px; font-style: normal; font-weight: 700; color: #06131a; background: #4fd27a; border-radius: 6px; }
+#menu .sim h3 small { margin-left: 8px; color: #a9b0c2; font-size: 13px; font-weight: 400; }
+#menu .sim-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+#menu .sim-card small { padding: 0 10px; font-size: 12px; color: #7fc8e6; }
+#menu .sim-card u { display: flex; flex-direction: column; margin-top: auto; padding: 2px 10px 0; text-decoration: none; }
+#menu .sim-card u small { padding: 0; color: #a9b0c2; }
+#menu .sim-stars { font-style: normal; font-size: 20px; line-height: 1.2; }
+#menu .sim-card .sim-stars b, #menu .sim-stars b { padding: 0; font-size: inherit; color: #3a4255; }
+#menu .sim-card .sim-stars b.on, #menu .sim-stars b.on { color: #ffd24a; }
+#menu .sim-rank { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; padding-left: 8px; border-left: 4px solid var(--c); }
+#menu .sim-rank b { font-size: 17px; }
+#menu .sim-rank small { color: #a9b0c2; }
+.sim-badge { flex: none; width: 34px; height: 38px; }
+#menu .sim-shut { opacity: 0.45; filter: grayscale(1); }
+#menu .sim-shut .sim-card { cursor: default; }
+#menu .sim-shut .sim-card:hover { border-color: #262c3d; }
+#menu .sim-scored img { display: block; width: 100%; aspect-ratio: 16 / 7; object-fit: cover; margin-bottom: 12px; border-radius: 8px; }
+#menu .sim-scored h2, #menu .sim-scored p { margin: 0 0 4px; }
+#menu .sim-scored .sim-stars { font-size: 38px; }
+#menu .sim-scored ul { margin: 4px 0 10px; padding: 0; list-style: none; color: #7f889c; }
+#menu .sim-scored li.ok { color: #ffd24a; }
+#menu .sim-scored .best { color: #4fd27a; font-weight: 600; }
+#menu .sim-won { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px; background: #171b28; border-radius: 8px; }
+#menu .sim-won b { display: block; }
+.flight.dead .flight-dial { opacity: 0.45; }
 #menu .sim-free { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 #menu .sim-free p { margin: 0; }
 #menu .sim-free > div { flex: 1; min-width: 0; }

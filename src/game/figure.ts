@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS, type ItemId } from '../data/items';
+import { RANKS } from '../data/levels';
 import { TUNING as T } from '../data/tuning';
 import { BELT, type Look, type SlotId } from './equipment';
 import type { ArmJoints, Joints, LegJoints } from './figurePose';
@@ -87,6 +88,13 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   plates.push({ o: part(new THREE.BoxGeometry(0.16 * k, 0.12, 0.06), trim, torso, 0, 0.32, -0.17 * k), bone: BONES.spine3, fit: 'front' });
   if (s.bands) for (const y of [0.12, 0.42]) plates.push({ o: part(new THREE.CylinderGeometry(0.17 * k + 0.004, 0.17 * k + 0.004, 0.03, 12), trim, torso, 0, y, 0), bone: y < 0.2 ? BONES.spine2 : BONES.spine3, fit: 'round' });
   if (s.armour) plates.push({ o: part(new THREE.BoxGeometry(0.34 * k, 0.3, 0.06), trim, torso, 0, 0.3, -0.17 * k), bone: BONES.spine3, fit: 'front' });
+  // The simulator's badge, on the left of the chest over the plates: a tile in its rank's colour, a white bar for each rank.
+  if (look.badge && look.suit) {
+    const o = part(new THREE.BoxGeometry(0.075, 0.09, 0.04), m.get(RANKS[look.badge - 1].colour, { rough: 0.5 }), torso, -0.085, 0.42, -0.19 * k);
+    o.name = 'badge';
+    for (let i = 0; i < look.badge; i++) part(new THREE.BoxGeometry(0.05, 0.009, 0.006), m.get(0xffffff), o, 0, -0.03 + i * 0.019, -0.022);
+    plates.push({ o, bone: BONES.spine3, fit: 'front' });
+  }
   plates.push({ o: part(new THREE.CylinderGeometry(0.11, 0.12, 0.05, 12), trim, torso, 0, 0.56, 0), bone: BONES.spine3 });
   const head = new THREE.Group();
   head.position.y = 0.7;
