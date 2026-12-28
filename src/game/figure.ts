@@ -90,9 +90,10 @@ export function buildFigure(look: Look, m: ModelMaterials, kit: Kit | null = kit
   if (s.armour) plates.push({ o: part(new THREE.BoxGeometry(0.34 * k, 0.3, 0.06), trim, torso, 0, 0.3, -0.17 * k), bone: BONES.spine3, fit: 'front' });
   // The simulator's badge, on the left of the chest over the plates: a tile in its rank's colour, a white bar for each rank.
   if (look.badge && look.suit) {
-    const o = part(new THREE.BoxGeometry(0.075, 0.09, 0.04), m.get(RANKS[look.badge - 1].colour, { rough: 0.5 }), torso, -0.085, 0.42, -0.19 * k);
+    // Deep enough to stand out of the miner's chest armour.
+    const deep = s.armour ? 0.1 : 0.04, o = part(new THREE.BoxGeometry(0.075, 0.09, deep), m.get(RANKS[look.badge - 1].colour, { rough: 0.5 }), torso, -0.085, s.armour ? 0.38 : 0.42, -0.19 * k);
     o.name = 'badge';
-    for (let i = 0; i < look.badge; i++) part(new THREE.BoxGeometry(0.05, 0.009, 0.006), m.get(0xffffff), o, 0, -0.03 + i * 0.019, -0.022);
+    for (let i = 0; i < look.badge; i++) part(new THREE.BoxGeometry(0.05, 0.009, 0.006), m.get(0xffffff), o, 0, -0.03 + i * 0.019, -deep / 2 - 0.002);
     plates.push({ o, bone: BONES.spine3, fit: 'front' });
   }
   plates.push({ o: part(new THREE.CylinderGeometry(0.11, 0.12, 0.05, 12), trim, torso, 0, 0.56, 0), bone: BONES.spine3 });

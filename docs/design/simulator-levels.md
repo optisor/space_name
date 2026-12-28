@@ -99,3 +99,13 @@ lies are set by flying each level when it is built.
 3. Levels 11 to 15: night with wind, dead dials, the Hauler, dust, the engine's cuts.
 4. Levels 16 to 20.
 5. The badge.
+
+## As built (2026-12-29)
+
+- Every circle was measured on the real ground of its world: its middle third can be landed in everywhere, so three stars
+  can be had on all twenty. The circle and the ring round its middle are drawn on the ground.
+- The levels begin 150 m up (170 m in level 7) and 60 m beside the circle.
+- Fuel for the short ones: level 8 21% of the tank, 16 54%, 19 13%. The autopilot needs about 14%, 41% and 6%.
+- The engine of levels 15 and 19 cuts out for 0.45 s every 4.5 s.
+- Down again in the circle it has just taken off from (levels 2 and 16) counts for nothing.
+- Juno, in the bar, has the word about a new badge.
