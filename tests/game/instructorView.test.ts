@@ -79,7 +79,7 @@ describe('the keys, before the first lesson', () => {
     const v = new InstructorView(document.body, 'sim/'), card = v.root.querySelector<HTMLElement>('.sim-keys')!;
     v.keys(KEY_ROWS.lander);
     v.keyRow(1);
-    expect([card.hidden, card.querySelectorAll('.sim-key').length, card.querySelector('.now')!.textContent]).toEqual([false, KEY_ROWS.lander.length, 'WSADLean forward, back, left, right']);
+    expect([card.hidden, card.querySelectorAll('.sim-key').length, card.querySelector('.now')!.textContent]).toEqual([false, KEY_ROWS.lander.length, 'WSADTilt forward, back, left, right']);
     expect([v.key('KeyW', true), v.key('KeyM', true)]).toEqual([true, false]);
     expect(card.querySelector('.down')!.textContent).toBe('W');
     v.key('KeyW', false);

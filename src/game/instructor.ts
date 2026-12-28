@@ -7,8 +7,11 @@ import { enginePush, type Touch } from './flight';
 import type { Flying } from './flying';
 import { TUNING as T } from '../data/tuning';
 
-/** s between the same warning twice, between any two, and without progress before a reminder. */
-export const SAY = { same: 6, any: 2.5, stuck: 20 } as const;
+/**
+ * s before a warning is said again, between any two, and without progress before a hint; `same` and `stuck` double each
+ * time. After `calm` s without it a warning is new again.
+ */
+export const SAY = { same: 8, any: 2.5, stuck: 20, calm: 30 } as const;
 /** A line to say now; an urgent one breaks in on another. */
 export interface Said { line: LineId; urgent: boolean }
 
@@ -27,10 +30,14 @@ export class Instructor<S> {
   private readonly out: Said[] = [];
   private clock = 0;
   private lastAny = -Infinity;
-  private readonly last = new Map<LineId, number>();
+  /** By warning: when it was last said, when it last held, and how often it was said. */
+  private readonly told = new Map<LineId, { at: number; held: number; n: number }>();
   /** The least there was left to do, and s since it was that much less. */
   private least = Infinity;
   private stuck = 0;
+  /** Hints given in this part, and the last of them. */
+  private hints = 0;
+  private hinted: LineId | null = null;
 
   constructor(private readonly leg: Leg<S, unknown> | null, private readonly warns: readonly Warning<S>[], opens?: LineId) {
     const first = opens ?? leg?.parts[0].say;
@@ -64,25 +71,45 @@ export class Instructor<S> {
     if (this.least === Infinity || left < this.least - Math.abs(this.least) * 0.03 || this.held > 0) {
       this.least = left;
       this.stuck = 0;
-    } else if ((this.stuck += dt) >= SAY.stuck) this.say(p.help);
+    } else if ((this.stuck += dt) >= SAY.stuck * 2 ** this.hints) this.hint(p, s, left);
+  }
+  /** The first hint that fits and was not the last one: the same words never come twice in a row. */
+  private hint(p: Part<S>, s: S, left: number): void {
+    const fit = p.help.filter((h) => typeof h === 'string' || h.when(s)).map((h) => (typeof h === 'string' ? h : h.line)).find((l) => l !== this.hinted);
+    if (!fit) return;
+    this.hints++;
+    this.hinted = fit;
+    // From here on, getting nearer than now is progress.
+    this.least = left;
+    this.say(fit);
   }
 
   private next(): void {
     this.part++;
     this.held = 0;
     this.least = Infinity;
+    this.hints = 0;
+    this.hinted = null;
     if (this.now) this.say(this.now.say);
     else this.passed = true;
   }
 
   /** The worst of what goes wrong now, if it is time to say it. */
   private warn(s: S): boolean {
-    for (const w of [...this.warns, ...(this.now?.warns ?? [])]) {
-      if (!w.when(s)) continue;
-      // Of two at once the worse one is said, and the other waits.
-      if (this.clock - (this.last.get(w.line) ?? -Infinity) < SAY.same || this.clock - this.lastAny < SAY.any) return true;
-      this.last.set(w.line, this.lastAny = this.clock);
-      this.say(w.line, true);
+    const p = this.now;
+    for (const w of [...this.warns, ...(p?.warns ?? [])]) {
+      if (p?.quiet?.includes(w.line) || !w.when(s)) continue;
+      const t = this.told.get(w.line) ?? { at: -Infinity, held: -Infinity, n: 0 };
+      if (this.clock - t.held > SAY.calm) t.n = 0;
+      t.held = this.clock;
+      this.told.set(w.line, t);
+      // Of two at once the worse one is said, and the other waits; but not for one that has had its say.
+      const since = this.clock - t.at;
+      if (t.n && since >= SAY.same && (!w.or || since < SAY.same * 2 ** (t.n - 1))) continue;
+      if ((t.n && since < SAY.same) || this.clock - this.lastAny < SAY.any) return true;
+      this.say(t.n % 2 ? w.or! : w.line, true);
+      t.n++;
+      t.at = this.lastAny = this.clock;
       return true;
     }
     return false;

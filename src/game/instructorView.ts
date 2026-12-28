@@ -86,13 +86,13 @@ export class InstructorView {
     this.card.hidden = !rows;
     this.card.replaceChildren();
     if (!rows) return;
-    el('h3', '', this.card, 'The keys');
+    el('h3', '', this.card, 'Controls');
     for (const r of rows) {
       const row = el('div', 'sim-key', this.card), caps = el('span', '', row);
       r.caps.forEach((c, i) => (el('kbd', '', caps, c).dataset.code = r.codes[i]));
       el('span', '', row, r.what);
     }
-    el('p', '', this.card, 'Try them: nothing moves yet · Enter: skip');
+    el('p', '', this.card, "Try them: the ship won't move yet · Enter: skip");
   }
   /** The row spoken of now. */
   keyRow(n: number): void {

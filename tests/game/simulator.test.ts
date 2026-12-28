@@ -75,12 +75,38 @@ describe('the lander\'s lessons', () => {
       const r = flyLeg(l, n, () => IDLE, 60);
       expect(r.passed).toBe(false);
       // On the ground he is told again how to begin; falling, that he is too fast.
-      expect(r.said).toContain(l.legs[n].from.up === null ? l.legs[n].parts[0].help : 'sink');
+      expect(r.said).toContain(l.legs[n].from.up === null ? l.legs[n].parts[0].help[0] : 'sink');
     });
   });
   it('says so when you leave the land instead of climbing', () => {
     const r = flyLeg(LANDER_LESSONS[3], 0, (f) => ({ ...IDLE, engine: f.flight.vy < 1, forward: f.flight.tiltF < 0.7 ? 1 : 0 }), 600);
     expect([r.passed, r.failed]).toEqual([false, 'edge']);
+  });
+});
+
+describe('one who gets nowhere', () => {
+  const hover = (f: Flying, h: number) => f.flight.vy < Math.max(-2, Math.min(3, (h - f.view.height) * 0.4));
+  /** Two minutes of the second lesson, flown badly. */
+  const SLOW: Record<string, Pilot> = {
+    'hovers and goes nowhere': (f) => ({ ...IDLE, engine: hover(f, 25) }),
+    'flies past the light, back and forth': (f) => {
+      const d = Math.sign(f.flight.z - (Z - 150));
+      return { ...IDLE, engine: hover(f, 25), forward: f.flight.tiltF * d < 0.3 ? d : 0 };
+    },
+    'flies on and on': (f) => ({ ...IDLE, engine: hover(f, 25), forward: f.flight.tiltF < 0.2 ? 1 : 0 }),
+  };
+  for (const [name, pilot] of Object.entries(SLOW)) it(`${name}: never hears the same words twice in a row, nor much at all`, () => {
+    const { said } = flyLeg(LANDER_LESSONS[1], 0, pilot, 120);
+    expect(said.filter((l, k) => l === said[k - 1]), said.join(' ')).toEqual([]);
+    expect(said.length, said.join(' ')).toBeLessThan(10);
+  });
+  it('is not told off for flying sideways on the way to the light, but for being low', () => {
+    const i = new Instructor(LANDER_LESSONS[1].legs[0], LANDER_WARNS), s: LanderSeen = { ...newLanderSeen(), up: true, height: 25, far: 150, brakes: 3 };
+    i.see(DT, s);
+    i.see(DT, s);
+    i.take();
+    i.see(DT, { ...s, height: 9, climb: -1, side: 8 });
+    expect(i.take().map((o) => o.line)).toEqual(['l2Low']);
   });
 });
 
@@ -96,14 +122,29 @@ describe('what goes wrong in the lander', () => {
     ['sink', { height: 20, climb: -15 }], ['side', { height: 10, side: 4 }], ['tilt', { height: 5, tilt: 18 }], ['over', { height: 300, tilt: 55 }], ['steep', { height: 12, slope: 28 }], ['tankLow', { fuel: 0.1 }], ['tankOut', { fuel: 0 }],
   ])('%s', (line, s) => expect(hears(over(s))).toEqual([line]));
   it('is quiet when all is well', () => expect(hears(over({ height: 8, climb: -2, side: 1, tilt: 5, slope: 6 }))).toEqual([]));
-  it('says the same again after six seconds, not before', () => {
-    const i = new Instructor<LanderSeen>(null, LANDER_WARNS, 'freeLander'), at: number[] = [];
-    i.take();
-    for (let t = 0; t < 13; t += 0.1) {
-      i.see(0.1, over({ height: 20, climb: -15 }));
-      if (i.take().length) at.push(Math.round(t));
+  /** What is heard, and when, while it stays as `s` tells. */
+  const hearing = (i: Instructor<LanderSeen>, most: number, s: (t: number) => LanderSeen) => {
+    const at: [number, LineId][] = [];
+    for (let t = 0; t < most; t += 0.1) {
+      i.see(0.1, s(t));
+      for (const o of i.take()) at.push([Math.round(t), o.line]);
     }
-    expect(at).toEqual([0, 6, 12]);
+    return at;
+  };
+  const free = () => {
+    const i = new Instructor<LanderSeen>(null, LANDER_WARNS, 'freeLander');
+    i.take();
+    return i;
+  };
+  it('is said in other words the next time, and ever more seldom while it lasts', () => {
+    expect(hearing(free(), 60, () => over({ height: 20, climb: -15 }))).toEqual([[0, 'sink'], [8, 'sink2'], [24, 'sink'], [56, 'sink2']]);
+  });
+  it('is new again once it was well for a while', () => {
+    const h = hearing(free(), 60, (t) => over(t < 1 || t > 40 ? { height: 20, climb: -15 } : {}));
+    expect(h.slice(0, 2)).toEqual([[0, 'sink'], [40, 'sink']]);
+  });
+  it('low fuel is said once, and does not silence the rest', () => {
+    expect(hearing(free(), 40, (t) => over(t > 20 ? { fuel: 0.1, tilt: 55 } : { fuel: 0.1 })).slice(0, 2)).toEqual([[0, 'tankLow'], [20, 'over']]);
   });
   it('names what broke the ship', () => {
     const t = { down: 1, side: 0, tilt: 0, slope: 0, verdict: 'wreck' as const };
@@ -148,8 +189,15 @@ describe('the mothership\'s lessons', () => {
       const r = flyHer(l, () => NO_HANDS, 100);
       expect(r.passed).toBe(false);
       expect(r.said.length).toBeGreaterThan(1);
+      expect(r.said.filter((k, n) => k === r.said[n - 1]), r.said.join(' ')).toEqual([]);
     });
   }
+  it('says nothing of the worlds passed over while a target is chosen', () => {
+    const i = new Instructor(HER_LESSONS[1].legs[0], HER_WARNS);
+    i.take();
+    i.see(DT, { ...newHerSeen(), target: 'giant-1004', closing: -0.3, aim: 90 });
+    expect(i.take()).toEqual([]);
+  });
   it('saving fuel is not passed at full speed', () => {
     const fast = new Autopilot('fast'), r = flyHer(HER_LESSONS[4], (y) => fast.look(y));
     expect([r.passed, r.failed]).toEqual([false, 'h5Spent']);

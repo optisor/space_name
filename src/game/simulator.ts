@@ -290,7 +290,7 @@ export class Simulator {
     this.host.view.flash();
     this.host.view.say(line, true);
     // Without advice, too, it is said once what it was.
-    if (!this.advice) this.host.message('Crash. No effect: starting again', true);
+    if (!this.advice) this.host.message('You crashed. Starting again', true);
     this.soon(AGAIN, () => void this.begin());
   }
   private landed(t: Touch): void {
@@ -338,7 +338,7 @@ export class Simulator {
     view.goal(!p ? '' : p.hold && p.hold > 2 && i.held > 0 ? `${p.goal}: ${Math.floor(i.held)}` : p.goal);
     if (i.failed) {
       this.teach = null;
-      if (!this.advice) this.host.message('That did not count: starting again', true);
+      if (!this.advice) this.host.message('Not passed yet. Starting again', true);
       this.soon(AGAIN + 1.5, () => void this.begin());
     } else if (i.passed) this.pass();
   }

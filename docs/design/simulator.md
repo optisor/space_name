@@ -77,9 +77,12 @@ Beside the lessons there is flight with no goal at all.
 - **Advice off** (at the seat, in the Esc menu, or I while flying): no window and no voice. The goal stays as one line at
   the top, and lessons passed so count the same. The choice is kept.
 - The voice can be turned off by itself; the words stay.
-- What is said is never late: a warning cuts off what is being said, and the same warning comes again after 6 s at the
-  earliest.
-- The voice is recorded ahead and lies with the game as sound files (Kokoro, Apache 2.0, the voice of the storyboard), about 80
+- What is said is never late: a warning cuts off what is being said.
+- **Never the same words twice in a row** (asked for on 2026-12-28): while something stays wrong it is said again after 8 s
+  in other words, then after 16 s, 32 s and so on. Low fuel is said once. A hint after 20 s without progress fits what you are
+  doing (past the light, short of it, still drifting); the next needs 40 s, and there is none if only the same one fits.
+- The words are plain spoken English, in whole sentences.
+- The voice is recorded ahead and lies with the game as sound files (Kokoro, Apache 2.0, the voice of the storyboard), about 110
   lines. A sound that does not load leaves the words. A script makes them again from the list of lines.
 
 ## The licence
