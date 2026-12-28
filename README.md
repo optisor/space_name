@@ -218,7 +218,7 @@ price, as a showroom; choosing is done at the counter. The design is in
 
 **The flight simulator.** Straight across the street from the bay's door. Two seats, one for the lander and one for the
 mothership, with five lessons at each and free flight. An instructor made of light tells you what to do in a small window, with
-a voice; you can fly without the advice (at the seat, in the Esc menu, or I while flying). A crash in here does nothing: the flight
+a voice, and begins the first lesson at each seat with its keys, on a card where they light up as you press them; you can fly without the advice (at the seat, in the Esc menu, or I while flying). The picture is that of an old, coarse screen. A crash in here does nothing: the flight
 starts again. All ten lessons passed give you a pilot's licence, which hangs in your room, and 300 cr. The voice's lines are in
 `src/data/lessons.ts`; `scripts/simVoice.ts` lists them and takes over the recorded sounds.
 

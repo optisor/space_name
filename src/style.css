@@ -506,3 +506,20 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .sim-passed svg { display: block; width: 100%; margin-bottom: 14px; border-radius: 8px; }
 #menu .sim-passed h2 { color: #4fd27a; }
 #menu .sim-licence { padding: 10px 12px; font-size: 15px; color: #24333f; background: #f3ecd9; border-radius: 6px; }
+/* The simulator's picture is an old screen's: coarse, faded, in lines, darker round the edge, with a slow bar rolling down. */
+#app canvas.sim-old { image-rendering: pixelated; filter: saturate(0.5) contrast(1.12) brightness(1.08); }
+.sim-glass { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: repeating-linear-gradient(rgba(2, 10, 14, 0) 0 2px, rgba(2, 10, 14, 0.3) 2px 4px), radial-gradient(ellipse at center, rgba(70, 200, 210, 0.07) 55%, rgba(0, 8, 12, 0.72) 100%); box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.75); }
+.sim-glass.orbit { z-index: 2; }
+.sim-glass i { position: absolute; left: 0; right: 0; top: 0; height: 16%; background: linear-gradient(rgba(150, 240, 255, 0), rgba(150, 240, 255, 0.08), rgba(150, 240, 255, 0)); animation: sim-roll 7s linear infinite; }
+@keyframes sim-roll { from { transform: translateY(-100%); } to { transform: translateY(730%); } }
+@media (prefers-reduced-motion: reduce) { .sim-glass i { display: none; } }
+.sim-keys { position: absolute; display: grid; grid-template-columns: auto auto; left: 50%; bottom: 40px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: 94%; padding: 14px 20px 12px; background: rgba(8, 24, 34, 0.94); border: 1px solid #59d8ff; border-radius: 10px; }
+.sim-keys h3 { margin: 0 0 8px; font-size: 16px; color: #59d8ff; }
+.sim-keys[hidden] { display: none; }
+.sim-keys h3, .sim-keys p, .sim-key { grid-column: 1 / -1; }
+.sim-key { display: grid; grid-template-columns: subgrid; align-items: center; gap: 16px; padding: 5px 10px; font-size: 16px; font-weight: 600; border-radius: 7px; opacity: 0.6; }
+.sim-key.now { background: #14465a; opacity: 1; }
+.sim-key kbd { display: inline-block; box-sizing: border-box; min-width: 42px; margin-right: 6px; padding: 6px 9px; color: #e6f7ff; font: 700 16px 'Work Sans', system-ui, sans-serif; text-align: center; background: #262d38; border: 1px solid #5b6a7d; border-bottom: 4px solid #0a0d12; border-radius: 6px; }
+.sim-key kbd.tried { border-color: #4fd27a; }
+.sim-key kbd.down { color: #06131a; background: #59d8ff; border-bottom-width: 1px; transform: translateY(3px); }
+.sim-keys p { margin: 8px 0 0; font-size: 13px; color: #a9c3cf; }

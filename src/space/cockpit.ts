@@ -240,7 +240,7 @@ export class Cockpit {
     setText(this.to, `To ${called(to)}`);
     setText(l.far.value, far(Math.max(0, d - to.R)));
     setText(l.closing.value, speed(c.speed));
-    setText(l.pass.value, w.hit === to ? 'dead ahead' : far(near));
+    setText(l.pass.value, w.hit === to ? 'dead ahead' : near < Infinity ? far(near) : '–');
     l.pass.value.className = y.onCourse ? 'good' : 'off';
     setText(l.in.value, clock(w.at));
     setText(l.brake.value, c.brake < 0 ? 'now' : clock(c.brake));

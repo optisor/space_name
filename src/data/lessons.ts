@@ -12,6 +12,20 @@ export const LINES = {
   passed3: 'Passed. Ready for the next one.',
   licence: 'All ten lessons passed. You have your pilot\'s licence. It hangs in your room.',
 
+  // The keys, before the first lesson of each seat.
+  keys: 'First, the keys. Nothing moves yet, so try each one as I name it.',
+  keysEnd: 'Escape stops the flight and opens the menu. I switches my advice off and on. Now you fly.',
+  keyLift: 'Space is the engine. Hold it, and she pushes up, the way her top points.',
+  keyLean: 'W, S, A and D lean her: forward, back, left and right. She goes where she leans.',
+  keyTurn: 'Q and E turn her round, to the left and to the right.',
+  keySee: 'V changes the view: from outside, or from the seat. L switches the lights.',
+  keyNose: 'A and D turn her nose left and right. The up and down arrows turn it up and down.',
+  keyPush: 'W is the main engine. It pushes her the way her nose points. S brakes a little, with the small jets.',
+  keySlide: 'The left and right arrows slide her sideways. Space and C slide her up and down. Q and E roll her.',
+  keyFlip: 'F turns her tail first, to brake with the main engine.',
+  keyPick: 'Tab picks the next target. T makes time run faster.',
+  keyMore: 'V shows her from outside. H shows all the keys, at any time.',
+
   // The lander.
   freeLander: 'Free flight. Go where you like. I speak only when something goes wrong.',
   l1: 'Lesson one. Rise, and hold still. Space is the engine. Hold it to climb, let go to sink.',
@@ -272,3 +286,26 @@ export const HER_WARNS: readonly Warning<HerSeen>[] = [
   { line: 'herTankLow', when: (s) => s.fuel < 70 },
 ];
 export const LICENCE_CR = 300;
+
+/** Keys that belong together: what is written on them, what they do, their codes, and what is said of them. */
+export interface KeyRow { say: LineId; caps: readonly string[]; what: string; codes: readonly string[] }
+const END: KeyRow = { say: 'keysEnd', caps: ['Esc', 'I'], what: 'Menu · advice off or on', codes: ['Escape', 'KeyI'] };
+/** What the instructor goes through before the first lesson of each seat, while the ship stands still. */
+export const KEY_ROWS: Record<SimShip, readonly KeyRow[]> = {
+  lander: [
+    { say: 'keyLift', caps: ['Space'], what: 'Engine: hold to climb', codes: ['Space'] },
+    { say: 'keyLean', caps: ['W', 'S', 'A', 'D'], what: 'Lean forward, back, left, right', codes: ['KeyW', 'KeyS', 'KeyA', 'KeyD'] },
+    { say: 'keyTurn', caps: ['Q', 'E'], what: 'Turn left, right', codes: ['KeyQ', 'KeyE'] },
+    { say: 'keySee', caps: ['V', 'L'], what: 'View · lights', codes: ['KeyV', 'KeyL'] },
+    END,
+  ],
+  her: [
+    { say: 'keyNose', caps: ['A', 'D', '↑', '↓'], what: 'Turn the nose left, right, up, down', codes: ['KeyA', 'KeyD', 'ArrowUp', 'ArrowDown'] },
+    { say: 'keyPush', caps: ['W', 'S'], what: 'Main engine · brake a little', codes: ['KeyW', 'KeyS'] },
+    { say: 'keySlide', caps: ['←', '→', 'Space', 'C', 'Q', 'E'], what: 'Slide left, right, up, down · roll', codes: ['ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'KeyQ', 'KeyE'] },
+    { say: 'keyFlip', caps: ['F'], what: 'Turn tail first, to brake', codes: ['KeyF'] },
+    { say: 'keyPick', caps: ['Tab', 'T'], what: 'Next target · faster time', codes: ['Tab', 'KeyT'] },
+    { say: 'keyMore', caps: ['V', 'H'], what: 'Outside view · all keys', codes: ['KeyV', 'KeyH'] },
+    END,
+  ],
+};

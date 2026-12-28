@@ -17,7 +17,10 @@ nothing". The pictures and the questions are in [the storyboard](../storyboards/
 
 **Ruling:** free flight was picked alone, but a licence needs something to pass. So a lesson is a free flight with one goal.
 The instructor says the goal and how to reach it as you start, then lets you fly, and speaks again only when something
-goes wrong, when the next part of the goal begins, or when you get nowhere for 20 s. Nothing stops the ship to wait for you.
+goes wrong, when the next part of the goal begins, or when you get nowhere for 20 s. Nothing stops the ship to wait for you,
+but for one thing: the first lesson at each seat begins with its keys (asked for on 2026-12-28). The ship stands still, a card
+shows the keys in rows, and the instructor names each row and what it does. A key you press lights up on the card. Enter
+skips it; without advice, and after a crash or "Start again", it is left out.
 Beside the lessons there is flight with no goal at all.
 
 ## The room
@@ -32,6 +35,8 @@ Beside the lessons there is flight with no goal at all.
 ## Flying in it
 
 - The real cockpit, keys, dials, ships and worlds: what you learn is true outside.
+- **It looks like a simulator, not the real thing** (asked for on 2026-12-28): the picture is an old screen's, 400 lines high,
+  faded, with scan lines, dark edges and a slow bar rolling down. The instruments' and the instructor's words stay sharp.
 - **Nothing in it is real.** It does not touch the crew, ships, money, fuel, cargo, prices, contracts, memory or the clock of
   the journey, or anything on a world.
 - **A crash:** the picture goes red for a moment, the instructor says what was wrong (too fast down, sideways, tilted, or

@@ -57,6 +57,8 @@ export interface Seen { x: number; y: number; back: boolean }
  */
 export class SpaceView {
   readonly canvas: HTMLCanvasElement;
+  /** Lines of picture, fewer than the window has, as on the simulator's old screen; 0: sharp. */
+  lines = 0;
   readonly camera = new THREE.PerspectiveCamera(46, 1, 0.02, 200000);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -370,7 +372,7 @@ export class SpaceView {
   }
 
   private size(): void {
-    const el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = this.lines ? Math.min(1, this.lines / h) : Math.min(2, window.devicePixelRatio || 1);
     if (el.width === Math.floor(w * dpr) && el.height === Math.floor(h * dpr)) return;
     this.width = w;
     this.height = h;

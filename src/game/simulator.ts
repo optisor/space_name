@@ -1,6 +1,6 @@
 import type { Action } from '../data/keys';
 import {
-  HER_WARNS, LANDER_WARNS, LESSONS, type HerFrom, type HerLesson, type HerSeen, type LanderFrom, type LanderLesson, type LanderSeen, type Leg, type Lesson, type LineId, type SimShip,
+  HER_WARNS, KEY_ROWS, LANDER_WARNS, LESSONS, type HerFrom, type HerLesson, type HerSeen, type LanderFrom, type LanderLesson, type LanderSeen, type Leg, type Lesson, type LineId, type SimShip,
 } from '../data/lessons';
 import { herFrame, NO_STEPS } from '../data/prices';
 import { NO_PARTS, type ShipId } from '../data/ships';
@@ -17,6 +17,8 @@ import type { FreeFlight } from './simulatorScreen';
 
 /** s from a crash, or a flight that has to begin again, to its start; and from passing to the card. */
 export const AGAIN = 3, CARD = 3;
+/** Lines of picture on its screens: coarser than the real windows, and still enough to land by. */
+const PICTURE = 400;
 const FLY: ReadonlySet<Action> = new Set<Action>(['camera', 'lights']), FREE: ReadonlySet<Action> = new Set<Action>([...FLY, 'autoFast', 'autoSave']);
 /** Of what the session itself says, only this is true in here. */
 const SAYS = /^(Autopilot|The surveyed land|There is not enough fuel)/;
@@ -72,6 +74,9 @@ export class Simulator {
   /** s until what comes next, and what it is. */
   private then: { s: number; go: () => void } | null = null;
   private paused = false;
+  /** The keys are gone through first; then which row is spoken of (−1: before the first), and what follows. */
+  private keysFirst = false;
+  private brief: { n: number; go: () => void } | null = null;
   private token = 0;
   private last = 0;
   private readonly hooks: SimHooks = {
@@ -85,10 +90,12 @@ export class Simulator {
     host.view.advice = !host.get('sim.noAdvice');
     host.view.voice = !host.get('sim.noVoice');
     window.addEventListener('keydown', (e) => {
+      if (this.brief && !this.paused) return this.tried(e);
       if (e.code !== 'KeyI' || e.repeat || !this.ship || this.paused) return;
       this.advise(!host.view.advice);
       host.message(host.view.advice ? 'Advice on' : 'Advice off');
     });
+    window.addEventListener('keyup', (e) => this.brief && host.view.key(e.code, false));
   }
 
   get on(): boolean {
@@ -123,20 +130,26 @@ export class Simulator {
     this.leg = 0;
     this.paused = false;
     this.then = null;
+    // Each seat's first lesson begins with its keys.
+    this.keysFirst = this.lesson?.n === 1 && this.advice;
     if (first) this.loop();
     await this.begin(true);
   }
 
   /** The part of the lesson flown now, from its start; `opens`: the first time. */
   async begin(opens = false): Promise<void> {
-    const token = ++this.token;
+    const token = ++this.token, keys = this.keysFirst;
+    this.keysFirst = false;
     this.then = null;
     this.teach = null;
+    this.brief = null;
+    this.host.view.keys(null);
     this.host.view.goal('');
     if (opens) this.host.view.hush();
     try {
       if (this.ship === 'lander') await this.beginLander(opens, token);
       else this.beginHer(opens);
+      if (keys && token === this.token) this.explain();
     } catch (err) {
       if (token !== this.token) return;
       console.warn(err);
@@ -165,6 +178,7 @@ export class Simulator {
       j.ship.become(id, parts);
       s.takeJourney(j, h.planets());
       const z = p.meta.landingAreas[0];
+      s.scene.lines = PICTURE;
       await s.start(p, bytes, { x: z.x, z: z.z });
       if (token !== this.token) return;
       this.world = from.world;
@@ -172,6 +186,7 @@ export class Simulator {
       h.loading(null);
     } else s.hold(false);
     h.flies('lander');
+    h.view.screen(s.scene.canvas());
     const d = s.debugFlight(), p = (await h.read(from.world)).p, z = p.meta.landingAreas[0];
     if (token !== this.token) return;
     this.hooks.cargoKg = from.full ? d.ship.spec.holdKg : 0;
@@ -209,11 +224,58 @@ export class Simulator {
         refuse: (a) => (!this.lesson ? null : a === 'autoFast' || a === 'autoSave' ? 'No autopilot in a lesson: you fly' : a === 'tug' ? 'No tug in a lesson' : null),
       });
       space.view.setHull(1);
+      space.view.lines = PICTURE;
     } else placeHer(this.voyage, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
     this.her = newHerSeen();
     h.flies('her');
+    h.view.screen(space.view.canvas);
     space.fly();
     this.teach = { ship: 'her', i: new Instructor(leg, HER_WARNS, opens ? this.opening : 'onward') };
+  }
+
+  // ---------- the keys, before the first lesson ----------
+
+  /** The ship stands still while the instructor goes through the keys; the lesson begins after. */
+  private explain(): void {
+    const t = this.teach, ship = this.ship!;
+    if (!t) return;
+    this.teach = null;
+    if (ship === 'lander') this.hooks.still = true;
+    else this.host.space!.hold(true);
+    this.brief = {
+      n: -1,
+      go: () => {
+        this.brief = null;
+        this.host.view.keys(null);
+        this.host.view.hush();
+        if (ship === 'lander') this.hooks.still = false;
+        else this.host.space!.hold(false);
+        this.teach = t;
+      },
+    };
+    this.host.view.keys(KEY_ROWS[ship]);
+    this.host.view.say('keys', true);
+  }
+  private stepBrief(b: { n: number; go: () => void }): void {
+    const v = this.host.view, rows = KEY_ROWS[this.ship!];
+    if (!this.advice) return b.go();
+    if (v.speaks) return;
+    if (++b.n >= rows.length) return b.go();
+    v.keyRow(b.n);
+    v.say(rows[b.n].say, true);
+  }
+  /** A key while they are gone through: it lights up on the card, and moves nothing. */
+  private tried(e: KeyboardEvent): void {
+    // An Esc that just closed the menu is no new one.
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Enter') {
+      if (!e.repeat) this.brief!.go();
+    } else if (!this.host.view.key(e.code, true)) return;
+    e.preventDefault();
+    if (e.code === 'Escape' && !e.repeat) {
+      e.stopImmediatePropagation();
+      this.pause();
+    }
   }
 
   // ---------- what happens ----------
@@ -318,7 +380,7 @@ export class Simulator {
     this.paused = false;
     this.host.view.hold(false);
     if (this.ship === 'lander') this.session?.hold(false);
-    else this.host.space?.hold(false);
+    else this.host.space?.hold(!!this.brief);
   }
   /** Again from the start of the lesson, or of the free flight. */
   again(): void {
@@ -331,13 +393,17 @@ export class Simulator {
   async end(): Promise<void> {
     this.token++;
     const was = this.ship;
-    this.ship = this.lesson = this.teach = this.then = null;
+    this.ship = this.lesson = this.teach = this.then = this.brief = null;
+    this.keysFirst = false;
     this.paused = false;
     this.host.view.show(false);
     // Left from the pause menu, it was held: the next flight's instructor must not be.
     this.host.view.hold(false);
     this.host.loading(null);
-    if (was === 'her') this.host.space?.lend(null);
+    if (was === 'her' && this.host.space) {
+      this.host.space.view.lines = 0;
+      this.host.space.lend(null);
+    }
     this.voyage = null;
     this.world = null;
     this.with = '';
@@ -360,7 +426,8 @@ export class Simulator {
         const go = this.then.go;
         this.then = null;
         go();
-      } else this.look(dt);
+      } else if (this.brief) this.stepBrief(this.brief);
+      else this.look(dt);
     };
     requestAnimationFrame(step);
   }

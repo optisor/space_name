@@ -1,4 +1,4 @@
-import { LINES, type LineId } from '../data/lessons';
+import { LINES, type KeyRow, type LineId } from '../data/lessons';
 import type { FacePictures } from './faces';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, to: HTMLElement, text = ''): HTMLElementTagNameMap[K] => {
@@ -26,6 +26,10 @@ export class InstructorView {
   private readonly face: HTMLImageElement;
   private readonly words: HTMLElement;
   private readonly red: HTMLElement;
+  private readonly card: HTMLElement;
+  /** The glass of an old screen, over the picture and under the instruments; and the picture it is over. */
+  private readonly glass: HTMLElement;
+  private pictured: HTMLElement | null = null;
   private faces: FacePictures | null = null;
   private sound: HTMLAudioElement | null = null;
   private waiting: LineId | null = null;
@@ -49,13 +53,62 @@ export class InstructorView {
     const say = el('div', '', this.box);
     el('b', '', say, 'Instructor');
     this.words = el('p', '', say);
+    this.card = el('div', 'sim-keys', r);
+    this.card.hidden = true;
+    this.glass = parent.ownerDocument.createElement('div');
+    el('i', '', this.glass);
   }
 
   show(on: boolean, faces: FacePictures | null = this.faces): void {
     this.root.hidden = !on;
     this.faces = faces;
     this.face.hidden = !faces;
-    if (!on) this.hush();
+    if (on) return;
+    this.hush();
+    this.keys(null);
+    this.screen(null);
+  }
+
+  /** Makes a picture that of an old screen, until another or null is given. */
+  screen(canvas: HTMLElement | null): void {
+    if (this.pictured === canvas) return;
+    this.pictured?.classList.remove('sim-old');
+    this.glass.remove();
+    this.pictured = canvas;
+    if (!canvas) return;
+    canvas.classList.add('sim-old');
+    this.glass.className = canvas.classList.contains('orbit') ? 'sim-glass orbit' : 'sim-glass';
+    canvas.after(this.glass);
+  }
+
+  /** The keys, a row for each that belong together; null takes them away. */
+  keys(rows: readonly KeyRow[] | null): void {
+    this.card.hidden = !rows;
+    this.card.replaceChildren();
+    if (!rows) return;
+    el('h3', '', this.card, 'The keys');
+    for (const r of rows) {
+      const row = el('div', 'sim-key', this.card), caps = el('span', '', row);
+      r.caps.forEach((c, i) => (el('kbd', '', caps, c).dataset.code = r.codes[i]));
+      el('span', '', row, r.what);
+    }
+    el('p', '', this.card, 'Try them: nothing moves yet · Enter: skip');
+  }
+  /** The row spoken of now. */
+  keyRow(n: number): void {
+    this.card.querySelectorAll('.sim-key').forEach((r, i) => r.classList.toggle('now', i === n));
+  }
+  /** A key of the card went down, or up; false: it is not on it. */
+  key(code: string, down: boolean): boolean {
+    const k = [...this.card.querySelectorAll<HTMLElement>('kbd')].find((e) => e.dataset.code === code);
+    if (!k) return false;
+    k.classList.toggle('down', down);
+    if (down) k.classList.add('tried');
+    return true;
+  }
+  /** A line is being said. */
+  get speaks(): boolean {
+    return this.talking;
   }
 
   goal(text: string): void {

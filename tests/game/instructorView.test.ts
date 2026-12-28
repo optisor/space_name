@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { existsSync, readdirSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LINES, type LineId } from '../../src/data/lessons';
+import { SPACE_KEYS } from '../../src/data/keys';
+import { KEY_ROWS, LINES, type LineId } from '../../src/data/lessons';
 import { InstructorView } from '../../src/game/instructorView';
 import { PauseMenu } from '../../src/game/pauseMenu';
 
@@ -61,6 +62,38 @@ describe("the instructor's window", () => {
     v.advice = false;
     v.say(B, true);
     expect(box().hidden).toBe(true);
+  });
+});
+
+describe('the keys, before the first lesson', () => {
+  it('are each written once, with a code of its own, and hers are the ones she flies by', () => {
+    for (const rows of Object.values(KEY_ROWS)) {
+      for (const r of rows) expect(r.caps.length, r.what).toBe(r.codes.length);
+      const codes = rows.flatMap((r) => r.codes);
+      expect(new Set(codes).size).toBe(codes.length);
+    }
+    const hers = new Set<string>(Object.values(SPACE_KEYS).flat());
+    for (const r of KEY_ROWS.her.slice(0, -1)) for (const c of r.codes) expect(hers.has(c), c).toBe(true);
+  });
+  it('light up on the card as they are pressed, and the row spoken of is marked', () => {
+    const v = new InstructorView(document.body, 'sim/'), card = v.root.querySelector<HTMLElement>('.sim-keys')!;
+    v.keys(KEY_ROWS.lander);
+    v.keyRow(1);
+    expect([card.hidden, card.querySelectorAll('.sim-key').length, card.querySelector('.now')!.textContent]).toEqual([false, KEY_ROWS.lander.length, 'WSADLean forward, back, left, right']);
+    expect([v.key('KeyW', true), v.key('KeyM', true)]).toEqual([true, false]);
+    expect(card.querySelector('.down')!.textContent).toBe('W');
+    v.key('KeyW', false);
+    expect([card.querySelector('.down'), card.querySelector('.tried')!.textContent]).toEqual([null, 'W']);
+    v.keys(null);
+    expect(card.hidden).toBe(true);
+  });
+  it('the old screen lies over one picture at a time, and goes with the simulator', () => {
+    const v = new InstructorView(document.body, 'sim/'), a = document.body.appendChild(document.createElement('canvas')), b = document.body.appendChild(document.createElement('canvas'));
+    v.screen(a);
+    v.screen(b);
+    expect([a.className, b.className, b.nextElementSibling!.className]).toEqual(['', 'sim-old', 'sim-glass']);
+    v.show(false);
+    expect([b.className, document.querySelector('.sim-glass')]).toEqual(['', null]);
   });
 });
 
