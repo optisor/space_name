@@ -7,8 +7,7 @@ import { posAt, velAt, type Body, type P3 } from './system';
 import type { Seen, SpaceView } from './spaceView';
 import type { Voyage } from './voyage';
 
-const V = T.voyage, NS = 'http://www.w3.org/2000/svg', MAP_W = 560, MAP_H = 300;
-const speed = (k: number) => (Math.abs(k) < 1 ? `${Math.round(k * 1000)} m/s` : `${k.toFixed(2)} km/s`);
+const NS = 'http://www.w3.org/2000/svg';
 const far = (d: number) => `${d < 10 ? d.toFixed(1) : Math.round(d)} km`;
 export const clock = (s: number): string => (Number.isFinite(s) ? `${s < 0 ? '-' : ''}${Math.floor(Math.abs(s) / 60)}:${String(Math.floor(Math.abs(s) % 60)).padStart(2, '0')}` : '–');
 export const called = (b: Body): string => (b.R ? b.name : 'the station');
@@ -46,12 +45,11 @@ const TURN_FROM = 30, TURN_LONG = 44;
 /** What the autopilot is called in each way of flying. */
 export const AUTO_NAME = { fast: 'Autopilot: fast', save: 'Autopilot: saving fuel' } as const;
 
-interface Line { row: HTMLElement; value: HTMLElement }
 interface Mark { button: HTMLButtonElement; far: HTMLElement; shown: string }
 
 /**
  * Her instruments (space flight design): on the window where the nose points, where she is going, where to point to
- * brake, and the worlds; below it three screens: the way ahead on a map, the ship, and the target.
+ * brake, and the worlds. All else stands on her bridge (herDash.ts).
  */
 export class Cockpit {
   readonly root: HTMLElement;
@@ -80,11 +78,6 @@ export class Cockpit {
   private grown = false;
   private readonly marks = new Map<Body, Mark>();
   private readonly markBox: HTMLElement;
-  private readonly map: CanvasRenderingContext2D | null;
-  private readonly shipLines: Record<'cargo' | 'weight' | 'push' | 'reach' | 'time', Line>;
-  private readonly fuelBar: HTMLElement;
-  private readonly to: HTMLElement;
-  private readonly toLines: Record<'far' | 'closing' | 'pass' | 'in' | 'brake' | 'under', Line>;
   private readonly say: HTMLElement;
   private readonly card: HTMLElement;
   private readonly seen: Seen = { x: 0, y: 0, back: false };
@@ -96,9 +89,6 @@ export class Cockpit {
   constructor(host: HTMLElement) {
     const r = (this.root = el('div', 'space', host));
     r.hidden = true;
-    const frame = el('div', 'sp-frame', r);
-    el('i', 'sp-post left', frame);
-    el('i', 'sp-post right', frame);
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'sp-glass');
     r.appendChild(svg);
@@ -135,24 +125,6 @@ export class Cockpit {
     back.hidden = true;
     back.onmousedown = (e) => e.preventDefault();
     back.onclick = () => this.onBack();
-    const deck = el('div', 'sp-deck', r), c = el('canvas', 'sp-map', deck);
-    c.width = MAP_W;
-    c.height = MAP_H;
-    this.map = c.getContext('2d');
-    const line = (to: HTMLElement, name: string): Line => {
-      const row = el('div', 'sp-line', to);
-      el('span', '', row, name);
-      return { row, value: el('b', '', row) };
-    };
-    const ship = el('div', 'sp-screen', deck);
-    el('h4', '', ship, 'Ship');
-    this.shipLines = { cargo: line(ship, 'Cargo'), weight: line(ship, 'Weight'), push: line(ship, 'Push'), reach: line(ship, 'Fuel for'), time: line(ship, 'Time') };
-    const bar = el('div', 'sp-bar', ship);
-    this.fuelBar = el('i', '', bar);
-    this.shipLines.reach.row.after(bar);
-    const to = el('div', 'sp-screen', deck);
-    this.to = el('h4', '', to);
-    this.toLines = { far: line(to, 'Distance'), closing: line(to, 'Coming closer'), pass: line(to, 'Passes at'), in: line(to, 'In'), brake: line(to, 'Brake in'), under: line(to, 'Orbit under') };
     // Last, so it lies over the instruments.
     const card = (this.card = el('div', 'sp-card', r));
     card.hidden = true;
@@ -206,7 +178,7 @@ export class Cockpit {
   }
 
   /** Every picture. `out`: seen from outside; `film`: she is flown by herself, and only the line is left. */
-  update(dt: number, y: Voyage, view: SpaceView, cargoT: number, out: boolean): void {
+  update(dt: number, y: Voyage, view: SpaceView, out: boolean): void {
     const film = y.mode !== 'fly';
     this.toldFor = Math.max(0, this.toldFor - dt);
     this.root.classList.toggle('out', out);
@@ -219,7 +191,7 @@ export class Cockpit {
       this.forget();
       return this.closeKeys();
     }
-    const to = y.target, a = posAt(to, y.time, this.a), v = velAt(to, y.time, this.b), dx = a.x - y.p.x, dy = a.y - y.p.y, dz = a.z - y.p.z, d = Math.hypot(dx, dy, dz);
+    const v = velAt(y.target, y.time, this.b);
     // On the glass. The nose is far ahead of her, so it stands still in the window.
     const e = y.q, nx = -2 * (e.x * e.z + e.w * e.y), ny = -2 * (e.y * e.z - e.w * e.x), nz = -(1 - 2 * (e.x * e.x + e.y * e.y));
     this.put(this.nose, view, nx, ny, nz, true);
@@ -228,26 +200,6 @@ export class Cockpit {
     this.put(this.brake, view, -rx, -ry, -rz, moving);
     this.guide(dt, y, view, nx, ny, nz);
     this.places(y, view);
-    // The screens.
-    const s = this.shipLines, l = this.toLines, c = y.closing(), w = y.way, near = Math.max(0, w.near - to.R);
-    setText(s.cargo.value, `${Math.round(cargoT)} / ${y.frame.hold / 1000} t`);
-    setText(s.weight.value, `${Math.round(y.weight)} t`);
-    setText(s.push.value, `${(y.push * 1000).toFixed(1)} m/s²`);
-    setText(s.reach.value, `${y.reach.toFixed(1)} km/s`);
-    setText(s.time.value, `×${y.warp}`);
-    this.fuelBar.style.width = `${((y.fuel / y.frame.tank) * 100).toFixed(1)}%`;
-    this.fuelBar.classList.toggle('low', y.fuel < y.frame.tank * 0.15);
-    setText(this.to, `To ${called(to)}`);
-    setText(l.far.value, far(Math.max(0, d - to.R)));
-    setText(l.closing.value, speed(c.speed));
-    setText(l.pass.value, w.hit === to ? 'dead ahead' : near < Infinity ? far(near) : '–');
-    l.pass.value.className = y.onCourse ? 'good' : 'off';
-    setText(l.in.value, clock(w.at));
-    setText(l.brake.value, c.brake < 0 ? 'now' : clock(c.brake));
-    l.brake.row.classList.toggle('hot', c.brake < 15);
-    setText(l.under.row.firstElementChild as HTMLElement, to.R ? 'Orbit under' : 'Dock under');
-    setText(l.under.value, `${Math.round(to.capV * 1000)} m/s`);
-    if (!out) this.drawMap(y);
   }
 
   private put(g: SVGElement, view: SpaceView, x: number, y: number, z: number, on: boolean): void {
@@ -403,82 +355,5 @@ export class Cockpit {
     }
     setText(this.say, text);
     this.say.classList.toggle('warn', warn && this.toldFor <= 0);
-  }
-
-  private drawMap(y: Voyage): void {
-    const x = this.map;
-    if (!x) return;
-    const w = MAP_W, h = MAP_H, to = y.target, way = y.way, g = this.a;
-    let most = Math.max(210, Math.hypot(y.p.x, y.p.z));
-    for (let k: Body | null = to, r = 0; k; k = k.parent) most = Math.max(most, (r += k.r));
-    if (way.n) most = Math.max(most, Math.min(1100, Math.hypot(way.ship.x, way.ship.z)));
-    const s = (h / 2 - 14) / most, X = (v: number) => w / 2 + v * s, Y = (v: number) => h / 2 + v * s;
-    x.fillStyle = '#04100c';
-    x.fillRect(0, 0, w, h);
-    x.lineWidth = 1;
-    x.font = '600 13px system-ui';
-    for (const b of y.bodies) {
-      if (b.parent) {
-        posAt(b.parent, y.time, g);
-        x.strokeStyle = b === to ? '#2f7f86' : '#17382f';
-        x.beginPath();
-        x.arc(X(g.x), Y(g.z), b.r * s, 0, 7);
-        x.stroke();
-      }
-      posAt(b, y.time, g);
-      x.fillStyle = b === to ? '#7ff3ff' : b.type === 'giant' ? '#d2783c' : '#8fb8a4';
-      x.beginPath();
-      x.arc(X(g.x), Y(g.z), Math.max(3, b.R * s), 0, 7);
-      x.fill();
-      if (!b.parent && b === to) x.fillText(b.name, X(g.x) - 50, Y(g.z) + b.R * s + 16);
-      else if (b.parent && (b === to || b.r * s > 18)) x.fillText(b.name, Math.min(X(g.x) + 7, w - 112), Math.max(14, Y(g.z) - 6));
-    }
-    if (way.n) {
-      x.strokeStyle = way.hit && way.hit !== to ? '#ff7a6a' : '#4fd27a';
-      x.lineWidth = 2;
-      x.beginPath();
-      for (let i = 0; i < way.n; i++) x.lineTo(X(way.pts[i * 3]), Y(way.pts[i * 3 + 2]));
-      x.stroke();
-      // Where the target will be when she is nearest to it.
-      x.strokeStyle = '#ffd27a';
-      x.setLineDash([4, 4]);
-      x.beginPath();
-      x.moveTo(X(way.ship.x), Y(way.ship.z));
-      x.lineTo(X(way.target.x), Y(way.target.z));
-      x.stroke();
-      x.setLineDash([]);
-      x.beginPath();
-      x.arc(X(way.target.x), Y(way.target.z), 5, 0, 7);
-      x.stroke();
-    }
-    const q = y.q;
-    x.save();
-    x.translate(X(y.p.x), Y(y.p.z));
-    x.rotate(Math.atan2(-(1 - 2 * (q.x * q.x + q.y * q.y)), -2 * (q.x * q.z + q.w * q.y)));
-    x.fillStyle = '#fff';
-    x.beginPath();
-    x.moveTo(9, 0);
-    x.lineTo(-6, 5);
-    x.lineTo(-6, -5);
-    x.fill();
-    x.restore();
-    // The push she needs, from her.
-    const { dir, size } = this.lack;
-    if (size < ON_COURSE || !(dir.x || dir.z)) return;
-    // Shorter the more the push goes up or down, out of the map.
-    const long = (14 + (26 * (markArm(size) - 16)) / 44) * Math.hypot(dir.x, dir.z);
-    x.save();
-    x.translate(X(y.p.x), Y(y.p.z));
-    x.rotate(Math.atan2(dir.z, dir.x));
-    x.strokeStyle = '#7ff3ff';
-    x.lineWidth = 2;
-    x.beginPath();
-    x.moveTo(0, 0);
-    x.lineTo(long, 0);
-    x.moveTo(long - 6, -4);
-    x.lineTo(long, 0);
-    x.lineTo(long - 6, 4);
-    x.stroke();
-    x.restore();
   }
 }

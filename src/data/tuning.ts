@@ -47,6 +47,7 @@ export const TUNING = {
     wall: 0.9,               // m of solid over a foot that make it a wall, not ground
     spool: 0.3,              // s the engine takes to come up, so a touch of the key does not lift it
     maxTilt: 1.05,           // rad, as far as it leans
+    sway: { lag: 0.4, back: 2.6, still: 0.3 }, // a hauler's swinging load: how far a push leaves it behind, 1/s² it swings back at, 1/s it comes to rest
     steady: 1.6,             // 1/s a ship with steering help rights itself at
     wind: 0.22,              // share of the wind's push on a person that an empty ship feels
     // The bought autopilot: how flat a place it looks for and how far off, m from it to look again, m off it may start
@@ -78,7 +79,7 @@ export const TUNING = {
   },
   // The fuel maker (flight design, part 4): splits water into fuel, keeps some, and fills a ship its hose reaches.
   fuelMaker: {
-    tankKg: 400,             // kg of fuel in a basic lander's full tank, and in the base's own
+    tankKg: 400,             // kg of fuel in a Pioneer's full tank, and in the base's own
     kWhPerKg: 0.25,          // kWh to make 1 kg from 1 kg of water: at 5 kW a full tank takes 25 minutes of play
     reach: 15,               // m from the maker to the ship's middle
     kgPerS: 4,               // it pumps

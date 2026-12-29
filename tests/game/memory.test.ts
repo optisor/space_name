@@ -42,7 +42,8 @@ describe('what is remembered', () => {
     delete o.crew.people;
     const old = decodeJourney(new TextEncoder().encode(JSON.stringify(o)));
     expect(old.memory.visit).toBe(0);
-    expect(old.memory.names()).toEqual([]);
+    // Nothing but its licences, for the ships it had (ship looks design).
+    expect(old.memory.names().filter((k) => !k.startsWith('fly.'))).toEqual([]);
     expect(old.crew.people).toHaveLength(old.crew.left);
     expect(new Set(old.crew.people.map((p) => p.id)).size).toBe(old.crew.left);
     expect(again(old).crew.people).toEqual(old.crew.people);

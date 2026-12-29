@@ -67,6 +67,11 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .office-card { display: flex; flex-direction: column; gap: 4px; width: 180px; padding: 8px; border: 1px solid #2b3244; border-radius: 6px; font-size: 13px; }
 #menu .office-card[data-pack] { width: 240px; }
 #menu .office-card.on { border-color: #4fd27a; }
+.office-pics { position: relative; }
+#menu .office-card i { font-size: 12px; font-style: normal; color: #7ff3ff; }
+#menu .office-card em { margin-top: auto; padding: 4px 6px; font-size: 12px; font-style: normal; font-weight: 700; color: #ffd27a; background: #2a2518; border-radius: 4px; }
+#menu .office-card.shut .office-pics img { filter: brightness(0.6) saturate(0.6); }
+#menu .office-card .lock { position: absolute; right: 2px; top: 0; width: 26px; height: 29px; }
 #menu .office-card small { color: #ffd27a; min-height: 2.4em; }
 #menu .office-card button { margin: 2px 0 0; padding: 4px 6px; font-size: 12px; }
 #menu .office-pics { display: flex; align-items: flex-end; justify-content: center; height: 84px; }
@@ -177,10 +182,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 /* The mothership's cockpit (space flight design, part 2). */
 .space { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; color: #e6edf3; font: 600 13px 'Work Sans', system-ui, sans-serif; user-select: none; }
 .space[hidden] { display: none; }
-.sp-frame { position: absolute; inset: 0; box-shadow: inset 0 0 0 14px #1a1f28, inset 0 0 60px 20px rgba(0, 0, 0, 0.65); }
-.sp-post { position: absolute; top: 0; bottom: 0; width: 16px; background: linear-gradient(90deg, #11151c, #2a313d 45%, #11151c); }
-.sp-post.left { left: 22%; transform: skewX(9deg); }
-.sp-post.right { right: 22%; transform: skewX(-9deg); }
 .sp-glass { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
 .sp-glass path { fill: none; stroke-width: 2.5; }
 .sp-nose { stroke: #e6edf3; }
@@ -212,23 +213,7 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sp-key { display: grid; grid-template-columns: 8em 1fr; align-items: center; gap: 12px; padding: 2px 0; }
 .sp-key kbd { display: inline-block; min-width: 2em; box-sizing: border-box; margin-right: 4px; padding: 1px 6px; color: #e6edf3; font: inherit; text-align: center; background: #262d38; border: 1px solid #4a5565; border-bottom: 3px solid #0a0d12; border-radius: 5px; }
 .sp-card p { margin: 8px 0 0; color: #6f9c86; text-align: center; }
-.sp-deck { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 14px; height: 34%; box-sizing: border-box; padding: 16px 28px 18px; background: linear-gradient(#262d38, #12161d); border-top: 3px solid #39424f; }
-#app .sp-deck .sp-map, .sp-screen { position: static; width: 100%; height: 100%; min-height: 0; box-sizing: border-box; background: #04100c; border: 2px solid #0a0d12; border-radius: 8px; box-shadow: 0 0 0 2px #39424f; }
-#app .sp-deck .sp-map { object-fit: contain; }
-.sp-screen { padding: 8px 14px; overflow: hidden; color: #bfe8cf; font-size: clamp(11px, 1.9vh, 16px); }
-.sp-screen h4 { margin: 0 0 3px; color: #7ff3ff; font-size: 1.05em; }
-.sp-line { display: flex; justify-content: space-between; line-height: 1.55; }
-.sp-line span { color: #6f9c86; }
-.sp-line .good { color: #4fd27a; }
-.sp-line .off { color: #ffb36a; }
-.sp-line.hot b { color: #ff8a6a; }
-.sp-bar { height: 7px; margin: 3px 0; overflow: hidden; background: #12382a; border-radius: 4px; }
-.sp-bar i { display: block; height: 100%; background: #4fd27a; }
-.sp-bar i.low { background: #ff8a6a; }
-.space.out .sp-frame, .space.film .sp-frame, .space.film .sp-glass, .space.film .sp-marks, .space.film .sp-deck, .space.film .sp-keys { display: none; }
-.space.out .sp-deck { background: none; border: 0; }
-.space.out .sp-deck .sp-map { visibility: hidden; }
-.space.out .sp-screen { background: rgba(4, 16, 12, 0.62); box-shadow: none; }
+.space.film .sp-glass, .space.film .sp-marks, .space.film .sp-keys { display: none; }
 
 /* Work for others (contracts design). */
 #menu .job-card { display: grid; grid-template-columns: 46px 1fr; column-gap: 9px; align-items: center; margin: 6px 0; padding: 5px 8px; text-align: left; background: rgba(215, 155, 255, 0.09); border: 1px solid #5b4a75; border-radius: 8px; }
@@ -255,6 +240,9 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .bay-dark { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity 0.9s; }
 .bay-dark.on { opacity: 1; transition: none; }
 .bay-note { position: absolute; left: 50%; top: 58px; margin: 0; padding: 7px 14px; transform: translateX(-50%); color: #06131a; background: #4fd27a; border-radius: 8px; }
+.bay-next { position: absolute; left: 50%; top: 100px; display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 18px 8px 12px; transform: translateX(-50%); font-size: 16px; color: #ffe9b0; background: rgba(13, 16, 26, 0.82); border: 1px solid #ffd24a; border-radius: 10px; }
+.bay-next svg { flex: none; width: 34px; height: 34px; color: #ffd24a; }
+.bay-plate p.habit { color: #7ff3ff; }
 .bay-note.bad { background: #ffb06a; }
 .bay-plate { position: absolute; left: 50%; bottom: 34px; min-width: 260px; padding: 12px 18px; transform: translateX(-50%); text-align: center; background: rgba(13, 16, 26, 0.88); border: 1px solid #3a4360; border-radius: 10px; }
 .bay-plate b { display: block; font-size: 19px; }
@@ -507,7 +495,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .sim-won { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px; background: #171b28; border-radius: 8px; }
 #menu .sim-won b { display: block; }
 #menu .sim-scored .sim-won svg { width: 44px; height: 48px; margin: 0; border-radius: 0; }
-.flight.dead .flight-dial { opacity: 0.45; }
 #menu .sim-free { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 #menu .sim-free p { margin: 0; }
 #menu .sim-free > div { flex: 1; min-width: 0; }
@@ -530,6 +517,17 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .panel.sim-passed { width: min(380px, 92vw); background: rgba(13, 16, 26, 0.94); }
 #menu .sim-passed svg { display: block; width: 100%; margin-bottom: 14px; border-radius: 8px; }
 #menu .sim-passed h2 { color: #4fd27a; }
+#menu .sim-lics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+#menu .sim-lic { cursor: default; }
+#menu .sim-lic:hover:not(.next) { border-color: #262c3d; }
+#menu .sim-lic img { aspect-ratio: 3 / 2; object-fit: contain; background: radial-gradient(ellipse at 50% 60%, #23304a, #0b101c); }
+#menu .sim-lic span { min-height: 3.6em; }
+#menu .sim-lic > div { display: flex; gap: 6px; margin-top: auto; padding: 4px 10px 0; }
+#menu .sim-lic button { flex: 1; padding: 8px 4px; color: #06131a; font: 700 14px 'Work Sans', system-ui, sans-serif; background: #59d8ff; border: 0; border-radius: 6px; cursor: pointer; }
+#menu .sim-lic button.done { color: #bfeecb; background: #1f4a2e; }
+#menu .sim-lic button:disabled { color: #7f889c; background: #232a3a; cursor: default; }
+#menu .panel.sim-earned img { display: block; height: 200px; margin: 0 auto 8px; object-fit: contain; }
+#menu .sim h3 small { font-weight: 400; color: #a9b0c2; }
 #menu .sim-licence { padding: 10px 12px; font-size: 15px; color: #24333f; background: #f3ecd9; border-radius: 6px; }
 /* The simulator's picture is an old screen's: coarse, faded, in lines, darker round the edge, with a slow bar rolling down. */
 #app canvas.sim-old { image-rendering: pixelated; filter: saturate(0.5) contrast(1.12) brightness(1.08); }

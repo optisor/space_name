@@ -7,13 +7,14 @@ import { Fleet } from '../../src/game/fleet';
 import { Market } from '../../src/game/market';
 import { Office, packRent } from '../../src/game/office';
 import { shipOffer } from '../../src/game/shop';
+import { allLicences } from './allLicences';
 
 /** A desk as a new journey has it after its first trip: the start rented, not yet paid. */
 const desk = (cr = 0): Desk & { shedTo: number[] } => {
   const m = new Market(0), office = Office.start(1), shedTo: number[] = [];
   m.money = cr;
   office.backFromTrip();
-  return { market: m, fleet: Fleet.start(), office, her: NO_STEPS(), hull: 'standard' as HullId, shed: (kg) => (shedTo.push(kg), true), shedTo };
+  return { market: m, licences: allLicences(), fleet: Fleet.start(), office, her: NO_STEPS(), hull: 'standard' as HullId, shed: (kg) => (shedTo.push(kg), true), shedTo };
 };
 const now = (d: Desk) => ({ hull: d.hull, fleet: d.fleet, her: { fuel: 1, tank: 1 } });
 

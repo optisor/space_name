@@ -9,7 +9,7 @@ export const LINES = {
   passed1: 'Lesson passed. Well flown.',
   passed2: 'Lesson passed. That was a clean flight.',
   passed3: "Lesson passed. You're ready for the next one.",
-  licence: "That's all ten lessons passed. Congratulations, you've earned your pilot's licence. You'll find it on the wall of your room.",
+  diploma: "That's all ten lessons passed. Congratulations, you've earned your flying school diploma. You'll find it on the wall of your room.",
 
   // The keys, before the first lesson of each seat.
   keys: "Let's start with the controls. The ship won't move yet, so you can try each key as we go.",
@@ -146,6 +146,46 @@ export const LINES = {
   h5DriftHelp: "Coasting uses no fuel. Remember to press F and turn around before it's time to brake.",
   h5Spent: "That took more than a hundred and twenty tonnes of fuel. Use the engine for less time. Let's try again.",
 
+  // The licences: a lesson and an exam for each ship.
+  kTaught: "That's it. You know this ship now. Take the exam whenever you're ready.",
+  kWon: "You've passed the exam, and the licence is yours. You'll find it on the wall of your room.",
+  kExam: "This is your exam. You're two hundred metres up. Land inside the circle, without bending a leg. I won't help you this time.",
+  kHerExam: "This is your exam. Turn towards the moon, set out, brake in time, and enter orbit. I won't help you this time.",
+  kLand: 'Good. Now land. Find level ground, come down slowly, and keep the ship level.',
+  kBasic: "This is the Pioneer. It does what you ask, and nothing else. There's a light a hundred metres away. Hold Space to take off.",
+  kScout: "This is the Scout. When you let go of a key, it goes on tilting. Try it now. Tilt the ship with W, S, A or D.",
+  kScoutHelp: 'Tap one of the tilt keys, and watch. The ship keeps tilting after you let go.',
+  kScoutBack: "It won't stop by itself. Tap the opposite key until the ship is level, and keep it steady.",
+  kScoutBackHelp: 'Use very short taps, always against the tilt.',
+  kNeedle: 'This is the Needle. The engine starts slowly, and keeps burning after you let go. Slow down, and stay between twenty and sixty metres.',
+  kNeedleHelp: 'Think a second ahead. Press Space before you need it, and let go before you stop falling.',
+  kCrew: 'This is the crew ship. It never tilts far, and it levels itself when you let go. Hold the key down, and fly to the light.',
+  kCrewHelp: 'Follow the yellow arrow. Hold the key all the way, or the ship will level itself.',
+  kCrewStop: "Letting go won't stop you. Hold the opposite key now, and stop above the light.",
+  kCrewStopHelp: 'Keep holding against the direction you are moving. This ship needs a long way to stop.',
+  kBulldog: "This is the Bulldog. The engine gives everything, or nothing. Tap Space, and come down at less than five metres a second.",
+  kBulldogHelp: 'Use one short tap after another. Each tap should only slow you down, not lift you.',
+  kHauler: 'This is the Hauler, with a full load. The load swings, and pulls the ship along. Fly slowly to the light.',
+  kHaulerHelp: 'A small tilt is enough. The faster you go, the more the load will swing.',
+  kHaulerStop: 'Now stop above the light. Start early, and wait until the load hangs still.',
+  kHaulerStopHelp: 'Make small, slow corrections. Level the ship, and give the load time to settle.',
+  kHer: 'This is the mothership. It takes time to turn, and time to stop. Turn it until your crosshair is on the circle.',
+  kPush: "Good. Now hold W until you're approaching the moon at four hundred metres a second.",
+  kFlip: "That's fast enough. Let go of W, and press F to turn the ship around.",
+  kOx: "This is the Ox. It can brake without turning around. You're coming in too fast. Keep facing the moon, and hold S.",
+  kOxHelp: "Don't turn the ship around. Hold S, and the engine pushes you backwards. Slow down to less than two hundred metres a second.",
+  kOxIn: "That's slow enough. Now let the ship drift into orbit.",
+  kOxInHelp: 'Keep your crosshair on the circle, and press T to speed up time.',
+  kClipper: 'This is the Clipper. The engine is strong, but it gets hot and shuts off. First, turn until your crosshair is on the circle.',
+  kClipperPush: 'Now hold W, but only for five seconds at a time. Let the engine cool, and push again, until you reach four hundred metres a second.',
+  kClipperHelp: 'Watch the ring of heat around the tunnel. Let go of W before it closes, and wait until it fades.',
+  kClipperHot: "The engine got too hot, and it shut off. Let go of W sooner next time. Let's try again.",
+  kFreighter: 'This is the Freighter. After a turn, the tail keeps swinging, and it pulls the nose away. Put your crosshair on the circle, and hold it there.',
+  kFreighterHelp: 'Turn slowly, and let go early. Then wait for the tail to settle before you correct.',
+  kCarrier: 'This is the Carrier. It slides sideways whenever it turns. Turn until your crosshair is on the circle.',
+  kCarrierSlide: "You're on the circle, but you're sliding. Stop the slide with the left and right arrow keys.",
+  kCarrierHelp: "Hold one of the arrow keys for a moment. If the slide gets faster, use the other one.",
+
   // What goes wrong in the mothership.
   hit: "You're on a collision course. Turn away, and hold W.",
   hit2: "You're still going to hit that world. Change course now.",
@@ -173,6 +213,8 @@ export interface LanderSeen {
   fuel: number; leave: number;
   /** m to the light; Infinity without one. */
   far: number;
+  /** m a swinging load hangs off its middle. */
+  load: number;
   /** How it came down since this flight began, and how high it was when it left. */
   touch: 'safe' | 'hard' | null; away: number | null;
 }
@@ -184,6 +226,8 @@ export interface HerSeen {
   far: number; closing: number; brake: number; capV: number; onCourse: boolean;
   /** s until her way ends on a world she is not bound for, or on the target too fast to stop. */
   hitIn: number;
+  /** km/s she moves across the way to her target; and her engine is shut off, too hot. */
+  slide: number; hot: boolean;
   fuel: number; burnt: number;
   /** Where she arrived since this flight began. */
   at: string | null;
@@ -230,7 +274,7 @@ const land = (say: LineId, help: LineId, low: LineId, lowHelp: LineId, goal: str
   { say, help: [help], goal, done: (s) => down(s) || s.height < 30, left: (s) => s.height },
   { say: low, help: [{ line: lowHelp, when: (s) => s.up && s.climb > -0.5 }], goal, done: down, left: (s) => s.height },
 ];
-const dry = (s: LanderSeen): LineId | null => (s.fuel <= 0 && !s.up ? 'stranded' : null);
+export const dry = (s: LanderSeen): LineId | null => (s.fuel <= 0 && !s.up ? 'stranded' : null);
 
 export const LANDER_LESSONS: readonly LanderLesson[] = [
   {

@@ -1,9 +1,10 @@
 import { STORY_IDS, type StoryId } from '../data/stories';
 import { WORLDS } from '../data/worlds';
+import { CRAFT, craftName, isShuttle, type Craft } from './licences';
 import { css, worldColours, worldName } from './workCards';
 
 /** What hangs on your wall (station design, "Your room"): stars, the worlds you landed on, whom you lost, and a keepsake of every story. */
-export interface WallOf { stars: number; worlds: readonly string[]; lost: readonly string[]; /** How each story ended, by its id: 1 to 3, or 0. */ ends: Readonly<Partial<Record<StoryId, number>>>; /** You have your pilot's licence (simulator design). */ licence: boolean }
+export interface WallOf { stars: number; worlds: readonly string[]; lost: readonly string[]; /** How each story ended, by its id: 1 to 3, or 0. */ ends: Readonly<Partial<Record<StoryId, number>>>; /** The ships you have a licence for, a ship's picture or '', and whether you have the flying school's diploma. */ licences: readonly Craft[]; picture(id: Craft): string; diploma: boolean }
 /** What is written under each keepsake, by how the story ended. */
 export const KEEPSAKES: Readonly<Record<StoryId, readonly [string, string, string]>> = {
   oskar: ['Ilse and Oskar', 'The tin box', 'What Oskar told'], pip: ['Pilot of ours', 'Station tug', 'Next year'], noor: ['Free for all', 'Half and half', 'The shelter'],
@@ -99,36 +100,48 @@ const DRAW: Readonly<Record<StoryId, (g: G, end: number) => void>> = {
   },
 };
 
-/** The pilot's licence in its frame, on a picture of its own. */
-export const LICENCE_PX = { w: 640, h: 440 } as const;
-export function drawLicence(c: HTMLCanvasElement): void {
-  c.width = LICENCE_PX.w;
-  c.height = LICENCE_PX.h;
+/** The board of licences across from the wall: eleven places, and a twelfth for the flying school's diploma. */
+export const LICENCES_PX = { w: 1560, h: 540 } as const;
+export const LICENCES_M = { w: 5.2, h: 1.8 } as const;
+/** `pictures`: the ships, as they have loaded. */
+export function drawLicences(c: HTMLCanvasElement, has: readonly Craft[], diploma: boolean, pictures: ReadonlyMap<Craft, CanvasImageSource>): void {
+  c.width = LICENCES_PX.w;
+  c.height = LICENCES_PX.h;
   const g = c.getContext('2d');
   if (!g) return;
-  const text = (s: string, y: number, size: number, colour: string, weight = 600) => {
+  const W = 240, H = 250, text = (s: string, x: number, y: number, size: number, colour: string, weight = 600) => {
     g.font = `${weight} ${size}px 'Work Sans', system-ui, sans-serif`;
     g.fillStyle = colour;
-    g.fillText(s, 320, y, 540);
+    g.fillText(s, x, y, W - 40);
   };
-  box(g, '#8a6428', 0, 0, 640, 440, 8);
-  box(g, '#f3ecd9', 20, 20, 600, 400, 3);
-  g.strokeStyle = '#35597a';
-  g.lineWidth = 5;
-  g.strokeRect(38, 38, 564, 364);
-  // Wings with a star between them.
-  g.fillStyle = '#c8a040';
-  for (const q of [-1, 1]) for (let i = 0; i < 3; i++) {
-    g.beginPath();
-    g.ellipse(320 + q * (88 - i * 9), 92 + i * 13, 58 - i * 9, 6, q * 0.12, 0, Math.PI * 2);
-    g.fill();
-  }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  text('★', 104, 62, '#94464a', 700);
-  text('Pilot’s licence', 182, 58, '#24333f', 700);
-  text('Lander and mothership', 262, 40, '#35597a');
-  text('Ten lessons of the flight simulator', 326, 28, '#7a7263', 500);
+  [...CRAFT, null].forEach((id, i) => {
+    const x = 10 + (i % 6) * 260, y = 10 + Math.floor(i / 6) * 270, m = x + W / 2, own = id ? has.includes(id) : diploma, name = id ? craftName(id) : 'Flying school';
+    if (!own) {
+      // An empty place, and what will hang there.
+      box(g, 'rgba(12,16,26,.55)', x, y, W, H, 6);
+      g.strokeStyle = '#66708a';
+      g.lineWidth = 3;
+      g.setLineDash([10, 9]);
+      g.strokeRect(x + 6, y + 6, W - 12, H - 12);
+      g.setLineDash([]);
+      return text(name, m, y + H / 2, 28, '#8a94ad');
+    }
+    frame(g, x, y, W, H, '#f3ecd9');
+    g.strokeStyle = id ? (isShuttle(id) ? '#c8702a' : '#2f86a8') : '#c8a040';
+    g.lineWidth = 4;
+    g.strokeRect(x + 17, y + 17, W - 34, H - 34);
+    const pic = id && pictures.get(id);
+    if (pic) {
+      box(g, '#141a28', x + 28, y + 28, W - 56, 122, 4);
+      // A mothership's picture is wider than high.
+      const wide = isShuttle(id) ? 118 : 184;
+      g.drawImage(pic, m - wide / 2, y + 89 - (isShuttle(id) ? 59 : 57.5), wide, isShuttle(id) ? 118 : 115);
+    } else text('★', m, y + 90, 90, '#94464a', 700);
+    text(name, m, y + 178, 30, '#24333f', 700);
+    text(id ? 'Licence' : 'Diploma', m, y + 212, 22, '#35597a');
+  });
 }
 
 /** A frame with a picture in it, its corner at (x, y). */

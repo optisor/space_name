@@ -443,6 +443,8 @@ export class StationScreen {
   onSurvey: () => void = () => {};
   onLaws: () => void = () => {};
   onOffice: () => void = () => {};
+  /** One of the simulator's two seats. */
+  onSimulator: (ship: 'lander' | 'her') => void = () => {};
   onAway: () => void = () => {};
   onLeave: () => void = () => {};
 
@@ -450,7 +452,7 @@ export class StationScreen {
     root.innerHTML = `<div class="panel ship station">
       <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}<b class="money" data-is="money"></b>
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
-      <div class="bill-top"><p class="bill-row" data-flight></p><button type="button" class="her-does" data-office-open>The flight office<small>Choose and pay for the flight</small></button></div>
+      <div class="bill-top"><p class="bill-row" data-flight></p><button type="button" class="her-does" data-office-open>The flight office<small>Choose and pay for the flight</small></button><button type="button" class="her-does" data-sim="lander">Simulator: shuttles<small>Licences and lessons</small></button><button type="button" class="her-does" data-sim="her">Simulator: motherships<small>Licences and lessons</small></button></div>
       <div class="dock-cols">
         <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
           <button type="button" class="her-does" data-all>Unload everything<small>Blocks and ore; equipment stays aboard</small></button></div>
@@ -475,6 +477,7 @@ export class StationScreen {
     this.q<HTMLButtonElement>('[data-survey]').onclick = () => this.onSurvey();
     this.q<HTMLButtonElement>('[data-laws]').onclick = () => this.onLaws();
     this.q<HTMLButtonElement>('[data-office-open]').onclick = () => this.onOffice();
+    root.querySelectorAll<HTMLButtonElement>('[data-sim]').forEach((b) => (b.onclick = () => this.onSimulator(b.dataset.sim as 'lander' | 'her')));
     this.q<HTMLButtonElement>('[data-bay]').onclick = () => this.onBay(false);
     this.q<HTMLButtonElement>('[data-board]').onclick = () => this.onBay(true);
     this.q<HTMLButtonElement>('[data-all]').onclick = () => {

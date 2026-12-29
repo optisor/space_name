@@ -16,6 +16,7 @@ import { Gear } from './gear';
 import { Surveys } from './groundSurvey';
 import type { SavedGroundItem } from './groundItems';
 import { orbitsFrom, orbitsJSON, type Orbits } from './launcher';
+import { giveOld } from './licences';
 import { Market } from './market';
 import { Mule } from './mule';
 import { MAX_MULE_JETS, MULE_JETS_FITTED } from './muleJets';
@@ -65,7 +66,7 @@ export interface JourneyRecord {
   market: Market;
   /** The flight office's book (flight office design). */
   office: Office;
-  /** Your shuttles; one basic lander in a journey from before there were more. */
+  /** Your shuttles; one Pioneer in a journey from before there were more. */
   fleet: Fleet;
   /** Machines to build with, anywhere; the steps bought for the mothership; and the jets of your mules. */
   stock: Kit;
@@ -189,6 +190,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));
     for (const id of [...r.crew.kits.flatMap((k) => k.packIds()), ...[r.stores, r.station, r.hold, r.locker].flatMap(packIdsIn)]) if (!owned.delete(id)) throw new Error('packs');
+    giveOld(r.memory, r.fleet, [r.hull, r.office.own]);
     // Every shuttle the office rents is one of yours.
     for (const n of r.office.rented) if (!r.fleet.get(n)) throw new Error('office');
     return r;

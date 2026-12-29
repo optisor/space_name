@@ -44,7 +44,7 @@ describe('the flight office’s prices against earnings per trip (flight office 
   it('the start, her fuel and the tanks leave at least half of what a basic trip brings', () => {
     expect(left).toBeGreaterThanOrEqual(P.keep * earn);
   });
-  it('a basic lander bought outright takes a handful of trips', () => {
+  it('a Pioneer bought outright takes a handful of trips', () => {
     const trips = SHIPS.basic.price / left;
     expect(trips).toBeGreaterThan(3);
     expect(trips).toBeLessThan(8);
@@ -52,10 +52,10 @@ describe('the flight office’s prices against earnings per trip (flight office 
   it('the mothership is a long effort: forty trips and more', () => {
     expect(HULLS.standard.price).toBe(40_000);
     expect(HULLS.standard.price / left).toBeGreaterThan(40);
-    expect([HULLS.freighter.price, HULLS.carrier.price]).toEqual([90_000, 140_000]);
+    expect(HULL_IDS.map((id) => HULLS[id].price)).toEqual([40_000, 60_000, 75_000, 90_000, 140_000]);
   });
   it('the landers keep their prices', () => {
-    expect(SHIP_IDS.map((id) => SHIPS[id].price)).toEqual([2000, 3300, 5300, 8000]);
+    expect(SHIP_IDS.map((id) => SHIPS[id].price)).toEqual([2000, 3300, 4200, 5300, 6500, 8000]);
   });
   it('every rent scales with its craft’s price: the landers at one share, the motherships at another', () => {
     for (const id of SHIP_IDS) expect(SHIPS[id].rent, id).toBe(Math.round((SHIPS[id].price * 0.035) / 10) * 10);

@@ -14,6 +14,7 @@ import { Talk, type TalkHost } from '../../src/game/talk';
 import { guestsNow, healCost, seekersNow } from '../../src/game/talkHost';
 import { jobCards, type WorkPictures } from '../../src/game/workCards';
 import { gameOf, hostOf, type Game } from './talkWorld';
+import { allLicences } from './allLicences';
 
 /** Who has a part in each story. */
 const CAST: Record<StoryId, string[]> = { oskar: ['oskar', 'ilse'], pip: ['pip', 'juno', 'nia'], noor: ['noor', 'lena'], rui: ['rui', 'mara'], edda: ['edda', 'amina', 'hal'], viktor: ['viktor', 'nia'] };
@@ -197,7 +198,7 @@ describe('the work of a story', () => {
     for (let i = 0; i < 3; i++) expect(c.take(offer(i), 0)).not.toBeNull();
     expect(c.on('moon-1001')).toHaveLength(5);
     expect(c.on('ice-1005').map((k) => k.story)).toEqual(['noor']);
-    const desk = openDesk(c, 1e8, { buyer: { market: j.market, fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 9, shed: () => true }, stores: [j.stores, j.station] });
+    const desk = openDesk(c, 1e8, { buyer: { licences: allLicences(), market: j.market, fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 9, shed: () => true }, stores: [j.stores, j.station] });
     expect(desk.jobs).toHaveLength(3);
     const cards = jobCards(desk, pics).slice(3);
     expect(cards).toHaveLength(6);

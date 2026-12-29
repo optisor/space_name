@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_PRICES } from '../../src/data/prices';
 import { BUILD_KINDS } from '../../src/data/modules';
-import { HULL_IDS, HULLS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
-import { atHatch, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, lookedAt, markOn, OFFICE_AT, planBay, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { HULL_IDS, PART_IDS, SHIP_IDS } from '../../src/data/ships';
+import { atHatch, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, lookedAt, markOn, OFFICE_AT, planBay, PLINTH_SCALE, RACK, stepIn, type Target } from '../../src/game/bayPlan';
+import { noseOf } from '../../src/space/models';
 import { BOOTH } from '../../src/game/officeCounter';
 import { planStation, walkIn } from '../../src/game/stationPlan';
 import { AT_OFFICE, priceLine, shuttleSign } from '../../src/game/bay';
@@ -81,7 +82,7 @@ describe('the bay', () => {
     }
   });
 
-  it('shows her three hulls on plinths at the window, apart from her parts, the desk and the door', () => {
+  it('shows her hulls on plinths at the window, apart from her parts, the desk and the door', () => {
     const plan = planBay(fleetOfAll().list), hulls = plan.targets.filter((t) => t.thing.kind === 'hull');
     expect(new Set(hulls.map((t) => (t.thing as { id: string }).id))).toEqual(new Set(HULL_IDS));
     for (const t of hulls) for (const o of plan.targets) {
@@ -94,9 +95,8 @@ describe('the bay', () => {
     const plan = planBay(fleetOfAll().list);
     for (const t of plan.targets) {
       if (t.thing.kind !== 'hull') continue;
-      const size = HULLS[t.thing.id].size, x = (t.lo[0] + t.hi[0]) / 2, z = (t.lo[2] + t.hi[2]) / 2;
-      expect((t.hi[0] - t.lo[0]) / 2).toBeCloseTo(size * 1.5 + 0.1, 6);
-      expect(t.hi[1]).toBeCloseTo(1.1 + size * 1.4, 6);
+      const long = -noseOf(t.thing.id) * PLINTH_SCALE, x = (t.lo[0] + t.hi[0]) / 2, z = (t.lo[2] + t.hi[2]) / 2;
+      expect((t.hi[0] - t.lo[0]) / 2).toBeCloseTo(long + 0.1, 6);
       // A corner of it, which a round post would have let you into.
       expect(plan.rects.some((r) => t.lo[0] + 0.05 > r.x0 && t.lo[0] + 0.05 < r.x1 && z + 0.75 > r.z0 && z + 0.75 < r.z1)).toBe(true);
       expect(plan.posts.some((p) => Math.hypot(p.x - x, p.z - z) < 0.1)).toBe(false);

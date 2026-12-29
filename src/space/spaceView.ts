@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/random';
-import { NO_PARTS, SHIPS, type Parts, type ShipId } from '../data/ships';
+import { HULLS, NO_PARTS, SHIPS, type HullId, type Parts, type ShipId, type ShipShape } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { buildLander, setLegs } from '../game/landerModel';
-import { berthOf, buildMothership, buildStation, NOSE, noseOf, rock, rockField, sizeHer, STATION_SCALE } from './models';
+import { berthOf, buildMothership, buildStation, HER, noseOf, rock, rockField, STATION_SCALE, type MothershipModel } from './models';
 import { AIR_OUT, ballTexture, ballTurn, RING_LEAN, RINGS } from './ballPaint';
 import { jetPower, NOZZLES } from './jets';
 import { posAt, SUN, type Body } from './system';
@@ -13,8 +13,6 @@ import type { Voyage } from './voyage';
 const K = 10, M = 0.01, BIG = STATION_SCALE;
 /** s the shuttle's docking takes when nobody skips it. */
 export const DOCK_S = 8;
-/** Where the pilot sits: in the bridge, before everything of her. */
-const SEAT = -58 * M;
 /**
  * m along her: from the seat her nose jets are drawn out here, ahead of the windows, the brake's furthest; this far out
  * they clear the deck below. They are drawn this much smaller there, or they would fill the window.
@@ -22,7 +20,7 @@ const SEAT = -58 * M;
 const SEAT_RING = -100, SEAT_RETRO = -104, SEAT_JET = 1 / 3;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
-const HOME = new THREE.Vector3(0, 0, NOSE - 4.3), WAIT = new THREE.Vector3(0, 0, NOSE - 44), FROM = new THREE.Vector3(-46, -120, NOSE - 150);
+const HOME = new THREE.Vector3(), WAIT = new THREE.Vector3(), FROM = new THREE.Vector3(-46, -120, 0);
 const sun = new THREE.Vector3(SUN.x, SUN.y, SUN.z);
 
 const AIR_VS = /* glsl */ `
@@ -57,18 +55,19 @@ export interface Seen { x: number; y: number; back: boolean }
  */
 export class SpaceView {
   readonly canvas: HTMLCanvasElement;
+  /** Drawn over the finished picture, before the page shows it. */
+  overlay: ((r: THREE.WebGLRenderer) => void) | null = null;
   /** Lines of picture, fewer than the window has, as on the simulator's old screen; 0: sharp. */
   lines = 0;
   readonly camera = new THREE.PerspectiveCamera(46, 1, 0.02, 200000);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly ship = buildMothership();
+  private ship: MothershipModel = buildMothership();
   private readonly station = buildStation();
   private lander = buildLander();
   private shuttleKey = '';
   private shuttleId: ShipId = 'basic';
-  /** Her hull's size (leasing design). */
-  private hullSize = 1;
+  private hull: HullId = 'standard';
   private readonly flame: THREE.Mesh;
   private bodies: readonly Body[] = [];
   private readonly shown: { body: Body; root: THREE.Group; ball: THREE.Object3D | null }[] = [];
@@ -127,6 +126,18 @@ export class SpaceView {
     setLegs(l, -1);
     this.flame.position.y = SHIPS[id].shape.flame[0] - 2 * k;
     this.flameK = k;
+    this.flame.position.x = this.flame.position.z = 0;
+    // The others burn beside it, as big.
+    this.flame.clear();
+    const bells = (SHIPS[id].shape as ShipShape).bells ?? [[0, 0]];
+    this.flame.position.x = bells[0][0];
+    this.flame.position.z = bells[0][1];
+    for (const [x, z] of bells.slice(1)) {
+      const m = new THREE.Mesh(this.flame.geometry, this.flame.material);
+      // The flame hangs turned over: its own z is turned with it.
+      m.position.set((x - bells[0][0]) / k, 0, -(z - bells[0][1]) / k);
+      this.flame.add(m);
+    }
     l.add(this.flame);
     l.visible = there;
     this.ship.root.add(l);
@@ -134,19 +145,35 @@ export class SpaceView {
   }
   private flameK = 1;
 
-  /** She is drawn at a hull's size: her jets, the shuttle's place on her nose, the station's berth and the seat follow. */
-  setHull(size: number): void {
-    if (size === this.hullSize) return;
-    this.hullSize = size;
-    sizeHer(this.ship, size);
-    // The nozzles and where they are drawn from the seat are measured along her, so they grow with this.
-    this.ship.jetRoot.scale.setScalar(M * size);
+  /** Which of them she is. */
+  get which(): HullId {
+    return this.hull;
+  }
+
+  /** She is another: her jets, the shuttle's place on her nose, the station's berth and the seat follow. */
+  setHull(hull: HullId): void {
+    if (hull === this.hull) return;
+    this.hull = hull;
+    const old = this.ship, now = (this.ship = buildMothership(hull));
+    now.root.scale.setScalar(M);
+    now.jetRoot.scale.setScalar(M * HULLS[hull].size);
+    now.root.add(this.lander);
+    old.root.removeFromParent();
+    old.jetRoot.removeFromParent();
+    for (const o of [old.root, old.jetRoot]) o.traverse((c) => {
+      if (!(c instanceof THREE.Mesh)) return;
+      c.geometry.dispose();
+      (c.material as THREE.Material).dispose();
+    });
+    this.scene.add(now.root, now.jetRoot);
     this.moor();
   }
+  /** The shuttles aboard, for a hull that carries them where they are seen. */
+  aboard = 0;
 
   /** The shuttle's places before her nose, and it in the one on her. */
   private moor(): void {
-    const nose = noseOf(this.hullSize);
+    const nose = noseOf(this.hull);
     HOME.z = nose - SHIPS[this.shuttleId].height - 0.1;
     WAIT.z = nose - 44;
     FROM.z = nose - 150;
@@ -272,36 +299,37 @@ export class SpaceView {
       if (!s.body.type) {
         // Its arm points outwards, and its port is where a docked ship is.
         s.root.rotation.y = Math.PI / 2 - (s.body.a0 + s.body.w * t);
-        s.root.position.sub(berthOf(this.hullSize, this.berth).multiplyScalar(M).applyQuaternion(s.root.quaternion));
+        s.root.position.sub(berthOf(this.hull, this.berth).multiplyScalar(M).applyQuaternion(s.root.quaternion));
         this.station.ring.rotation.y = this.time * 0.08;
       } else if (s.ball) s.ball.rotation.y = ballTurn(s.body, t);
     }
     ship.root.quaternion.copy(y.q);
     ship.spin.rotation.z = this.time * 0.22;
     ship.flame.visible = y.burning;
-    ship.flame.scale.setScalar(0.94 + 0.08 * Math.sin(this.time * 47));
+    ship.flame.scale.z = 0.94 + 0.08 * Math.sin(this.time * 47);
     const boxes = Math.ceil(Math.min(1, cargoT / (y.frame.hold / 1000)) * ship.boxes.length - 1e-6);
     ship.boxes.forEach((b, i) => (b.visible = i < boxes));
+    ship.bays.forEach((b, i) => (b.visible = i < this.aboard));
     const from = seat && y.mode === 'fly' && this.docking === null;
     ship.root.visible = !from;
     ship.jetRoot.position.copy(ship.root.position);
     ship.jetRoot.quaternion.copy(ship.root.quaternion);
     ship.jets.forEach((m, i) => {
-      const n = NOZZLES[i], power = jetPower(n, y.jets);
-      // From the seat only those at her nose, moved to where they can be seen.
-      const nose = n.at[2] < -50;
-      m.position.z = from && nose ? (n.at[2] < -58 ? SEAT_RETRO : SEAT_RING) : n.at[2];
+      const n = NOZZLES[this.hull][i], power = jetPower(n, y.jets);
+      // From the seat only those at her nose, moved to where they can be seen: as they are on the first of her.
+      const nose = n.job === 'nose' || n.job === 'brake', at = from ? NOZZLES.standard[i].at : n.at;
+      m.position.set(at[0], at[1], from && nose ? (n.job === 'brake' ? SEAT_RETRO : SEAT_RING) + 58 + HER[this.hull].seat : at[2]);
       m.visible = y.mode === 'fly' && power > 0.05 && (!from || nose);
       const size = from ? SEAT_JET : 1;
       m.scale.set(size, size * (0.35 + 0.65 * power) * (1 + 0.08 * Math.sin(this.time * 53 + i)), size);
     });
     if (this.docking !== null) this.shuttle(dt);
     else if (from) {
-      cam.position.set(0, 0, SEAT * this.hullSize).applyQuaternion(y.q);
+      cam.position.set(0, 0, HER[this.hull].seat * HULLS[this.hull].size * M).applyQuaternion(y.q);
       cam.quaternion.copy(y.q);
     } else if (y.mode === 'fly') {
       // Behind and over her, as much further out as she is larger.
-      cam.position.set(0.3, 0.72, 3.6).multiplyScalar(this.hullSize).applyQuaternion(y.q);
+      cam.position.set(0.3, 0.72, 3.6).multiplyScalar(noseOf(this.hull) / HER.standard.nose).applyQuaternion(y.q);
       cam.quaternion.copy(y.q);
     } else this.film(y);
     // Ahead is over the screens, inside and out.
@@ -309,6 +337,7 @@ export class SpaceView {
     else cam.clearViewOffset();
     cam.updateMatrixWorld();
     this.renderer.render(this.scene, cam);
+    if (this.docking === null) this.overlay?.(this.renderer);
     if (this.docking !== null && this.docking >= DOCK_S) this.finish();
   }
 
@@ -351,7 +380,7 @@ export class SpaceView {
     // Behind the shuttle, swinging out to its side as it nears.
     const near = 34 + 52 * ease(t), turn = 2.7 - 1.15 * ease(t), k = this.a;
     k.set(l.position.x + Math.sin(turn) * near, l.position.y - 5 + 16 * ease(t), l.position.z + Math.cos(turn) * near);
-    this.b.copy(l.position).lerp(this.c.set(0, 0, noseOf(this.hullSize)), 0.12 + 0.5 * ease(t));
+    this.b.copy(l.position).lerp(this.c.set(0, 0, noseOf(this.hull)), 0.12 + 0.5 * ease(t));
     this.ship.root.updateMatrixWorld();
     cam.position.copy(this.ship.root.localToWorld(k));
     cam.up.set(0, 1, 0).applyQuaternion(this.ship.root.quaternion);

@@ -24,7 +24,7 @@ export type LineKind = 'pack' | 'her' | 'lander' | 'fuel' | 'tanks' | 'damage';
 /** One line of what a flight costs. */
 export interface Line { kind: LineKind; text: string; cr: number }
 
-/** kg of fuel in a lander tank: a basic lander's full tank. */
+/** kg of fuel in a lander tank: a Pioneer's full tank. */
 export const TANK_KG = T.fuelMaker.tankKg;
 /** Whole lander tanks in `kg`; one short only by rounding counts. */
 export const wholeTanks = (kg: number): number => Math.floor(kg / TANK_KG + 1e-6);
@@ -230,7 +230,7 @@ export class Office {
     return f;
   }
 
-  /** A new journey: the start package rented, `n` its basic lander, and its first flight paid for it (flight office design). */
+  /** A new journey: the start package rented, `n` its Pioneer, and its first flight paid for it (flight office design). */
   static start(n: number): Office {
     const o = new Office();
     o.rentIn(n);
@@ -295,5 +295,6 @@ export const cannotFly = (o: Office, f: FlightNow, money: number, worth: number)
 
 /** The corner line in the bay (flight office design): whether the next flight is paid. Nothing on the planet. */
 export interface FlightLine { text: string; paid: boolean }
-export const flightLine = (o: Office, due: number): FlightLine =>
-  o.paid || due <= 0 ? { text: 'Flight paid', paid: true } : { text: 'Pay for the flight at the office', paid: false };
+/** `first`: what must be done before any flight, as a licence to earn; or null. */
+export const flightLine = (o: Office, due: number, first: string | null = null): FlightLine =>
+  first ? { text: first, paid: false } : o.paid || due <= 0 ? { text: 'Flight paid', paid: true } : { text: 'Pay for the flight at the office', paid: false };

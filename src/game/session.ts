@@ -23,8 +23,9 @@ import { DIFFICULTY_LABELS } from '../planetgen/landing';
 import { realSky, shiftForParent } from '../sky/realSky';
 import type { StarSystem } from '../sky/system';
 import { Voyage } from '../space/voyage';
-import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
+import { callsAhead, forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { coughAt } from '../data/levels';
+import { FIRST, Licences, type Craft } from './licences';
 import { badgeOf } from './levelScore';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
@@ -78,6 +79,12 @@ import { WORLDS } from '../data/worlds';
 import { Cargo } from './cargo';
 import { chuteSpots, heapAt, heapLooked, heapNear, heapRadius, HeapRocks, outOfHeap, type Heap } from './heap';
 import { Cockpit, clampLook, type ScreenId } from './cockpit';
+import { restingCabin } from '../dash/cabin';
+import type { Lit } from '../dash/dashView';
+import { fillDown } from '../dash/fill';
+import { Relief } from '../dash/relief';
+import { restingDown } from '../dash/seen';
+import { loadQuality } from '../render/quality';
 import { SCREEN_IDS } from './cockpitLayout';
 import { CargoDesk, type DeskStore } from './cargoDesk';
 import { CargoScreenView } from './cargoScreenView';
@@ -108,6 +115,7 @@ import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
 import { Market } from './market';
+import { setSheen } from '../ships/kit';
 import { buildLander, fitPort, setLegs, shipTurn } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import type { ArmInput, ArmPoint, ArmPose } from './machineArm';
@@ -401,8 +409,6 @@ export class GameSession {
   onHud: (state: HudState) => void = () => {};
   /** The ship is at the mothership (flight design, part 2): `docked` when it flew up to her, not when the next of the crew takes a new lander. */
   onMothership: (note: string, docked: boolean) => void = () => {};
-  /** The flight instruments, every picture; null while the ship stands. `look` is how far the view is turned from ahead; `seat`: seen from the seat. */
-  onFlight: (v: FlightView | null, look: number, seat: boolean) => void = () => {};
   /** The journey is over: nobody is alive, or there is no going on. */
   onRunOver: () => void = () => {};
   /**
@@ -693,7 +699,6 @@ export class GameSession {
       this.dirty = true;
     },
   });
-  private icons: Readonly<Partial<Record<ItemId, CanvasImageSource>>> | null = null;
   private unbindPage: (() => void) | null = null;
   // Scratch reused every frame.
   private readonly move: MoveInput = { forward: 0, strafe: 0, run: false, jump: false, yaw: 0 };
@@ -989,7 +994,7 @@ export class GameSession {
     this.planetId = j.planet;
     this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.load(j.voyage, j.clock, j.planet);
-    this.onHull(HULLS[this.hull].size);
+    this.onHull(this.hull);
     this.office = j.office;
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
@@ -1058,6 +1063,12 @@ export class GameSession {
   flightNow(): FlightNow {
     return { hull: this.hull, fleet: this.fleet, her: { fuel: this.voyage.fuel, tank: this.voyage.frame.tank } };
   }
+  /** What you may fly (ship looks design). */
+  readonly licences = new Licences(() => this.memory);
+  /** The ship of the next flight you have no licence for yet, or null. */
+  get toEarn(): Craft | null {
+    return this.licences.missing(this.hull, this.fleet);
+  }
   /** cr the next flight still costs: none once it is paid. */
   flightDue(): number {
     return this.office.paid ? 0 : this.office.total(this.flightNow());
@@ -1072,9 +1083,10 @@ export class GameSession {
    */
   undock(): boolean {
     const o = this.office;
-    if (this.mothership.mode !== 'dock' || !this.fleet.whole.length) return false;
+    if (this.mothership.mode !== 'dock' || !this.fleet.whole.length || this.toEarn) return false;
     if (!o.paid && (this.flightDue() > 0 || !o.pay(this.market, this.flightNow()))) return false;
     o.undock();
+    if (this.memory.get(FIRST)) this.memory.set(FIRST, 0, this.time);
     // Tanks bought with the flight go into the shuttle before the trip.
     this.topUp();
     this.saveNow();
@@ -1354,7 +1366,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, office: this.office, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
+      market: this.market, fleet: this.fleet, office: this.office, licences: this.licences, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
       get jets() {
         return self.jets;
       },
@@ -1392,7 +1404,7 @@ export class GameSession {
   }
 
   /** Which mothership she is may have changed: whoever draws her is told how big she is. */
-  onHull: (size: number) => void = () => {};
+  onHull: (hull: HullId) => void = () => {};
 
   /**
    * Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another.
@@ -1409,7 +1421,7 @@ export class GameSession {
     this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
-    this.onHull(HULLS[this.hull].size);
+    this.onHull(this.hull);
     this.saveNow();
     return notes.join(' · ');
   }
@@ -1449,6 +1461,7 @@ export class GameSession {
     }
     this.scene.addObject(lander, 'lander');
     this.landerModel = lander;
+    this.cockpit?.setShip(this.ship.id);
     this.cargoView.attach(lander);
     // It folds out once the ship stands (placePort).
     lander.getObjectByName('loadingPortRig')!.visible = false;
@@ -1732,9 +1745,7 @@ export class GameSession {
     this.flightScene = new FlightScene((o, k) => s.addObject(o, k), (o) => s.detachObject(o), typeOf(p).surface[2]);
     this.landerLights = new LanderLights((o, k) => s.addObject(o, k));
     this.buildShip();
-    // Aboard the lander the light stays as it is (mines design, 1): the cabin does not read the light grid.
-    this.cockpit = new Cockpit((o, key) => s.addObject(o, key, { light: false }), (o) => s.removeObject(o));
-    this.cockpit.setIcons(this.icons);
+    this.cockpit = new Cockpit(this.ship.id);
     this.placeShip(1);
     this.flightScene.setWrecks(this.ship.wrecks);
     this.screenCache.clear();
@@ -1774,10 +1785,10 @@ export class GameSession {
     this.aimed = null;
     this.aimLast.rev = -1;
     // The see-through shaders, compiled now that the cabin and helmet lamps are in the scene (open was told to wait).
-    // The cabin and the outside lander are both shown meanwhile, so whichever is hidden now is compiled too: the cabin's
-    // screens otherwise linked their program on first boarding, a 70 ms frame.
+    // The outside lander is shown meanwhile, and the cabin's own shaders go with them (overlay.warm): linked on first
+    // boarding they would stop the picture.
     if (this.landerModel) this.landerModel.visible = true;
-    this.cockpit.show(true);
+    this.cockpit.show('in');
     this.helmet.reset();
     this.wiper.reset(true);
     this.glass.dustColour = WORLD_LOOKS[typeOf(p).id].rocks.colour;
@@ -1834,7 +1845,6 @@ export class GameSession {
     this.flightScene = null;
     this.engineSound.set(0, true);
     this.choosing = false;
-    this.onFlight(null, 0, false);
     this.astronaut?.dispose();
     this.bodies?.dispose();
     this.workMarks?.dispose();
@@ -4569,7 +4579,7 @@ export class GameSession {
   private showAboard(on: boolean): void {
     const out = this.outsideView();
     if (this.landerModel) this.landerModel.visible = !on || out;
-    this.cockpit?.show(on && !out);
+    this.cockpit?.show(!on ? null : !out ? 'in' : this.flying.up ? 'out' : null);
     this.onStores(false);
     this.focus = null;
     this.focusOn = false;
@@ -5385,7 +5395,6 @@ export class GameSession {
     this.scene.setHeld(true);
     this.breathing.stop();
     this.engineSound.set(0, true);
-    this.onFlight(null, 0, false);
     this.numberOres(this.ores, STORE_ORES);
     const kg = this.lander.hold.kg(), { left } = this.lander.hold.moveInto(this.stores, true), kept = this.lander.hold.kg();
     // Her air, her power and her fuel.
@@ -5680,7 +5689,7 @@ export class GameSession {
     this.flightScene?.update(dt, f, this.ship.marks, this.heightNow);
     this.flightScene?.showJets(f.flight.steer, this.clock);
     this.engineSound.set(dt > 0 ? f.flight.throttle : 0, inside);
-    this.onFlight(f.mode === 'up' ? f.view : null, inside ? this.seatLook.yaw : this.chase.yaw, inside);
+    this.showDash(dt, inside);
   }
   private readonly heightNow = (x: number, z: number): number => this.planet?.heights.height(x, z) ?? 0;
   /** The land's height as it looks from the eye: on past the surveyed land, and dropping away on a small round world. */
@@ -6363,8 +6372,7 @@ export class GameSession {
     g.old = h.old;
     const k = 1 - Math.exp(-dt / T.helmet.glare.ease), day = this.roofed ? 0.25 : 0.02 + 0.98 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
     g.day += (day - g.day) * k;
-    let s: SunNow | null = null;
-    for (const v of this.skyNow?.suns ?? []) if (v.height > 0 && (!s || v.light > s.light)) s = v;
+    const s = this.mainSun();
     this.sinceGlare += dt;
     if (this.sinceGlare >= T.helmet.glare.every) {
       this.sinceGlare = 0;
@@ -6391,8 +6399,12 @@ export class GameSession {
 
   private readonly lookVec = new THREE.Vector3();
   private readonly overlay = {
-    warm: (r: THREE.WebGLRenderer) => this.helmetView.warm(r),
+    warm: (r: THREE.WebGLRenderer) => {
+      this.cockpit?.warm(r);
+      this.helmetView.warm(r);
+    },
     draw: (r: THREE.WebGLRenderer) => {
+      this.cockpit?.render(r, this.scene.camera, this.dashLit, this.dashDt);
       if (this.planet && this.glass.tier) this.helmetView.draw(r, this.glass);
     },
   };
@@ -6474,6 +6486,7 @@ export class GameSession {
     this.landerSwitch.look(f.up ? this.sun : day(p.x, p.y + 3, p.z));
     this.lamp?.place(eye, this.dir, out && this.lampSwitch.on);
     if (!m) return;
+    setSheen(m, f.up ? this.sun : day(p.x, p.y + 3, p.z));
     // No lights without shadows through the rock into a mine under it.
     const under = out && eye.y < p.y - 1 && this.scene.lightAt(eye.x, eye.y, eye.z).day < 0.1;
     this.landerLights?.place(m, { on: this.landerSwitch.on && f.mode !== 'away' && !under, seen: m.visible, up: f.mode !== 'ground' });
@@ -6516,13 +6529,6 @@ export class GameSession {
     this.onFade(v);
   }
 
-  /** The item pictures for the cockpit's Equip screen; redraws it. */
-  setIcons(images: Readonly<Partial<Record<ItemId, CanvasImageSource>>>): void {
-    this.icons = images;
-    this.cockpit?.setIcons(images);
-    this.screenCache.clear();
-  }
-
   /** Aboard, at most screenHz times a second: each screen whose lines changed is redrawn. */
   private drawScreens(dt: number): void {
     const c = this.cockpit;
@@ -6530,12 +6536,74 @@ export class GameSession {
     this.sinceScreens += dt;
     if (this.sinceScreens < 1 / C.screenHz) return;
     this.sinceScreens = 0;
-    const st = this.screenState(), fly = this.flying.up ? this.flying.screens() : null;
+    const st = this.screenState();
+    this.fillCabin(st);
     for (const id of SCREEN_IDS) {
-      // The two middle screens are the instruments in flight.
-      const lines = fly && id === 'stores' ? fly[0] : fly && id === 'life' ? fly[1] : SCREENS[id](st);
+      const lines = SCREENS[id](st);
       if (this.screenCache.changed(id, lines)) c.draw(id, lines);
     }
+  }
+
+  private readonly relief = new Relief();
+  private readonly downSeen = restingDown(this.relief);
+  private readonly cabinSeen = restingCabin();
+  private readonly dashLit: Lit = { day: 1, sun: new THREE.Vector3(0, 1, 0), glow: true };
+  private dashDt = 0;
+
+  /** The ship's own instruments, inside and under the view from outside, each picture (ship looks design). */
+  private showDash(dt: number, inside: boolean): void {
+    const c = this.cockpit, f = this.flying, up = f.mode === 'up';
+    if (!c) return;
+    const mode = inside ? 'in' : this.aboard && up ? 'out' : null;
+    c.show(mode);
+    this.dashDt = dt;
+    if (!mode) return;
+    const s = this.downSeen, l = this.dashLit;
+    s.t = this.cabinSeen.t = this.clock;
+    fillDown(s, f, inside ? 0 : this.chase.yaw, Math.min(this.ship.spec.seats, Math.max(1, this.crew.left)), this.flyHost.cargoKg());
+    this.relief.step(this.heightNow, s.x, s.z, s.h * 1.1 + 34);
+    l.day = 0.02 + 0.98 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
+    l.glow = loadQuality() === 'high';
+    const sun = this.mainSun();
+    if (sun) l.sun.set(sun.dir[0], sun.dir[1], sun.dir[2]);
+    c.update(s, this.cabinSeen, this.focus, ease(this.focusK), dt);
+  }
+
+  /** The strongest sun over the horizon, or null. */
+  private mainSun(): SunNow | null {
+    let s: SunNow | null = null;
+    for (const v of this.skyNow?.suns ?? []) if (v.height > 0 && (!s || v.light > s.light)) s = v;
+    return s;
+  }
+
+  /** What the seven things in the cabin show. */
+  private fillCabin(st: ScreenState): void {
+    const o = this.cabinSeen, h = this.lander.hold, p = this.planet, w = this.weatherNow, ids = this.ores;
+    const byKg = (all: Cargo['stacks']) => {
+      const kg = new Map<number, number>();
+      for (const s of all) kg.set(itemColour(s.item, ids), (kg.get(itemColour(s.item, ids)) ?? 0) + s.kg);
+      return [...kg].sort((a, b) => b[1] - a[1]);
+    };
+    o.hold = byKg(h.stacks).slice(0, 8).map(([colour, kg]) => ({ colour, share: h.limitKg > 0 ? kg / h.limitKg : 0 }));
+    o.stores = byKg([...this.base.stores.values()].flatMap((s) => s.put.stacks)).slice(0, 8).map(([c]) => c);
+    o.air = st.shipAir.share;
+    o.airLow = o.air <= st.shipAir.warnShare;
+    o.suit = st.suitTank;
+    o.water = st.base ? st.base.waterKg / st.base.waterMaxKg : null;
+    o.power = st.power.maxKWh > 0 ? st.power.reserveKWh / st.power.maxKWh : 0;
+    o.into = st.power.solarKW * Math.min(1, this.sun);
+    // What it charges is what it gives.
+    o.used = o.power > 0 ? 0.5 + st.packs.filter((k) => k.charge < 1).length * 3 : 0;
+    o.tools = st.worn.slice(6);
+    if (p) o.world.colour = typeOf(p).surface[2];
+    o.world.size = [...st.planet.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 97, 7);
+    const sun = this.skyNow?.suns[0], next = this.weather ? callsAhead(this.weather, this.skyClock, 1200)[0] : undefined;
+    if (sun) o.world.sun.set(sun.dir[0], sun.dir[1], sun.dir[2]);
+    o.sky.now = Math.min(1, Math.max(w.loss, w.murk, w.rain, w.dust));
+    o.sky.next = next ? (next.id === 'duststorm' || next.id === 'rainstorm' ? 1 : 0.6) : 0;
+    o.sky.wait = next ? next.in : null;
+    o.sky.dust = w.dust > 0.1 || (w.rain < 0.1 && (next?.id === 'duststorm' || next?.id === 'devils'));
+    o.sky.day = Math.min(1, Math.max(0, this.sun * 2));
   }
 
   /**

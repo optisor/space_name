@@ -13,7 +13,7 @@ export class Fleet {
   active = 0;
   private next = 1;
 
-  /** One basic lander, as every journey begins with. */
+  /** One Pioneer, as every journey begins with. */
   static start(): Fleet {
     const f = new Fleet();
     f.active = f.add('basic').n;

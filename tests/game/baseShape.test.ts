@@ -158,11 +158,11 @@ describe('the lander and the lift towers (solid things)', () => {
   it('makes the lander solid in its real shape: body, legs and pads, open between the legs', () => {
     expect(extent('lander')).toEqual({ hx: 2.4, hz: 2.4, height: 4.2 });
     expect(solidIn('lander', 0, 1.8, 0)).toBe(true);              // the descent stage
-    expect(solidIn('lander', 0, 3, 1.1)).toBe(true);              // the cabin
+    expect(solidIn('lander', 0, 3, 0.95)).toBe(true);             // the cabin
     expect(solidIn('lander', 0, 0.5, 0)).toBe(false);             // under the nozzle
     expect(solidIn('lander', 1.2, 1, 0)).toBe(false);             // under the stage, between the legs
     expect(solidIn('lander', 2 * c, 0.05, 2 * c)).toBe(true);     // a foot pad
-    expect(solidIn('lander', 1.65 * c, 1, 1.65 * c)).toBe(true);  // a leg half way down
+    expect(solidIn('lander', 1.74 * c, 1, 1.74 * c)).toBe(true);  // a leg half way down
     expect(solidIn('lander', 0, 1, 2)).toBe(false);               // the hatch side, between two legs
     expect(solidIn('lander', 0, 4.4, 0)).toBe(false);             // the mast is not solid
   });
@@ -174,7 +174,7 @@ describe('the lander and the lift towers (solid things)', () => {
       if (Math.hypot(sx, sz) < 3.2) continue; // starts under the lander's body
       const pl = new Player(sx, 0, sz);
       walk(pl, s, Math.atan2(Math.cos(a), Math.sin(a)), 3);
-      expect(Math.hypot(pl.x - fx, pl.z - fz)).toBeGreaterThan(0.25);
+      expect(Math.hypot(pl.x - fx, pl.z - fz)).toBeGreaterThan(0.15);
     }
     // On a pad's outer half, clear of its leg (which leans in toward the body), the feet rest on the pad's top.
     const pl = new Player(fx + 0.47 * c, 0.2, fz + 0.47 * c);

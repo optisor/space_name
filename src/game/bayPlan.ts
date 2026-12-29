@@ -1,7 +1,8 @@
 import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
-import { AUTO_AT, HULL_IDS, HULLS, hullRadiusAt, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId } from '../data/ships';
+import { noseOf } from '../space/models';
+import { AUTO_AT, HULL_IDS, hullRadiusAt, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId, type ShipShape } from '../data/ships';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
@@ -50,8 +51,10 @@ export const CRATES_AT = { x: HALL.x - 1.1, z: -12, step: 2.5, y: [0.3, 2.35], s
 export const HER_AT: Readonly<Record<HerPart, number>> = { hold: -9, tank: -3, engine: 3, bay: 9, autopilot: 15 };
 export const HER_Z = -18.2;
 /** Her hulls on plinths at the window (leasing design), left of her parts and right of them. */
-export const HULLS_AT: Readonly<Record<HullId, number>> = { standard: -19, freighter: 21, carrier: 26.5 };
+export const HULLS_AT: Readonly<Record<HullId, number>> = { standard: -19, ox: -23.4, clipper: 19.6, freighter: 23.8, carrier: 28.2 };
 export const HULL_Z = HER_Z + 1.6;
+/** How small they are there. */
+export const PLINTH_SCALE = 0.0175;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
 /** The arms on their shelf along the left wall, behind the mule (arm upgrades design): a column for each type, its two upgrades under it. */
 export const ARMS_AT = { x: -HALL.x + 0.75, z: -9.9, step: 1.5, shelf: 1.55, y: { next: 1.27, speed: 0.8 } } as const;
@@ -61,13 +64,13 @@ const box = (x: number, y: number, z: number, hx: number, hy: number, hz: number
 
 /** Where the parts of a ship are to be looked at, in its own frame. */
 export function partBoxes(id: ShipId): { part: PartId; lo: P; hi: P }[] {
-  const S = SHIPS[id], s = S.shape, side = Math.max(...s.body.filter((b) => b[0] <= 2.5 && b[1] >= 2.5).map((b) => b[2])), d = S.footOut * Math.SQRT1_2;
+  const S = SHIPS[id], s: ShipShape = S.shape, side = Math.max(...s.body.filter((b) => b[0] <= 2.5 && b[1] >= 2.5).map((b) => b[2])), d = S.footOut * Math.SQRT1_2;
   const out: { part: PartId; lo: P; hi: P }[] = [], put = (part: PartId, x: number, y: number, z: number, hx: number, hy = hx, hz = hx) => out.push({ part, ...box(x, y, z, hx, hy, hz) });
-  put('engine', 0, s.flame[0] + 0.15, 0, 0.6 * s.flame[1] + 0.35, 0.45);
+  for (const [x, z] of s.bells ?? [[0, 0]]) put('engine', x, s.flame[0] + 0.25, z, 0.6 * s.flame[1] + (s.bells ? 0.1 : 0.35), s.bells ? 0.3 : 0.45);
   for (const [x, z] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
-    put('legs', x * d * 0.9, 0.55, z * d * 0.9, 0.5, 0.6);
-    if (!s.pods.length || id === 'scout') put('hold', x * (side + 0.2) * Math.SQRT1_2, 2.6, z * (side + 0.2) * Math.SQRT1_2, 0.42, 0.75);
-    else put('hold', x * 1.7, 3.5, z * 1.7, 1.25, 1.3);
+    put('legs', x * d * (s.bells ? 1 : 0.9), 0.55, z * d * (s.bells ? 1 : 0.9), 0.5, 0.6);
+    if (id !== 'hauler') put('hold', x * (side + 0.2) * Math.SQRT1_2, 2.6, z * (side + 0.2) * Math.SQRT1_2, 0.42, 0.75);
+    else put('hold', x * 1.3, 3.4, z * 1.3, 0.95, 1.2);
   }
   // Tanks: one behind, one at each side.
   for (const [x, z] of [[0, -1], [-1, 0], [1, 0]]) put('tank', x * (side + 0.35), 2.45, z * (side + 0.35), 0.4, 0.75);
@@ -133,7 +136,7 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
   }
   for (const id of HULL_IDS) {
     // The model on the plinth is longer than it, at head height: both are as wide as the model.
-    const size = HULLS[id].size, half = size * 1.5 + 0.1, tall = 1.1 + size * 1.4, x = HULLS_AT[id];
+    const long = -noseOf(id) * PLINTH_SCALE, half = long + 0.1, tall = 1.1 + long * 1.25, x = HULLS_AT[id];
     targets.push({ thing: { kind: 'hull', id }, ...box(x, tall / 2, HULL_Z, half, tall / 2, 1), reach: 6 });
     rects.push({ x0: x - half, x1: x + half, z0: HULL_Z - 0.8, z1: HULL_Z + 0.95 });
   }

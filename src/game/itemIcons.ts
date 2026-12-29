@@ -3,8 +3,8 @@ import { COMMODITY_LIST } from '../data/resources';
 import { ITEMS, ITEM_IDS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
-import { HULLS, type Parts, type ShipId } from '../data/ships';
-import { buildMothership, sizeHer } from '../space/models';
+import { HULL_IDS, type HullId, type Parts, type ShipId } from '../data/ships';
+import { buildMothership, noseOf } from '../space/models';
 import { buildFigure, disposeFigure, type Figure } from './figure';
 import { buildLander, buildWreck } from './landerModel';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
@@ -138,22 +138,6 @@ export class Stage {
   }
 }
 
-/**
- * The pictures as images for drawing onto canvases (the cockpit's Equip screen), once every one is decoded. An item
- * with no picture (no WebGL) gets no image at all.
- */
-export async function iconImages(icons: Icons): Promise<Partial<Record<ItemId, HTMLImageElement>>> {
-  const out: Partial<Record<ItemId, HTMLImageElement>> = {};
-  await Promise.all(ITEM_IDS.map(async (id) => {
-    if (!icons[id]) return;
-    const img = new Image();
-    img.src = icons[id];
-    out[id] = img;
-    await img.decode().catch(() => undefined);
-  }));
-  return out;
-}
-
 /** An item's picture (a suit as a figure wearing only it), as a data URL. */
 function itemPicture(stage: Stage, id: ItemId): string {
   const px = T.equip.iconPx, suit = ITEMS[id].slot === 'suit';
@@ -261,18 +245,18 @@ export function shipPicture(stage: Stage, id: ShipId, parts: Readonly<Parts>, wr
 }
 
 /**
- * The mothership as a hull of `size`, for the office's cards: framed so that the carrier fills the picture and the
- * smaller ones stand smaller in it, so the three read as bigger and smaller.
+ * A mothership for the office's cards: framed so that the carrier fills the picture and the smaller ones stand smaller
+ * in it, so they read as bigger and smaller.
  */
-export function herPicture(stage: Stage, size: number, px: number): string {
-  const m = buildMothership(), most = Math.max(...Object.values(HULLS).map((h) => h.size)), cam = stage.camera, { near, far } = cam;
-  sizeHer(m, size);
+/** `alone`: she fills the picture; else she is as big beside the others as she is. */
+export function herPicture(stage: Stage, hull: HullId, px: number, alone = false): string {
+  const m = buildMothership(hull), most = Math.min(...HULL_IDS.map(noseOf)), cam = stage.camera, { near, far } = cam;
   // Her flame is taken off, not hidden: the framing would count it.
   m.flame.removeFromParent();
   // She is over a hundred metres long: the stage's camera sees only as far as an item needs.
   cam.near = 1;
   cam.far = 2000;
-  stage.shoot(m.root, [0.8, 0.35, 0.6], Math.round(px * 1.6), px, 28, 0.7 * (most / size));
+  stage.shoot(m.root, [0.8, 0.35, 0.6], Math.round(px * 1.6), px, 28, alone ? 1.05 : 0.7 * (most / noseOf(hull)));
   cam.near = near;
   cam.far = far;
   const src = stage.canvas().toDataURL();

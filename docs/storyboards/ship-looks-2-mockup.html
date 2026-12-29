@@ -1,0 +1,128 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Dashboards of the year 3500</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage.pic{height:auto}.pic img,.mini.pic img{display:block;width:100%}.mini.pic{height:auto;aspect-ratio:1120/640;overflow:hidden}.mini.far img{transform:scale(2.7);transform-origin:47% 49%}
+.stage.live{height:auto;padding:26px;background:linear-gradient(#8a6410,#6a4c0c)}.stage.live canvas{position:static;display:block;width:min(100%,900px);height:auto;margin:auto;border:12px solid #2c2f36;border-radius:6px;cursor:pointer}
+.say{padding:0 16px 14px;color:#ffd27a;min-height:36px}.icons{display:flex;gap:6px;align-items:center;justify-content:center;height:100%;font:600 15px system-ui;color:#8fe9ff}.icons img{width:64px;height:64px}.icons b{font-size:30px}
+
+.types{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 18px}.types div{width:150px;background:#0f141c;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-weight:600;font-size:13.5px}.types img{width:110px;height:110px;object-fit:contain}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}.lane{background:#0f141c;border:1px solid var(--line);border-radius:10px;overflow:hidden}.lane h3{margin:0;padding:10px 14px 0;font-size:15px}.lane canvas{display:block;width:100%}
+.mini.film{height:auto;aspect-ratio:880/496;overflow:hidden}.film img,.film canvas{position:static;display:block;width:100%;height:auto}.shot{position:relative;aspect-ratio:880/496;overflow:hidden;border-radius:6px;background:#000}.shot img{display:block;width:100%;height:100%;object-fit:cover}.shot span{position:absolute;left:10px;top:8px;background:#000b;border-radius:6px;padding:2px 9px;font:600 13px system-ui}
+.key{position:absolute;right:16px;bottom:14px;width:54px;height:54px;border-radius:10px;background:#e6edf3;color:#0d1117;display:grid;place-items:center;font:800 26px system-ui;box-shadow:0 6px 0 #8b97a6;transition:transform .08s,box-shadow .08s}.key.hit{transform:translateY(5px);box-shadow:0 1px 0 #8b97a6;background:#7ff3ff}
+.col{display:grid;gap:8px;padding:4px 12px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}
+.icon{position:absolute;right:8px;bottom:6px;font:600 12px system-ui;background:#000b;border-radius:6px;padding:2px 8px}
+.shot img:not(.holo):not([data-face]){object-fit:cover}.win{display:flex;gap:12px;align-items:center;background:#0b131dee;border:1px solid #7ff3ff88;border-radius:10px;padding:8px 14px 8px 8px;box-shadow:0 0 18px #7ff3ff33}
+.win img{width:84px!important;height:84px!important;border-radius:8px;background:linear-gradient(#1d3a4c,#0f2230)}.win b{display:block;color:#7ff3ff;font-size:13px}.win span{all:unset;font-size:16px;color:#fff}
+.win.corner{position:absolute;left:10px;top:10px;max-width:75%}.win.corner img{width:64px!important;height:64px!important}.computer img{filter:sepia(1) hue-rotate(150deg) saturate(4) brightness(1.05);opacity:.9}
+.shot .holo{position:absolute;right:0;bottom:0;width:46%;height:auto;object-fit:contain;filter:sepia(1) hue-rotate(150deg) saturate(3);opacity:.72;mix-blend-mode:screen}
+.shot .cap{position:absolute;left:12px;top:12px;font:600 15px system-ui;background:#000c;padding:6px 12px;border-radius:6px}.shot .cap.low{left:50%;transform:translateX(-50%);top:14%;white-space:nowrap}
+.who{height:200px;display:grid;place-items:end center;background:linear-gradient(#1d3a4c,#0f2230);margin:0 12px;border-radius:8px;overflow:hidden}.who img{height:190px}
+.flow{display:flex;gap:8px;align-items:center;justify-content:center;height:90px}.flow b{background:#1b2a3a;border-radius:8px;padding:10px 12px;font-size:13.5px}.flow b+b:before{content:"→";margin-right:8px;color:#7ff3ff}.big{height:90px;display:grid;place-items:center;font-size:34px;font-weight:700}
+#sim{display:block;width:100%;outline:none;cursor:pointer}#sim:focus{box-shadow:inset 0 0 0 2px #7ff3ff}.simbox{position:relative}.simbox .win{position:absolute;left:18px;top:18px;max-width:62%}.bar button.on{background:#7ff3ff;color:#0d1117}
+.doorway{position:absolute;left:37%;top:25%;width:26%;height:53%;background:linear-gradient(#0f2230,#16384a);border:7px solid #2f6f8a;border-bottom:0;border-radius:6px 6px 0 0;overflow:hidden}.doorway img{opacity:.95}.sign{position:absolute;left:37%;width:26%;top:16%;text-align:center;font:700 clamp(12px,1.6vw,22px) system-ui;background:#2f6f8a;border-radius:6px;padding:4px 0}
+ol{margin:0;padding:4px 16px 16px 40px}ol li{margin:5px 0}ol small{color:var(--dim)}
+
+.tier{margin:4px 16px 8px;color:var(--c);font-size:18px}.tier small{color:var(--dim);font-weight:400}.lcards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:0 16px 18px}
+.lc{all:unset;box-sizing:border-box;cursor:pointer;background:#0f141c;border:1px solid var(--line);border-top:3px solid var(--c);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}.lc:hover,.lc:focus-visible{border-color:var(--c)}.lc.on{box-shadow:0 0 0 3px var(--c)}
+.lc img{width:100%;aspect-ratio:16/9;object-fit:cover}.lc b{padding:8px 10px 2px;font-size:14.5px}.lc span{padding:0 10px;color:var(--dim);font-size:13px;flex:1}.lc em{padding:6px 10px 10px;font-style:normal;font-size:12.5px}
+#fly{display:block;width:100%;outline:none;cursor:pointer}#fly:focus{box-shadow:inset 0 0 0 2px #7ff3ff}
+.lgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:6px 12px}.lgrid i{position:relative;border:2px solid var(--c);border-radius:5px;overflow:hidden;aspect-ratio:16/9;font-style:normal}.lgrid img{width:100%;height:100%;object-fit:cover}.lgrid b{position:absolute;left:3px;top:2px;background:#000b;border-radius:4px;padding:0 5px;font-size:12px}
+.shut{opacity:.38;filter:grayscale(.7)}.lgrid .now,.lpath .now{box-shadow:0 0 0 3px #fff}
+.lpath{position:relative;aspect-ratio:16/10;margin:6px 12px;border-radius:6px;background:linear-gradient(#03050c 0 45%,#23283a 80%,#6d6255 92%)}.lpath svg{position:absolute;inset:0;width:100%;height:100%}.lpath i{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:var(--c);color:#0d1117;display:grid;place-items:center;font:700 13px system-ui}
+.unl{display:flex;gap:5px;justify-content:center;align-items:center;height:90px;padding:0 10px}.unl i{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;font-style:normal;font-weight:700;background:#243246}.unl .ok{background:#1f7a4a}.unl .now{background:var(--cy);color:#0d1117}
+.badge{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:50% 50% 50% 10%;background:var(--c);color:#0d1117;margin:0 5px;font-size:22px}
+.opt .big{display:flex;justify-content:center;align-items:center;text-align:center;padding:0 8px;font-size:28px}@media(max-width:1000px){.lcards{grid-template-columns:repeat(2,1fr)}.opts{grid-template-columns:1fr!important}}
+
+canvas[data-ship]{display:block;width:100%;height:300px;cursor:grab;touch-action:none}canvas[data-ship]:active{cursor:grabbing}canvas[data-dash]{display:block;width:100%;outline:none;cursor:pointer}canvas[data-dash]:focus{box-shadow:inset 0 0 0 3px #7ff3ff}
+.opt{overflow:hidden}.opt h3{font-size:17px}.pair{display:grid;gap:4px}.over{position:relative}.over canvas+canvas{position:absolute;inset:auto 0 0 0;pointer-events:none}.over canvas[data-ship]{height:auto;aspect-ratio:16/9}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}.cmp h3{margin:0 0 6px;font-size:15px}
+
+canvas[data-deck]{display:block;width:100%;aspect-ratio:1120/630;outline:none;cursor:pointer}canvas[data-deck]:focus{box-shadow:inset 0 0 0 3px #7ff3ff}canvas[data-feel]{display:block;width:100%;aspect-ratio:720/300}
+.top{display:grid;grid-template-columns:150px 1fr auto;align-items:center;gap:4px 12px;padding-right:12px}.top canvas[data-ship]{height:96px;grid-row:1/3}.opt .top h3,.opt .top p{grid-column:2}.opt .top h3{padding:10px 0 0}.opt .top p{padding:0 0 10px}.like{grid-row:1/3;grid-column:3;background:#243246;white-space:nowrap}.opt.on .like{background:var(--cy);color:#0d1117}.opt .tick{display:none!important}
+.flip{position:absolute;right:10px;bottom:10px;font-size:13px;padding:6px 12px;background:#0d1117cc;border:1px solid #7ff3ff66}.pic2{position:relative}.heard{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:6px 16px 16px}.heard div{background:#0f141c;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}.heard b{display:block;color:var(--cy)}
+</style></head><body>
+<header><h1>Dashboards of the year 3500</h1><p>Every picture is live and flies by itself. Click one to fly it: <b>Space</b> engine, <b>A</b> and <b>D</b> lean or turn, <b>S</b> pushes back (big ships), <b>V</b> inside or outside. Four questions, then “Send my answers” at the bottom.</p></header>
+<main><section class="step wide"><h2>What I took from your answers</h2><div class="heard"><div><b>Eleven ships to buy</b>You liked every look, so all of them become ships: six landers, five motherships.</div><div><b>Year 3500</b>No needles, no levers, no brass. Light, living metal, glass and plasma.</div><div><b>Each flies its own way</b>Every ship has one habit you must learn. See question 2.</div><div><b>Seen from outside</b>You fly from outside with her instruments below. V puts you inside and back.</div></div></section></main>
+<script src="ship-looks/future.js"></script><script>
+const BOARD = 'ship-looks-2', main = document.querySelector('main'), picks = [], notes = [];
+const ship = (s) => `<canvas data-ship="${s}"></canvas>`, dash = (s) => `<canvas data-dash="${s}"></canvas>`;
+const S = [["basic","Pioneer","basicA","A table of light","The ground below stands on the table, with your little ship over it. White dots show where you will land.","Does just what you press. The one to learn on."],["needle","Needle","basicB","No dashboard at all","She draws on the world itself: fly through the gates and you land on the mark.","Her engine wakes slowly and goes on burning after you let go. Learn to let go early."],["brick","Bulldog","basicC","Living metal","Hundreds of metal pillars rise and take the shape of the ground below you.","All or nothing: her engine kicks at once. Fly her in short bursts. Her legs forgive a very hard landing."],["scout","Scout","scout","Rings of light round you","Down, push, height and fuel close round you in one ring. The hoop turns as she leans.","She does not stop leaning when you let go. A tap one way needs a tap back."],["crew","Crew ship","crew","Water and glass","Water in a glass ball stays level while she leans. The heartbeat of each of the four people.","She rights herself and never leans far. Safe, but she needs a long way to stop."],["hauler","Hauler","hauler","The load is the instrument","You see the ship in light and what hangs under her, and which way it swings.","Her load swings and pulls her along. Learn to wait for it, or to lean against it."],["mother","Mothership","motherA","A well with the worlds in it","The planets turn in the middle of the bridge, with your way between them.","Calm and even. The one you know."],["clipper","Clipper","motherB","A tunnel of light","Your way is a tunnel through space. The burning halo is the heat of her engine.","Much the fastest, but her engine gets hot and shuts off. Learn to rest it in time."],["ox","Ox","motherC","The reactor on the bridge","Her burning heart stands in front of you and flares as you push. Thick rings round it are the gauges.","Slow, but she pushes backwards as hard as ahead. No need to turn round to brake."],["freighter","Freighter","freighter","The whole train in light","Every container with what is in it, and how the train bends behind you.","The long tail swings on after a turn and pulls the nose with it. Stop turning early."],["carrier","Carrier","carrier","The deck in light","Your five shuttles on the deck: green is home, orange is out and flying. The world you go to, beside it.","She slides sideways as she turns. Learn to start the turn before you need it."]];
+const like = (t) => '<button class="like" type="button">' + t + '</button>';
+const QUESTIONS = [
+  { q: 'Which dashboards do you like?', many: true, cols: 2, how: 'Press “I like it” on every one you like. The ones you leave out I draw again: say in the note what to change.', opts: [
+    ...S.map(([id, name, ship, t, d], i) => ({ t: String.fromCharCode(65 + i) + ': ' + name + ': ' + t, html: `<div class="pic2"><canvas data-deck="${id}"></canvas><button class="flip" type="button">See from outside (V)</button></div><div class="top"><canvas data-ship="${ship}"></canvas><h3>${String.fromCharCode(65 + i)}: ${name}: ${t}</h3>${like('I like it')}<p>${d}</p></div>` })),
+    { t: 'None of these', alone: true, m: '<div class="big">↺</div>', d: 'Draw them all again. Say in the note what you miss.' } ] },
+  { q: 'Which ways of flying do you like?', many: true, cols: 3, how: 'Each picture shows the same keys pressed on two ships: this one, and faintly behind it the Pioneer (or the Mothership). To feel it with your own hands, fly her dashboard above. Click every one you like.', opts: [
+    ...S.map(([id, name, , , , f], i) => ({ t: String.fromCharCode(65 + i) + ': ' + name, m: `<canvas data-feel="${id}"></canvas>`, d: f })),
+    { t: 'None of these', alone: true, m: '<div class="big">↺</div>', d: 'Say in the note how you want them to differ.' } ] },
+  { q: 'How strong should these habits be?', opts: [
+    { t: 'A: Light', m: '<div class="big">◔</div>', d: 'You notice the difference, but anyone can fly any ship the first time.' },
+    { t: 'B: Clear (my pick)', m: '<div class="big">◑</div>', d: 'As on this page. The first landing with a new ship is hard, the fifth is easy.' },
+    { t: 'C: Strong', m: '<div class="big">●</div>', d: 'You will crash a new ship if you do not train on her first.' } ] },
+  { q: 'How do you learn a new ship?', opts: [
+    { t: 'A: A lesson in the simulator for every ship (my pick)', m: '<div class="flow"><b>Pick a ship</b><b>The instructor shows her habit</b><b>You land her</b></div>', d: 'You can try a ship in the simulator before you buy her. Crashing there costs nothing.' },
+    { t: 'B: Only a card when you buy her', m: '<div class="flow"><b>Buy</b><b>Read her card</b><b>Fly</b></div>', d: 'The card tells her habit in one line. The rest you find out yourself.' } ] },
+];
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>${q.many ? (q.how ?? 'Pick as many as you like.') : 'Click the one you want.'} Add a note if you like.</p><div class="opts" data-q="${qi}" style="grid-template-columns:repeat(${q.cols ?? q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0">${o.html ?? `<h3>${o.t}</h3>${o.m}<p>${o.d}</p>`}<div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  el.querySelectorAll('.pic2').forEach((p) => { const c = p.querySelector('canvas'), b = p.querySelector('button'); p.addEventListener('click', (e) => e.stopPropagation()); b.onclick = () => { flipView(c); c.focus({ preventScroll: true }); }; c.addEventListener('flipped', () => { b.textContent = c.view.out ? 'Sit inside (V)' : 'See from outside (V)'; }); });
+  el.querySelectorAll('canvas[data-ship]').forEach((c) => c.addEventListener('click', (e) => { if (c.dataset.moved) e.stopPropagation(); }));
+  const all = [...el.querySelectorAll('.opt')];
+  all.forEach((o, k) => { o.onclick = () => {
+    const now = picks[qi] ?? [];
+    if (!q.many || q.opts[k].alone) picks[qi] = q.many && now.includes(k) ? [] : [k];
+    else picks[qi] = now.includes(k) ? now.filter((j) => j !== k) : [...now.filter((j) => !q.opts[j].alone), k];
+    all.forEach((x2, j) => x2.classList.toggle('on', picks[qi].includes(j))); all.forEach((x2, j) => { const b = x2.querySelector('.like'); if (b) b.textContent = picks[qi].includes(j) ? '✓ I like it' : 'I like it'; }); el.classList.toggle('done', picks[qi].length > 0); bar();
+  }; });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => [...a].sort((x, y) => x - y).map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = QUESTIONS.filter((q, i) => picks[i]?.length).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i]?.length ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+
+showFuture(); showShips();
+</script></body></html>

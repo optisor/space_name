@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { CARGO_H, CARGO_W, drawAfar, drawNear, type CargoState, type CargoUi } from './cargoScreen';
-import { makeCanvas } from './cockpit';
+import { makeCanvas } from './screenPaint';
 import type { Pose } from './cockpitView';
 import type { OrderItem } from './orders';
 

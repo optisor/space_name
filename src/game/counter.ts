@@ -2,6 +2,7 @@ import { herFrame, type HerSteps } from '../data/prices';
 import { HULLS, NO_PARTS, SHIPS, shipSpec, type HullId, type Parts, type ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import type { Fleet } from './fleet';
+import type { Licences } from './licences';
 import type { Market } from './market';
 import { PACK_IDS, PACKS, packRent, type Office, type PackId } from './office';
 import type { Offer } from './shop';
@@ -12,6 +13,8 @@ export interface Desk {
   market: Market;
   fleet: Fleet;
   office: Office;
+  /** What you may fly: nothing else is rented or sold (ship looks design). */
+  licences: Licences;
   her: HerSteps;
   /** Which mothership she is: yours, or rented. */
   hull: HullId;
@@ -43,10 +46,10 @@ const makeRoom = (d: Desk, going: readonly number[], next: { id: ShipId; parts: 
 /** A package for the next flight: her hull and its landers, in place of the rented ones. Paid with the flight. */
 export function takePack(d: Desk, id: PackId): Offer {
   const P = PACKS[id], o = d.office, mine = ownWhole(d).length;
-  const why = o.paid ? PAID : o.own !== null ? 'Your mothership flies: rent landers on their own'
+  const why = d.licences.refusal(P.her, ...P.landers) ?? (o.paid ? PAID : o.own !== null ? 'Your mothership flies: rent landers on their own'
     : !packsOffered(d).includes(id) ? 'You have one of its landers: rent the rest on their own'
     : o.pack === id && o.packIn(d.hull, d.fleet) === id ? 'It is your choice already'
-    : mine + P.landers.length > placesOf(d, P.her) ? 'Her bay would be too small for your own landers' : null;
+    : mine + P.landers.length > placesOf(d, P.her) ? 'Her bay would be too small for your own landers' : null);
   const r: Offer = {
     name: P.name, about: `${HULLS[P.her].name} and ${P.landers.map((l) => SHIPS[l].name.toLowerCase()).join(', ')}, a tenth under their rents`, cost: packRent(id), why,
     done: `${P.name}: ${credits(packRent(id))} for the trip, paid with the flight`,
@@ -75,7 +78,7 @@ export function takePack(d: Desk, id: PackId): Offer {
 
 /** A lander rented for the next flight, into a free place in her bay. */
 export function rentLander(d: Desk, id: ShipId): Offer {
-  const S = SHIPS[id], why = d.office.paid ? PAID : d.fleet.whole.length >= placesOf(d, d.hull) ? 'No place left in her bay' : null;
+  const S = SHIPS[id], why = d.licences.refusal(id) ?? (d.office.paid ? PAID : d.fleet.whole.length >= placesOf(d, d.hull) ? 'No place left in her bay' : null);
   return {
     name: `${S.name}, rented`, about: `${S.about}. For one trip; damage to it is yours to pay`, cost: S.rent, why,
     done: `${S.name} rented: ${credits(S.rent)} for the trip, paid with the flight`,
@@ -110,7 +113,7 @@ export function giveBack(d: Desk, n: number): Offer {
 /** Her for the next flight: another mothership rented, or yours again. Yours stays at the station meanwhile. */
 export function chooseHull(d: Desk, id: HullId): Offer {
   const H = HULLS[id], o = d.office, yours = o.own === id;
-  const why = o.paid ? PAID : id === d.hull ? 'She is this one' : d.fleet.whole.length > placesOf(d, id) ? 'Her bay would be too small for your landers' : null;
+  const why = d.licences.refusal(id) ?? (o.paid ? PAID : id === d.hull ? 'She is this one' : d.fleet.whole.length > placesOf(d, id) ? 'Her bay would be too small for your landers' : null);
   return {
     name: yours ? `Your ${H.name}` : `${H.name}, rented`, about: H.about, cost: yours ? 0 : H.rent, why,
     done: yours ? `Your ${H.name} flies` : `${H.name} rented: ${credits(H.rent)} for the trip, paid with the flight`,
@@ -129,8 +132,8 @@ export const tradeIn = (hull: HullId, paid: number): number => Math.min(Math.rou
 export function buyHullOffer(d: Desk, id: HullId): Offer {
   const H = HULLS[id], o = d.office, worth = o.own === null ? 0 : tradeIn(o.own, o.herPaid);
   const cost = Math.max(0, H.price - worth), back = Math.max(0, worth - H.price);
-  const why = o.paid ? PAID : o.own === id ? 'She is yours' : d.fleet.whole.length > placesOf(d, id) ? 'Her bay would be too small for your landers'
-    : d.market.money + 1e-6 < cost ? 'Not enough money' : null;
+  const why = d.licences.refusal(id) ?? (o.paid ? PAID : o.own === id ? 'She is yours' : d.fleet.whole.length > placesOf(d, id) ? 'Her bay would be too small for your landers'
+    : d.market.money + 1e-6 < cost ? 'Not enough money' : null);
   return {
     name: `${H.name}: buy her`, about: H.about, cost, why,
     done: `${H.name} bought${worth ? `, yours counted for ${credits(worth)}` : ''}${back ? `, ${credits(back)} of it paid back to you` : ''}`,
@@ -149,7 +152,7 @@ export function buyHullOffer(d: Desk, id: HullId): Offer {
 /** A rented lander bought outright at its full price; at any time, the flight paid or not: it just flies too. */
 export function buyRentedOffer(d: Desk, n: number): Offer {
   const s = d.fleet.get(n), o = d.office, price = s ? SHIPS[s.id].price : 0;
-  const why = !s || !o.isRented(n) ? 'It is yours' : s.wrecked ? 'It lies wrecked' : d.market.money + 1e-6 < price ? 'Not enough money' : null;
+  const why = !s || !o.isRented(n) ? 'It is yours' : s.wrecked ? 'It lies wrecked' : d.licences.refusal(s.id) ?? (d.market.money + 1e-6 < price ? 'Not enough money' : null);
   return {
     name: `${s ? SHIPS[s.id].name : 'Lander'}: buy it`, about: 'The full price; it is yours from now on', cost: price, why,
     buy() {

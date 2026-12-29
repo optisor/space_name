@@ -18,10 +18,9 @@ import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
-import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -53,7 +52,10 @@ import { InstructorView } from './game/instructorView';
 import { Simulator } from './game/simulator';
 import { LEVELS } from './data/levels';
 import { badgeOf, bestOf, better, earned } from './game/levelScore';
-import { passedCard, scoredCard, SeatScreen } from './game/simulatorScreen';
+import { LICENCE_FLIGHTS } from './data/licenceFlights';
+import { CRAFT, craftName, FIRST, isShuttle, licenceFirst, type Craft } from './game/licences';
+import type { LeadTo } from './game/stationPlan';
+import { earnedCard, passedCard, scoredCard, SeatScreen } from './game/simulatorScreen';
 import { LESSONS, LICENCE_CR, type SimShip } from './data/lessons';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -106,7 +108,6 @@ if (stage) {
   }
 }
 const hud = new Hud(hudRoot, icons, buildIcons, blockIcons);
-const flightHud = new FlightHud(hudRoot);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
@@ -130,6 +131,7 @@ try {
   space = new SpaceGame(app, {
     voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(), pass: (s) => session.passInOrbit(s),
     shuttle: () => session.fleet.flying,
+    shuttles: () => session.fleet.whole.length,
     arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home' : '')),
     lost, pause: () => {
       space?.hold(true);
@@ -139,7 +141,6 @@ try {
 } catch (err) {
   console.warn(`Space could not be drawn: ${errText(err)}`);
 }
-void iconImages(icons).then((images) => session.setIcons(images));
 const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
@@ -260,7 +261,7 @@ async function begin(clear = false): Promise<void> {
   }
   take(newJourney(Math.random()));
   session.saveNow();
-  aboardHer('Your crew is ready, and the tank is full');
+  aboardHer('Welcome to the station. Your crew is ready. Before you may fly, you need a licence');
 }
 
 /** The games from before journeys become one (flight design, "One journey"): you say from which of them you go on. */
@@ -331,18 +332,19 @@ function pictureOfShip(s: Shuttle): string {
 }
 /** A lander as the office shows it: as bought, whole or wrecked. */
 const pictureOfKind = (id: ShipId, wrecked: boolean): string => pictureOfShip({ n: 0, id, parts: NO_PARTS(), wrecked });
-const hullPictures = new Map<HullId, string>();
+const hullPictures = new Map<string, string>();
 /** A mothership as the office shows it, bigger for a bigger hull; drawn once. */
-function pictureOfHull(id: HullId): string {
-  let src = hullPictures.get(id);
+function pictureOfHull(id: HullId, alone = false): string {
+  const key = `${id}${alone}`;
+  let src = hullPictures.get(key);
   if (src === undefined) {
     try {
-      src = stage ? herPicture(stage, HULLS[id].size, 120) : '';
+      src = stage ? herPicture(stage, id, alone ? 180 : 120, alone) : '';
     } catch (err) {
       console.warn(`A mothership could not be drawn: ${errText(err)}`);
       src = '';
     }
-    hullPictures.set(id, src);
+    hullPictures.set(key, src);
   }
   return src;
 }
@@ -393,7 +395,6 @@ onKit(() => {
   if (!stage) return;
   try {
     redrawSuitIcons(stage, icons);
-    iconImages(icons).then((images) => session.setIcons(images)).catch((err) => console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`));
   } catch (err) {
     console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`);
   }
@@ -441,10 +442,11 @@ function station(note: string): void {
   note = [said, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue()), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue(), session.toEarn && licenceFirst(session.toEarn)), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
-      wall: () => ({ licence: session.memory.get('sim.licence') > 0, stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
+      next: nextStep,
+      wall: () => ({ licences: CRAFT.filter((c) => session.licences.has(c)), picture: drawnCraft, diploma: session.memory.get('sim.licence') > 0, stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
     });
     bay.onList = quickList;
     bay.onWork = openContract;
@@ -465,15 +467,15 @@ function station(note: string): void {
 
 let bay: Bay | null = null;
 // Also told when a journey is taken up.
-session.onHull = (size) => {
-  space?.view.setHull(size);
-  bay?.setHull(size);
+session.onHull = (hull) => {
+  space?.view.setHull(hull);
+  bay?.setHull(hull);
 };
 /** Closes the list that is open over the station, and you walk on. */
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: ListKind, note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, flight: () => flightLine(session.office, session.flightDue()) };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, flight: () => flightLine(session.office, session.flightDue(), session.toEarn && licenceFirst(session.toEarn)) };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -524,6 +526,7 @@ function quickList(what: ListKind, note = ''): void {
   s.onSurvey = () => quickList('survey');
   s.onLaws = () => quickList('laws');
   s.onOffice = () => quickList('office');
+  s.onSimulator = (ship) => quickList(ship === 'lander' ? 'simLander' : 'simHer');
 }
 // ---------- the flight simulator (simulator design) ----------
 
@@ -541,8 +544,6 @@ const simulator: Simulator = new Simulator({
     s.onHud = (h) => hud.update(h);
     s.onFade = (v) => hud.fade(v);
     s.onSway = (x, y) => hud.sway(x, y);
-    s.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
-    void iconImages(icons).then((images) => s.setIcons(images));
   },
   loading: (text) => {
     if (text === null) return noMenu();
@@ -562,16 +563,21 @@ const simulator: Simulator = new Simulator({
     session.memory.set(name, v, session.mothership.time);
     session.saveNow();
   },
-  licence: () => {
+  diploma: () => {
     session.market.money += LICENCE_CR;
-    return `All ten lessons: you have your pilot’s licence. It hangs in your room, and the station pays you ${LICENCE_CR} cr`;
+    return `All ten lessons: you have your flying school diploma. It hangs in your room, and the station pays you ${LICENCE_CR} cr`;
   },
-  passed: (l, licence) => {
+  passed: (l, diploma) => {
     const next = LESSONS.find((k) => k.ship === l.ship && k.n === l.n + 1);
-    passedCard(menu, l, licence, [
+    passedCard(menu, l, diploma, [
       ...(next ? [{ name: `Next: ${next.name}`, go: () => void simulator.start(l.ship, next) }] : []),
       { name: 'Fly it again', go: () => void simulator.start(l.ship, l) }, { name: 'Back to the room', go: () => void standUp() },
     ]);
+  },
+  earned: (l) => {
+    const list = { name: 'Back to the list', go: () => void standUp().then(() => bay && quickList(l.ship === 'lander' ? 'simLander' : 'simHer')) }, room = { name: 'Back to the room', go: () => void standUp() };
+    const [lesson, exam] = LICENCE_FLIGHTS[l.craft];
+    earnedCard(menu, l, drawnCraft(l.craft), l.exam ? (session.toEarn ? [room, list] : [list, room]) : [{ name: 'Take the exam', go: () => void simulator.start(l.ship, exam) }, { name: 'Fly the lesson again', go: () => void simulator.start(l.ship, lesson) }, list]);
   },
   scored: (l, now, before, badge) => {
     const worn = badgeOf(session.memory);
@@ -591,7 +597,7 @@ const simulator: Simulator = new Simulator({
 /** The list at one of its seats. */
 function openSeat(ship: SimShip): void {
   const s = new SeatScreen(menu, ship, {
-    passed: (l) => simulator.isPassed(l), licence: () => session.memory.get('sim.licence') > 0, worlds: planetIds, picture: (id) => drawnShip(id),
+    passed: (l) => simulator.isPassed(l), diploma: () => session.memory.get('sim.licence') > 0, licences: session.licences, worlds: planetIds, picture: drawnCraft,
     best: (l) => bestOf(session.memory, l), earned: (k) => earned(session.memory, k), pictures: LEVEL_PICTURES,
     advice: simulator.advice, voice: simulator.voice,
     switched() {
@@ -605,11 +611,18 @@ function openSeat(ship: SimShip): void {
     bay?.close();
     void simulator.start(ship, what);
   };
-  s.onBack = () => walkOn?.();
-  s.onLesson = s.onLevel = sit;
+  s.onBack = () => (walkOn ? walkOn() : quickList('all'));
+  s.onLesson = s.onLevel = s.onLicence = sit;
   s.onFree = sit;
 }
-const drawnShip = (id: ShipId): string => pictureOfShip({ n: 0, id, parts: NO_PARTS(), wrecked: false });
+/** Any ship's picture, as bought. */
+const drawnCraft = (id: Craft): string => (isShuttle(id) ? pictureOfKind(id, false) : pictureOfHull(id, true));
+/** What comes next for one who begins (ship looks design, "A new game"): the licences of the ships that wait for them, then the first flight. */
+function nextStep(): { text: string; to: LeadTo } | null {
+  const id = session.toEarn;
+  if (id) return { text: `Next: earn your ${craftName(id)} licence in the simulator, the ${isShuttle(id) ? 'orange' : 'blue'} seat`, to: isShuttle(id) ? 'lander' : 'her' };
+  return session.memory.get(FIRST) ? { text: 'Next: your first flight. It is paid, and the door to your ship is open', to: 'gate' } : null;
+}
 /** Out of the seat, and on your feet beside it. */
 async function standUp(why = ''): Promise<void> {
   pauseMenu.close();
@@ -617,7 +630,7 @@ async function standUp(why = ''): Promise<void> {
   hudRoot.hidden = true;
   hud.reset();
   await simulator.end().catch((err) => console.warn(`The simulator did not close cleanly: ${errText(err)}`));
-  space?.view.setHull(HULLS[session.hull].size);
+  space?.view.setHull(session.hull);
   session.scene.covered = true;
   if (bay) bay.enter('back', why, !!why);
   else station(why);
@@ -690,7 +703,7 @@ function openOffice(back: () => void): void {
   const s = new OfficeScreen(menu, {
     desk: () => session.buyer(), her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.flightWorth(),
     pay: (sell) => session.payFlight(sell), fuel: (t) => session.officeFuel(t), buyFuel: (t) => session.buyFuel(t), tanks: (n) => session.officeTanks(n), buyTanks: (n) => session.buyTanks(n),
-    changed: () => session.bought(), ship: pictureOfKind, hull: pictureOfHull,
+    changed: () => session.bought(), ship: pictureOfKind, hull: (id) => pictureOfHull(id),
   });
   walkOn = s.onBack = () => {
     walkOn = null;
@@ -860,7 +873,6 @@ session.onPanelClose = () => screen.close();
 screen.onClose = () => session.equipClosed();
 session.onFade = (v) => hud.fade(v);
 session.onSway = (x, y) => hud.sway(x, y);
-session.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
 hud.onChoosePiece = (i) => session.choosePiece(i);
 hud.onChooseGroup = (g) => session.chooseGroup(g);
 

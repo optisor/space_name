@@ -18,11 +18,12 @@ import { Office } from '../../src/game/office';
 import { waresIn } from '../../src/game/trade';
 import { reach } from '../../src/space/orbit';
 import { Voyage } from '../../src/space/voyage';
+import { allLicences } from './allLicences';
 
 const buyer = (cr: number): Buyer & { gear: Gear } => {
   const gear = new Gear(), market = new Market(0);
   market.money = cr;
-  return { gear, market, fleet: Fleet.start(), office: Office.owner('standard', false), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
+  return { gear, licences: allLicences(), market, fleet: Fleet.start(), office: Office.owner('standard', false), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
 };
 
 describe('the shop', () => {
@@ -149,7 +150,7 @@ describe('a new journey', () => {
 describe('the mothership made better', () => {
   it('each step does what it says', () => {
     const V = T.voyage, f = herFrame({ ...NO_STEPS(), hold: 1, tank: 2, engine: 1, bay: 3 });
-    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5, autopilot: false, dry: V.dry });
+    expect(f).toEqual({ hold: V.hold + 200_000, tank: V.fuel * 1.5, push: V.push * 1.2, places: 5, autopilot: false, dry: V.dry, habit: HULLS.standard.habit });
     for (const p of HER_PART_IDS) expect(HER_PARTS[p].cost).toHaveLength(p === 'autopilot' ? 1 : 3);
     expect(herFrame({ ...NO_STEPS(), autopilot: 1 }).autopilot).toBe(true);
   });

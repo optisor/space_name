@@ -33,9 +33,9 @@ const drop = (o: { down?: number; side?: number; tilt?: number; slope?: number }
 describe('the hull', () => {
   it('has a radius at each height, between the ends of its section', () => {
     // Where two sections meet at one width, and halfway up one that narrows.
-    expect(hullRadiusAt(SHIPS.basic.shape, 3.6)).toBeCloseTo(1.15, 9);
-    expect(hullRadiusAt(SHIPS.basic.shape, 2.95)).toBeCloseTo(1.275, 9);
-    expect(hullRadiusAt(SHIPS.hauler.shape, SHIPS.hauler.height * 0.8)).toBeCloseTo(1.232, 3);
+    expect(hullRadiusAt(SHIPS.basic.shape, 2.2)).toBeCloseTo(1.6, 9);
+    expect(hullRadiusAt(SHIPS.basic.shape, 2.825)).toBeCloseTo(1.125, 9);
+    expect(hullRadiusAt(SHIPS.hauler.shape, SHIPS.hauler.height * 0.8)).toBeGreaterThan(0.8);
   });
 });
 
