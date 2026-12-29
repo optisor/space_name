@@ -305,7 +305,7 @@ function board(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void
 }
 const FONT = "'Work Sans', system-ui, sans-serif", hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
-function nameBoard(name: string, colour: number): THREE.CanvasTexture {
+export function nameBoard(name: string, colour: number): THREE.CanvasTexture {
   return board(512, 112, (g) => {
     g.fillStyle = '#10151f';
     g.fillRect(0, 0, 512, 112);
@@ -433,7 +433,7 @@ export function streetWindows(): { s: number; side: Side }[] {
   return out;
 }
 
-const CHUNK = 24;
+export const CHUNK = 24;
 
 export class StationModel {
   readonly root = new THREE.Group();
@@ -773,6 +773,12 @@ export class StationModel {
       m.rotation.set(i, i * 2.1, 0);
       this.stones.add(m);
     });
+  }
+
+  /** The station's own colours, and those of its lamps, by night. */
+  tint(things: THREE.Color, lamps: THREE.Color): void {
+    for (const k of ['matte', 'metal'] as const) (this.mats[k] as THREE.MeshLambertMaterial).color.copy(things);
+    (this.mats.glow as THREE.MeshBasicMaterial).color.copy(lamps);
   }
 
   /** Draws only what can be seen from a place: the ceiling hides the street beyond about 34 m, walls hide the rooms. */

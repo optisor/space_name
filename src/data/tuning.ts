@@ -1003,9 +1003,18 @@ export const TUNING = {
     basket: 40, foodLoad: 1.1, foodAir: 0.85, // cr; times what one carries, and the air they use, on the trip after
     turn: 5400, wants: [8, 4, 1], pays: 1.35, trip: 60, // how long the machine deck wants one thing; t by tier; its price against the market's, and cr on top
     school: [8, 15], shows: [18, 23], // hours
-    ticket: 10, showFor: 7200,
-    bath: 15, bathFor: 3600, bathMends: 0.25, // share of a hurt that an hour mends
+    ticket: 10, showFor: 300,   // two of the station's hours
+    bath: 15, bathFor: 150, bathMends: 0.25, // one of its hours; share of a hurt that it mends
     friend: 5,                // things talked about until somebody's home is open
+  },
+  // The station's day, its living walls and jumping there (station walls design).
+  stationWalls: {
+    daySeconds: 3600,         // s of the journey's clock a day of 24 hours takes
+    dawn: 5.5, wake: 7,       // hours: the next world comes; your bed lets you go
+    price: 60,                // cr in the pub to change the walls until the next dawn
+    fade: { dawn: 25, paid: 5, first: 2 }, // s one world takes to grow over another
+    dark: { street: 0.9, bay: 0.5, room: 0.4 }, // how much of the night the lamps let in
+    jump: 4.75, fall: 9.8, head: 1.8, // m/s up, m/s² down: 1.15 m high; m over your feet that must be free
   },
   // Work for others (contracts design).
   contracts: {

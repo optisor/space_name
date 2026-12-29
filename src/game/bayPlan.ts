@@ -4,6 +4,7 @@ import { SOLD_MULES, type SoldMule } from '../data/mules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
 import { noseOf } from '../space/models';
 import { AUTO_AT, HULL_IDS, hullRadiusAt, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId, type ShipShape } from '../data/ships';
+import type { WallWorld } from '../data/walls';
 import type { Shuttle } from './fleet';
 
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
@@ -29,14 +30,15 @@ export type Thing =
   /** In the other places: the trader's counter, the mechanic's, a part of a shuttle on its bench, your bed, a map, someone. */
   | { kind: 'counter' } | { kind: 'smith' } | { kind: 'part'; part: PartId } | { kind: 'bed' } | { kind: 'map' } | { kind: 'person'; id: number }
   /** What there is to do in the rooms (station rooms design): the storehouse, a basket of food, the class, what the machine deck wants, the laws, the stones, the geology books, the stage, the pool; a home that is shut, and what stands in one that is open. */
-  | { kind: 'shelves' } | { kind: 'basket' } | { kind: 'class' } | { kind: 'wants' } | { kind: 'laws' } | { kind: 'cases' } | { kind: 'books' } | { kind: 'stage' } | { kind: 'pool' } | { kind: 'door'; n: number } | { kind: 'keep'; who: string };
+  | { kind: 'shelves' } | { kind: 'basket' } | { kind: 'class' } | { kind: 'wants' } | { kind: 'laws' } | { kind: 'cases' } | { kind: 'books' } | { kind: 'stage' } | { kind: 'pool' } | /** A picture in the pub: pays for its world on all walls (station walls design). */ { kind: 'world'; id: WallWorld } | { kind: 'door'; n: number } | { kind: 'keep'; who: string };
 type P = readonly [number, number, number];
 /** What looking at a box from no further than `reach` m finds. */
 export interface Target { thing: Thing; lo: P; hi: P; reach: number }
 /** A ship on its pad; `n` null for one that is for sale. */
 export interface Stood { id: ShipId; n: number | null; x: number; z: number }
-export interface Rect { x0: number; x1: number; z0: number; z1: number }
-export interface Post { x: number; z: number; r: number }
+/** Solid; `top`: how high it is, for what one can jump onto. One without a height stops you always. */
+export interface Rect { x0: number; x1: number; z0: number; z1: number; top?: number }
+export interface Post { x: number; z: number; r: number; top?: number }
 export interface BayPlan { ships: Stood[]; targets: Target[]; rects: Rect[]; posts: Post[]; /** The steps to the door of the shuttle that flies. */ out: { x: number; z: number; back: number } | null }
 
 /** The hall, m: you come in on the side of +z, and her nose and space are behind the window at −z. */

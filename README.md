@@ -227,6 +227,11 @@ starts again. All ten lessons passed give you a pilot's licence, which hangs in 
 wrong and can miss things. What you dig sharpens them. Read them again in orbit or from the pause menu. After making a new
 world run `npm run ground`, or no survey of it is sold.
 
+**The station's walls** are alive: the reef, the forest or the sky islands, one world on the whole station at a time, with
+its own creatures by day and by night. The next one grows over it at every dawn, or at once for 60 cr at the pictures on
+the bar's wall. A day there takes an hour of play. Space jumps, also onto benches, tables, counters and crates. The design
+is in [docs/design/station-walls.md](docs/design/station-walls.md).
+
 **The station's rooms.** Storehouse: keep ore there for rent (0.02 cr a tonne every 5 minutes; short of money, some of it is
 sold). Gardens: a basket of food (40 cr) lets whoever goes down next carry a tenth more and use less air. Machine deck: wants
 an ore, another every hour and a half, and pays more than the trader. School: tell the class about the worlds you know.
