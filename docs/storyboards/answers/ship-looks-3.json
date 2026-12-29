@@ -1,0 +1,37 @@
+{
+  "board": "ship-looks-3",
+  "answers": [
+    {
+      "question": "The Needle: which dashboard?",
+      "pick": "B",
+      "choice": "B: Wings of light",
+      "note": ""
+    },
+    {
+      "question": "The Freighter: which dashboard?",
+      "pick": "D",
+      "choice": "D: None of these",
+      "note": ""
+    },
+    {
+      "question": "The Carrier: which dashboard?",
+      "pick": "A",
+      "choice": "A: From the tower",
+      "note": ""
+    },
+    {
+      "question": "How do you earn a licence?",
+      "pick": "A",
+      "choice": "A: A lesson, then an exam (my pick)",
+      "note": ""
+    },
+    {
+      "question": "Which licences do you have when a new game starts?",
+      "pick": "B",
+      "choice": "B: None",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-29T14:06:21.675Z"
+}
