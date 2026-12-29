@@ -6485,6 +6485,7 @@ export class GameSession {
     this.lampSwitch.look(day(eye.x, eye.y, eye.z));
     this.landerSwitch.look(f.up ? this.sun : day(p.x, p.y + 3, p.z));
     this.lamp?.place(eye, this.dir, out && this.lampSwitch.on);
+    if (this.muleModel) setSheen(this.muleModel.root, day(this.mule.x, this.mule.y + 1, this.mule.z));
     if (!m) return;
     setSheen(m, f.up ? this.sun : day(p.x, p.y + 3, p.z));
     // No lights without shadows through the rock into a mine under it.

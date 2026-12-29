@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TUNING as T } from '../../src/data/tuning';
 import { ARM_FOLD, armReach } from '../../src/game/muleClimb';
+import { DRESS_TOP, dressMule, MULE_KINDS } from '../../src/game/muleLooks';
 import { beltAt, buildMule, loadBoxes } from '../../src/game/muleModel';
 
 describe('mule model load', () => {
@@ -188,13 +189,36 @@ describe('mule model load', () => {
     }
   });
 
-  it('draws everything with its own five materials, all in the scene from the start', () => {
-    const m = buildMule();
-    const mats = new Set<THREE.Material>();
+  it.each(MULE_KINDS)('%s: every material is in the scene from the start, and few', (kind) => {
+    const m = buildMule(kind), mats = new Set<THREE.Material>();
     m.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && o.visible) mats.add(mesh.material as THREE.Material);
     });
-    expect(mats.size).toBe(5);
+    expect(mats.size).toBeLessThanOrEqual(12);
+    const all = mats.size;
+    m.setJets(1);
+    m.setArms(armReach(1));
+    m.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && o.visible) mats.add(mesh.material as THREE.Material);
+    });
+    expect(mats.size).toBe(all);
+  });
+
+  it.each(MULE_KINDS)('%s: her body fits where the mule goes, and leaves the bed open', (kind) => {
+    const { still } = dressMule(kind), b = new THREE.Box3().setFromObject(still), G = T.gear;
+    expect(b.max.y).toBeLessThanOrEqual(DRESS_TOP);
+    expect(b.min.y).toBeGreaterThan(0.2);
+    expect(b.max.x).toBeLessThan(G.muleWidth / 2 + 0.04);
+    expect(b.min.x).toBeGreaterThan(-G.muleWidth / 2 - 0.04);
+    expect(b.min.z).toBeGreaterThan(-G.muleLength / 2 - 0.12);
+    expect(b.max.z).toBeLessThan(G.muleLength / 2 + 0.12);
+    // Straight down into the bed: its floor is met first, where the load stands.
+    still.updateMatrixWorld(true);
+    for (const x of [-0.45, 0, 0.45]) for (const z of [-0.2, 0.2, 0.6]) {
+      const hit = new THREE.Raycaster(new THREE.Vector3(x, 3, z), new THREE.Vector3(0, -1, 0)).intersectObject(still, true)[0];
+      expect(hit.point.y).toBeCloseTo(0.65, 2);
+    }
   });
 });
