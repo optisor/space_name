@@ -6,14 +6,15 @@ import { Market } from '../../src/game/market';
 import { Memory } from '../../src/game/memory';
 import { Specials, type SpecialOffer } from '../../src/game/special';
 import { SpecialRun, type RunHost } from '../../src/game/specialRun';
-import { bodyOf, MEET, posAt } from '../../src/space/system';
+import { Vector3 } from 'three';
+import { bodyOf, isRock, MEET, posAt } from '../../src/space/system';
 import { Voyage } from '../../src/space/voyage';
 
 const offer = (over: Partial<SpecialOffer> = {}): SpecialOffer => ({ id: 'b0-1', kind: 'spin', client: 'rescue', way: 'board', trust: 0, world: null, cr: 1000, time: 7200, seed: 12345, twist: false, ...over });
 function world() {
-  const h = { special: new Specials(['spin', 'derelict']), contracts: new Contracts(), memory: new Memory(), market: new Market(0.3), voyage: new Voyage([], () => 0), died: 0, gifts: [] as string[] };
+  const h = { special: new Specials(['spin', 'derelict']), contracts: new Contracts(), memory: new Memory(), market: new Market(0.3), voyage: new Voyage([], () => 0), died: 0, gifts: [] as string[], back: [] as number[] };
   h.market.money = 0;
-  const host: RunHost = { ...h, time: () => h.voyage.time, worlds: () => WORLDS, loseYou: () => (h.died++, 'Dov'), gift: (c, n) => (h.gifts.push(`${c}${n}`), 'A gift'), save: () => {} };
+  const host: RunHost = { ...h, time: () => h.voyage.time, worlds: () => WORLDS, loseYou: () => (h.died++, 'Dov'), gift: (c, n) => (h.gifts.push(`${c}${n}`), 'A gift'), lend: () => 7, giveBack: (n) => void h.back.push(n), hurtOne: () => 'Dov', keepLicence: () => '', save: () => {} };
   return { ...h, h, run: new SpecialRun(host) };
 }
 
@@ -112,5 +113,44 @@ describe('the silent ship in the journey', () => {
       w.special.drop(j.id);
     }
     expect(had.size).toBe(WRECK_TALES.length);
+  });
+});
+
+describe('the asteroid', () => {
+  const taken = () => {
+    const w = world(), s = new Specials(['asteroid']);
+    Object.assign(w, { special: s });
+    const run = new SpecialRun({ ...w.h, special: s, time: () => w.voyage.time, worlds: () => WORLDS, loseYou: () => 'Dov', gift: () => '', lend: () => 7, giveBack: () => {}, hurtOne: () => 'Dov', keepLicence: () => '', save: () => {} } as RunHost);
+    return { ...w, run, j: run.take(offer({ kind: 'asteroid', time: 100 }))! };
+  };
+  it('is a world to circle and to land on, until it is broken and left', () => {
+    const { voyage: y, run, j } = taken(), b = bodyOf(y.bodies, j.world)!;
+    expect(isRock(j.world!)).toBe(true);
+    expect(b.R).toBeGreaterThan(0);
+    for (let t = 0; t < 7200; t += 200) for (const o of y.bodies) if (o !== b) expect(posAt(b, t, new Vector3()).distanceTo(posAt(o, t, new Vector3())), o.id).toBeGreaterThan(o.cap + b.cap);
+    y.place(b.id);
+    expect(y.mode).toBe('orbit');
+    run.end(j, true);
+    expect(b.broken).toBe(true);
+    y.meet(run.meetings());
+    expect(y.bodies).toContain(b);
+    y.leave();
+    y.meet(run.meetings());
+    expect(y.bodies).not.toContain(b);
+  });
+  it('hits the station when nobody breaks it: a room is shut for six hours, and it is said', () => {
+    const { voyage: y, run } = taken();
+    y.wait(101);
+    expect(run.news()).toMatch(/hit the station/);
+    expect(run.shut()!.left).toBeCloseTo(6 * 3600, -1);
+    y.wait(101 + 6 * 3600 + 5);
+    expect(run.shut()).toBeNull();
+  });
+  it('a ship that was lent goes back, whatever became of it', () => {
+    const w = world(), s = new Specials(['test']), run = new SpecialRun({ ...w.h, special: s, time: () => 0, worlds: () => WORLDS, loseYou: () => '', gift: () => '', lend: () => 7, giveBack: (n) => void w.h.back.push(n), hurtOne: () => '', keepLicence: () => '', save: () => {} } as RunHost);
+    const j = run.take(offer({ kind: 'test' }))!;
+    expect(j.facts.ship).toBe(7);
+    run.drop(j.id);
+    expect(w.h.back).toEqual([7]);
   });
 });

@@ -4,7 +4,9 @@ import type { Looks } from './data/people';
 import { handOf, TRADES } from './data/hands';
 import { TALKS } from './data/talk';
 import { typeOf } from './viewer/model';
-import { facePictures, type FacePictures } from './game/faces';
+import { facePictures, feelingPicture, type FacePictures } from './game/faces';
+import { GroundGlass } from './ground/glass';
+import { isRock } from './space/system';
 import { Talk } from './game/talk';
 import { STORY_IDS } from './data/stories';
 import { guestsNow, talkHost } from './game/talkHost';
@@ -59,7 +61,8 @@ import { Simulator } from './game/simulator';
 import { LEVELS } from './data/levels';
 import { badgeOf, bestOf, better, earned } from './game/levelScore';
 import { LICENCE_FLIGHTS } from './data/licenceFlights';
-import { CRAFT, craftName, FIRST, isShuttle, licenceFirst, type Craft } from './game/licences';
+import { isQuiet } from './game/quiet';
+import { CRAFT, craftName, FIRST, isShuttle, keptFact, licenceFact, type Craft } from './game/licences';
 import type { LeadTo } from './game/stationPlan';
 import { earnedCard, passedCard, scoredCard, SeatScreen } from './game/simulatorScreen';
 import { LESSONS, LICENCE_CR, type SimShip } from './data/lessons';
@@ -151,6 +154,7 @@ try {
     radio: (dt) => {
       const c = session.run.radio(dt);
       if (!c) return null;
+      if (c.watch) return { who: 'Station watch', colour: '#6ab0ff', face: faceOf('caller-watch', callerLooks(711))?.say ?? '', says: c.watch.says, pay: 'You have the sealed box aboard', keys: [c.watch.yes.key, c.watch.no.key], left: c.left, of: T.special.callFor };
       const o = c.offer, who = CLIENTS[o.client];
       return { who: who.name, colour: who.colour, face: faceOf(`caller-${o.seed}`, callerLooks(o.seed))?.say ?? '', says: SPECIAL[o.kind].says, pay: `${SPECIAL[o.kind].name} · ${credits(o.cr)}`, left: c.left, of: T.special.callFor };
     },
@@ -222,9 +226,12 @@ function readPlanet(id: string): Promise<{ p: PlanetData; bytes: Uint8Array }> {
   const had = read.get(id);
   read.delete(id);
   const r = had ?? (async () => {
-    const bytes = await store.get(id);
+    // An asteroid that comes for the station has the ground of the one there is.
+    const bytes = await store.get(isRock(id) ? 'asteroid-1003' : id);
     if (!bytes) throw new Error('it is not among the planets any more');
-    return { p: await blobToPlanet(bytes), bytes };
+    const p = await blobToPlanet(bytes);
+    p.meta.id = id;
+    return { p, bytes };
   })();
   read.set(id, r);
   r.catch(() => read.delete(id));
@@ -408,6 +415,16 @@ function faceOf(id: string, looks: Looks): FacePictures | null {
   }
   return f;
 }
+/** Whoever rides with you, as they feel. */
+const riders = new Map<string, string>();
+const groundGlass = new GroundGlass(hudRoot, (f) => {
+  const key = `${f.id}/${f.mood}`;
+  let src = riders.get(key);
+  if (src === undefined) riders.set(key, (src = drawn('A passenger', (s) => feelingPicture(s, f.id, f.looks, f.mood, 208))));
+  return src;
+});
+groundGlass.onChoose = (n) => session.specialGround.choose(n);
+session.onSpecial = (h) => groundGlass.update(h);
 const crewCards = (): CrewCard[] => session.crew.people.map((p, i) => {
   const h = handOf(p.id)!, t = h.trade && TRADES[h.trade];
   return { name: h.name, picture: faceOf(p.id, h.looks)?.rest ?? '', trade: t ? `${t.name}${h.level === 2 ? ' ★' : ''}` : 'Crew', does: t?.does ?? '', hurt: p.hurt, next: i === 0 };
@@ -469,9 +486,13 @@ function station(note: string): void {
   note = [said, note, session.specialNews(), session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue(), session.toEarn && licenceFirst(session.toEarn)), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), special: () => session.specialWork(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue(), session.toEarn && session.licences.first(session.toEarn)), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), special: () => session.specialWork(planetIds), shut: () => session.run.shut(), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
-      talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
+      talk: (id) => (isQuiet(id) ? session.run.quietTalk(id, talkHost(session.talking(planetIds))) : TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => {
+        const g = guestsNow(session.talking(planetIds));
+        g.list.push(...session.run.quietGuest());
+        return g;
+      }, said: () => session.saveNow(),
       next: nextStep,
       wall: () => ({ licences: CRAFT.filter((c) => session.licences.has(c)), picture: drawnCraft, diploma: session.memory.get('sim.licence') > 0, stars: session.contracts.stars, worlds: session.memory.worlds, lost: session.memory.lost.map((l) => l.name), ends: Object.fromEntries(STORY_IDS.map((t) => [t, session.memory.get(`${t}.end`)])) }),
     });
@@ -503,7 +524,7 @@ session.onHull = (hull) => {
 let walkOn: ((board?: boolean) => void) | null = null;
 /** Over the station as you stand in it: all there is to do while docked, or what the trader buys. */
 function quickList(what: ListKind, note = ''): void {
-  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, flight: () => flightLine(session.office, session.flightDue(), session.toEarn && licenceFirst(session.toEarn)) };
+  const host = { stores: session.loads.stores, station: session.station, crew: session.crewLeft, her: her(), market: session.market, clock: () => session.mothership.time, changed: () => session.saveNow(), sold: (cr: number) => session.sold(cr), work: myWork, pictures, laws: session.laws, rent: () => session.life(planetIds).rentADay, flight: () => flightLine(session.office, session.flightDue(), session.toEarn && session.licences.first(session.toEarn)) };
   walkOn = bay && ((board = false) => {
     walkOn = null;
     menu.hidden = true;
@@ -589,6 +610,9 @@ const simulator: Simulator = new Simulator({
   get: (name) => session.memory.get(name),
   set: (name, v) => {
     session.memory.set(name, v, session.mothership.time);
+    // Her exam, passed once more, is a licence once more.
+    const again = CRAFT.find((c) => licenceFact(c) === name);
+    if (again) session.memory.set(keptFact(again), 0, session.mothership.time);
     session.saveNow();
   },
   diploma: () => {
@@ -648,6 +672,7 @@ const drawnCraft = (id: Craft): string => (isShuttle(id) ? pictureOfKind(id, fal
 /** What comes next for one who begins (ship looks design, "A new game"): the licences of the ships that wait for them, then the first flight. */
 function nextStep(): { text: string; to: LeadTo } | null {
   const id = session.toEarn;
+  if (id && session.licences.kept(id)) return { text: session.licences.first(id), to: 'bar' };
   if (id) return { text: `Next: earn your ${craftName(id)} licence in the simulator, the ${isShuttle(id) ? 'orange' : 'blue'} seat`, to: isShuttle(id) ? 'lander' : 'her' };
   return session.memory.get(FIRST) ? { text: 'Next: your first flight. It is paid, and the door to your ship is open', to: 'gate' } : null;
 }

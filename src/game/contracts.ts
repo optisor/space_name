@@ -373,8 +373,8 @@ export function haveKg(good: Good, stores: readonly Cargo[], ores: readonly stri
 const same = (a: ItemKind, b: ItemKind) => (a.kind === 'ore' ? b.kind === 'ore' && a.slot === b.slot : a.kind === 'block' && b.kind === 'block' && a.material === b.material);
 
 /** Takes a good out of the stores, the first ones first, in whole lumps: less than one lump over what is asked. Ice goes before water ore, which sells for more. */
-export function takeKg(good: Good, kg: number, stores: readonly Cargo[]): void {
-  const it = itemOf(good);
+export function takeKg(good: Good, kg: number, stores: readonly Cargo[], ores: readonly string[] = STORE_ORES): void {
+  const it = itemOf(good, ores);
   let left = kg;
   for (const c of stores) while (left > 1e-6) {
     const ice = c.stacks.findIndex((s) => counts(s.item, good, it) && !same(s.item, it)), i = ice >= 0 ? ice : c.stacks.findIndex((s) => same(s.item, it));

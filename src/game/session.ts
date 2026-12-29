@@ -25,7 +25,7 @@ import type { StarSystem } from '../sky/system';
 import { Voyage } from '../space/voyage';
 import { callsAhead, forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { coughAt } from '../data/levels';
-import { FIRST, Licences, type Craft } from './licences';
+import { craftName, FIRST, keptFact, Licences, type Craft } from './licences';
 import { badgeOf } from './levelScore';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
@@ -77,6 +77,10 @@ import { SPECIAL } from '../data/special';
 import { landingBy, markPlaces } from './contractSites';
 import type { DescentPlaces, WorkPlace } from './descentMap';
 import { GroundWork, type GroundHost } from './groundWork';
+import { markSpecials, SpecialGround, specialPlaces } from './specialGround';
+import { SpecialView } from '../ground/view';
+import type { ActHud } from '../ground/act';
+import { isRock } from '../space/system';
 import { SpecialRun } from './specialRun';
 import { giveGift } from './gifts';
 import { WorkMarks } from './workMarks';
@@ -166,7 +170,7 @@ import { ShipAir } from './shipAir';
 import { EngineSound } from './engineSound';
 import { ShipState, type Mark } from './shipState';
 import { herFrame, NO_ARMS, NO_KIT as noMachines, NO_STEPS, whiteArm, type ArmId, type HerFrame } from '../data/prices';
-import { HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
+import { SHIP_IDS, HULLS, partCost, SHIPS, shipSpec, tankKg as shipTankKg, type HullId } from '../data/ships';
 import { ShuttlePilot, type PilotMode } from './shuttlePilot';
 import { Fleet } from './fleet';
 import type { Buyer } from './shop';
@@ -729,7 +733,8 @@ export class GameSession {
    * moves against it (its own body and the arms are not in it: its ground checks remember what they saw), and pushes
    * are checked against it.
    */
-  private readonly stillSolid: Solidity = stillSolidOf(() => this.shape, () => this.scene.decor, () => this.scene.dig);
+  private readonly stillSolidAll: Solidity = stillSolidOf(() => this.shape, () => this.scene.decor, () => this.scene.dig);
+  private readonly stillSolid: Solidity = (x, y, z) => (this.specialGround?.solid(x, y, z) ? 1 : this.stillSolidAll(x, y, z));
   /** The base's shapes and decor over the mule's climb, as walls to its route planner (surface decor design, 10). */
   private readonly muleCovers = {
     covers: (x: number, z: number, m: number) => this.shape.covers(x, z, m) || (this.scene.decor?.tallAt(x, z, m, T.gear.muleStep) ?? false),
@@ -812,6 +817,10 @@ export class GameSession {
   private workMarks: WorkMarks | null = null;
   /** The work for others on this world (contracts design). */
   private readonly groundWork: GroundWork = new GroundWork(this.makeWorkHost());
+  /** The special work on this world, and what it shows on the glass (special contracts design). */
+  readonly specialGround: SpecialGround = new SpecialGround(this.makeActHost());
+  private specialView: SpecialView | null = null;
+  onSpecial: (h: ActHud | null) => void = () => {};
   private readonly engineSound = new EngineSound();
   /** The map for coming down is up: the world stands still. */
   private choosing = false;
@@ -991,7 +1000,7 @@ export class GameSession {
     this.mended = j.clock;
     this.choked = 0;
     // Nobody wrote down where you had been before they remembered; where you are now is known.
-    if (j.planet && !this.memory.worlds.length) this.sawWorld(j.planet);
+    if (j.planet && !isRock(j.planet) && !this.memory.worlds.length) this.sawWorld(j.planet);
     this.refit(false);
     this.oxygen = j.oxygen;
     this.shipAir = j.shipAir;
@@ -1005,7 +1014,7 @@ export class GameSession {
     this.time = j.clock;
     this.planetId = j.planet;
     this.worldIds = planets;
-    this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
+    this.voyage = new Voyage([...planets, ...(j.planet && !isRock(j.planet) ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.meet(this.run.meetings());
     this.voyage.load(j.voyage, j.clock, j.planet);
     this.onHull(this.hull);
@@ -1078,7 +1087,7 @@ export class GameSession {
     return { hull: this.hull, fleet: this.fleet, her: { fuel: this.voyage.fuel, tank: this.voyage.frame.tank } };
   }
   /** What you may fly (ship looks design). */
-  readonly licences = new Licences(() => this.memory);
+  readonly licences = new Licences(() => this.memory, () => this.time);
   /** The ship of the next flight you have no licence for yet, or null. */
   get toEarn(): Craft | null {
     return this.licences.missing(this.hull, this.fleet);
@@ -1425,12 +1434,10 @@ export class GameSession {
     const s = this.special, now = this.mothership.time, stars = this.contracts.stars, there = WORLDS.filter((w) => worlds.includes(w.id));
     return {
       clients: clientRows((c) => s.level(c), (c) => s.next(c), stars),
-      cards: s.board(this.market.start, now, stars, there).map((offer) => offer && { offer, why: s.refusal(offer) }),
+      cards: s.board(this.market.start, now, stars, there).map((offer) => offer && { offer, why: this.run.refusal(offer) ?? (offer.kind === 'test' && this.fleet.whole.length >= this.voyage.frame.places ? 'Their ship needs a free place in her bay' : null) }),
       jobs: s.jobs.map((job) => ({ job, left: job.due === null ? null : job.due - now, line: this.specialLine(job.id) })),
       take: (o) => {
-        const j = s.take(o, now);
-        this.voyage.meet(this.run.meetings());
-        return j;
+        return this.run.take(o);
       },
       collect: (id) => {
         const paid = this.run.collect(id);
@@ -1438,16 +1445,14 @@ export class GameSession {
         return paid;
       },
       drop: (id) => {
-        const gone = s.drop(id);
-        this.voyage.meet(this.run.meetings());
-        return gone;
+        return this.run.drop(id);
       },
     };
   }
   /** How far a piece of special work is, in a few words. */
   specialLine(id: string): string {
     const j = this.special.job(id);
-    return !j ? '' : j.end === 'won' ? 'Done' : j.world ? 'Go to the mark on its map' : 'Fly to it: Tab finds it';
+    return !j ? '' : j.end === 'won' ? 'Done' : j.world && !isRock(j.world) ? 'Go to the mark on its map' : 'Fly to it: Tab finds it';
   }
   /** Special work whose time ran out is lost; says so ('' when there is none). */
   specialNews(): string {
@@ -1474,6 +1479,28 @@ export class GameSession {
           this.onRunOver();
         }
         return name;
+      },
+      lend: () => {
+        const id = [...SHIP_IDS].reverse().find((k) => this.licences.has(k)) ?? 'basic', s = this.fleet.take(id, this.voyage.frame.places);
+        if (!s) return null;
+        this.fleet.active = s.n;
+        this.bought();
+        return s.n;
+      },
+      giveBack: (n) => {
+        if (this.fleet.remove(n)) this.bought();
+      },
+      hurtOne: () => {
+        const p = [...this.crew.people].reverse().find((k) => !k.hurt);
+        if (!p) return '';
+        p.hurt = 1;
+        return nameOf(p.id);
+      },
+      keepLicence: (until) => {
+        const id = this.licences.has(this.fleet.flying.id) ? this.fleet.flying.id : [...SHIP_IDS].reverse().find((k) => this.licences.has(k));
+        if (!id) return '';
+        this.memory.set(keptFact(id), until, this.time);
+        return craftName(id);
       },
       gift: (c, level) => giveGift(c, level, { market: this.market, memory: this.memory, surveys: this.surveys, worlds: this.worldIds, time: this.time, her: this.her, refit: () => this.bought() }),
     };
@@ -1647,6 +1674,8 @@ export class GameSession {
     this.sites = g.sites.map((s) => ({ ...s, json: encodeSite(s), view: null }));
     this.planet = p;
     this.ship.wrecks = this.groundWork.arrive(awayFrom(g), g.wrecks);
+    markSpecials(this.special, p, awayFrom(g), this.contracts.jobs.flatMap((j) => (j.at && j.world === p.meta.id ? [j.at] : [])));
+    this.specialGround.arrive();
     this.site = this.sites[g.active] ?? null;
     const placed = this.ship.leg.kind === 'ground';
     if (!this.site) this.sites.push((this.site = this.blankSite()));
@@ -1854,6 +1883,8 @@ export class GameSession {
     // The marks of the work here, and the miners to be found, are in the scene from the start.
     this.workMarks = new WorkMarks((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
     this.workMarks.make(this.groundWork.jobs(), this.heightNow);
+    this.specialView = new SpecialView((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
+    this.specialView.update(0, 0, this.specialGround.props(), this.specialGround.walkers());
     s.setProtected((b) => this.sites.some((k) => k.base.protects(b)));
     // The ghost is in the scene (shown) while the shaders warm, so its see-through material compiles now.
     this.build = new BuildMode((o, k) => s.addObject(o, k), (o) => s.detachObject(o), mats);
@@ -1927,6 +1958,10 @@ export class GameSession {
     this.bodies?.dispose();
     this.workMarks?.dispose();
     this.workMarks = null;
+    this.specialView?.dispose();
+    this.specialView = null;
+    this.specialGround.close();
+    this.onSpecial(null);
     this.build?.dispose();
     this.build = null;
     this.aimGlow?.dispose();
@@ -3277,7 +3312,7 @@ export class GameSession {
     const hs = this.base.hatchNear(this.chest), u = this.base.builder, dir = this.scene.camera.getWorldDirection(this.ray);
     const i = this.crew.nearBody(this.chest, O.bodyReach, this.mule);
     const screen = this.screenLookedNow(dir), dusty = this.dustyNow(dir);
-    if (this.minerPrompt(screen, hs !== null) && this.groundWork.use()) return;
+    if (this.minerPrompt(screen, hs !== null) && (this.groundWork.use() || this.specialGround.use())) return;
     // A lift (mines stage 4), unless a screen is open to close first: standing in its cage, its panel; looking at it
     // from a stop, a call (looking at its tower's screen opens that instead).
     if (!this.builderOpen && !this.portOpen && this.storageOpen === null && this.pieceOpen === null && this.liftE(dir, screen)) return;
@@ -3349,7 +3384,7 @@ export class GameSession {
   /** What E does at a miner here, or null: nothing nearer to hand, and no screen open. */
   private minerPrompt(screen: number | null, hatch: boolean): string | null {
     if (this.aboard || screen !== null || hatch || this.builderOpen || this.portOpen || this.storageOpen !== null || this.pieceOpen !== null || this.lander.canBoard(this.eye)) return null;
-    return this.groundWork.prompt();
+    return this.groundWork.prompt() ?? this.specialGround.prompt();
   }
 
   /**
@@ -4788,6 +4823,7 @@ export class GameSession {
       this.showAboard(false);
     }
     this.groundWork.leave();
+    this.specialGround.each('leave');
     this.setChest();
     const outcome = this.lose({ x: this.chest.x, y: this.chest.y, z: this.chest.z });
     this.selected = 0;
@@ -4912,7 +4948,7 @@ export class GameSession {
   private stepSpace(dt: number, p: PlanetData): void {
     // Radiation: out in the open only. Those waiting aboard lose theirs.
     const open = !this.aboard && !this.roofed && !this.air.room;
-    const doses = this.crew.doses, e = doses[0]?.step(dt, open ? spaceNow(this.space, 'solar', this.skyClock) : 0) ?? null;
+    const doses = this.crew.doses, e = doses[0]?.step(dt, Math.max(open ? spaceNow(this.space, 'solar', this.skyClock) : 0, this.specialGround.dose())) ?? null;
     for (let i = 1; i < doses.length; i++) doses[i].step(dt, 0);
     this.stepMeteors(dt, p);
     if (typeOf(p).id === 'ice') this.stepGeysers(dt, p);
@@ -5115,7 +5151,7 @@ export class GameSession {
 
   /** The ship's solid world: all that stands still but the ship itself. */
   private readonly flySolid: Solidity = (x, y, z) =>
-    (this.shape.solid(x, y, z, 'ship') || this.scene.decor?.solidAt(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
+    (this.shape.solid(x, y, z, 'ship') || this.scene.decor?.solidAt(x, y, z) || this.specialGround.solid(x, y, z) ? 1 : (this.scene.dig?.solidAt(x, y, z) ?? NaN));
 
   /** What stands under a point at height y, looked for 45 m down and past that the land as it was made; from very high, all there is. */
   private flyGround(x: number, z: number, y: number): number {
@@ -5144,7 +5180,7 @@ export class GameSession {
       solid: (x, y, z) => this.flySolid(x, y, z),
       ground: (x, z, y) => this.flyGround(x, z, y),
       cargoKg: () => this.sim?.cargoKg ?? this.lander.hold.kg(), help: () => this.sim?.help ?? tradeOf(this.crew.you?.id, 'pilot', 0),
-      dead: () => !!this.sim?.dead,
+      dead: () => !!this.sim?.dead || (!this.sim && !!this.specialGround?.fault()?.dead),
       clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && (this.aboard || Math.hypot(this.player.x - x, this.player.z - z) > 9) && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
@@ -5181,6 +5217,53 @@ export class GameSession {
       aboard: () => [this.stores, this.station], here: () => [this.lander.hold, this.mule.cargo, this.bag()],
       time: () => this.time, say: (text, warn) => this.onMessage(text, warn), save: () => this.saveNow(),
     };
+  }
+
+  private sinceLook = 0;
+  private readonly inWay: number[] = [];
+  /** Where a house or a reactor of special work stands, no boulder does. */
+  private clearWork(dt: number): void {
+    const f = this.scene.decor;
+    if (!f || (this.sinceLook += dt) < 0.5) return;
+    this.sinceLook = 0;
+    this.specialGround.clear((x, z, r) => {
+      if (![[-r, -r], [r, -r], [-r, r], [r, r]].every(([a, b]) => f.indexedAt(x + a, z + b))) return false;
+      for (const id of f.near(x, z, r, this.inWay).slice()) if (f.live(id)) f.breakGroup(f.groupOf(id));
+      return true;
+    });
+  }
+  /** What special work on the ground sees of the game (special contracts design). */
+  private makeActHost(): ConstructorParameters<typeof SpecialGround>[0] {
+    const self = this, env = { gravity: 1, wind: { x: 0, z: 0 }, roofed: true };
+    return {
+      get special() { return self.special; }, get planet() { return self.planet; }, get player() { return self.player; }, get base() { return self.base; }, get memory() { return self.memory; }, get ores() { return self.ores; },
+      get env() {
+        env.gravity = self.planet ? typeOf(self.planet).gravity : 1;
+        return env;
+      },
+      walking: () => !this.aboard && !this.over, aboard: () => this.aboard, shuttle: () => (this.lander.here && this.flying.mode === 'ground' ? this.lander.at : null),
+      flight: () => {
+        const f = this.flying.flight;
+        return this.flying.up ? { x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, tilt: f.tilt() } : null;
+      },
+      ship: () => this.fleet.flying.n,
+      solid: (x, y, z) => this.stillSolid(x, y, z), ground: (x, z, y) => this.flyGround(x, z, y), height: (x, z) => this.planet?.heights.height(x, z) ?? 0, ready: (x, z) => this.scene.ready(x, z),
+      time: () => this.time, held: () => !this.aboard && !!this.input?.frameHeld().has('board'), here: () => [this.lander.hold, this.mule.cargo, this.bag()],
+      say: (text, warn) => this.onMessage(text, warn), save: () => this.saveNow(), hurt: (why) => this.hurtYou(why), blownUp: () => this.blownUp(), pay: (cr) => {
+        this.market.money += cr;
+      },
+      end: (j, won, share) => this.run.end(j, won, share),
+    };
+  }
+  /** The asteroid breaks under you: the shuttle goes with it, and whoever was there. */
+  private blownUp(): void {
+    if (this.over || this.flying.mode === 'away') return;
+    this.onMessage('The asteroid breaks apart', true);
+    if (this.flying.mode !== 'up') this.flying.flight.rest(this.lander.at, this.lander.yaw);
+    this.fade.cancel();
+    this.crossing = null;
+    this.aboard = true;
+    this.crash();
   }
 
   /** The view is from outside the ship while you sit in it. */
@@ -5236,7 +5319,12 @@ export class GameSession {
     k.right = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
     k.left = (held.has('hands') ? 1 : 0) - (held.has('board') ? 1 : 0);
     if (f.up) this.windAt(f.flight.x, f.flight.z, this.flyHost.wind);
-    const keys = this.autoKeys(k), cut = this.sim?.coughs && f.up && coughAt(this.clock);
+    // A ship that is being tested has something wrong with it (special contracts design).
+    const odd = this.sim || !f.up ? null : this.specialGround.fault();
+    if (odd?.push) this.flyHost.wind.x += odd.push / T.flight.wind;
+    if (odd?.leak) f.flight.fuel = Math.max(0.12, f.flight.fuel - odd.leak * dt);
+    const flown = this.autoKeys(k), keys = odd ? { ...flown, right: odd.swapped ? -flown.right : flown.right, left: Math.max(-1, Math.min(1, flown.left + (odd.turn ?? 0))) } : flown;
+    const cut = (this.sim?.coughs || odd?.coughs) && f.up && coughAt(this.clock);
     f.step(dt, cut ? { ...keys, engine: false } : keys, seated || (this.auto !== null && this.aboard));
     this.lander.here = f.here;
     if (f.up) this.followShip();
@@ -5280,6 +5368,7 @@ export class GameSession {
     this.shipSite = null;
     this.closePort();
     this.groundWork.leave();
+    this.specialGround.each('leave');
     this.lander.here = false;
     b.setPort(null);
     b.sending.clear();
@@ -5319,7 +5408,8 @@ export class GameSession {
     eat(this.memory, 'world', this.time);
     const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
     this.laws.landed({ hurt: !!this.crew.you?.hurt, spare }, this.time);
-    if (this.planetId) this.sawWorld(this.planetId);
+    if (this.planetId && !isRock(this.planetId)) this.sawWorld(this.planetId);
+    this.specialGround.landed(bends);
     // Owed as it happens, once for each leg bent: mending it, or a ship renewed, takes nothing back (flight office design).
     const s = this.fleet.flying;
     if (bends && this.office.damaged(s.n, `${SHIPS[s.id].name}: a bent leg`, legCharge(s.id))) this.onMessage(`The ${SHIPS[s.id].name} is rented: mending its leg is paid with the next flight`, true);
@@ -5345,6 +5435,7 @@ export class GameSession {
     this.spill(cargo, x, z);
     this.ship.wrecks.push({ x, y, z, yaw: f.yaw, cargo, ship: this.ship.id });
     this.groundWork.thrownOut(x, z);
+    this.specialGround.each('crashed');
     this.memory.add('did.wreck', 1, this.time);
     this.base.setWrecks(this.ship.wrecks);
     this.base.setLander(null);
@@ -5517,6 +5608,7 @@ export class GameSession {
   private leavePlanet(): void {
     const docked = !this.deadNote;
     this.groundWork.docked();
+    if (docked) this.specialGround.each('docked');
     this.choosing = true;
     this.aboard = true;
     this.lander.here = false;
@@ -5567,6 +5659,7 @@ export class GameSession {
    */
   descentRefusal(gravity: number): string | null {
     if (this.noLander) return 'There is no lander aboard: fly to the station for one';
+    if (this.voyage.mode === 'orbit' && this.voyage.at.broken) return 'There is nothing left of it to land on';
     const need = (): number => fuelToLand(this.ship.spec, gravity, this.lander.hold.kg());
     if (this.ship.fuel >= need()) return null;
     this.topUp();
@@ -5581,8 +5674,8 @@ export class GameSession {
   }
   /** The marked places of the work on a world, and where to come down by each; `ground`: what is there, for one not open. */
   workPlaces(p: PlanetData, ground?: GroundRecord | null): WorkPlace[] {
-    if (ground !== undefined && markPlaces(this.contracts, p, awayFrom(ground))) this.saveNow();
-    return this.contracts.on(p.meta.id).filter((j) => j.at && (j.work.kind === 'miner' ? j.miner === 'waits' : !j.done)).map((j) => ({ ...j.at!, name: jobName(j), land: landingBy(p, j.at!) }));
+    if (ground !== undefined && [markPlaces(this.contracts, p, awayFrom(ground)), markSpecials(this.special, p, awayFrom(ground), this.contracts.jobs.flatMap((j) => (j.at && j.world === p.meta.id ? [j.at] : [])))].some(Boolean)) this.saveNow();
+    return [...this.contracts.on(p.meta.id).filter((j) => j.at && (j.work.kind === 'miner' ? j.miner === 'waits' : !j.done)).map((j) => ({ ...j.at!, name: jobName(j), land: landingBy(p, j.at!) })), ...specialPlaces(this.special, this.memory, p)];
   }
 
   // ---------- the bases of a planet (flight design, part 2) ----------
@@ -5922,6 +6015,8 @@ export class GameSession {
         this.stepPort();
         this.stepFuel(dt);
         this.groundWork.step(dt);
+        this.specialGround.step(dt);
+        this.clearWork(dt);
         this.stepCrossing(dt);
         // Aboard, the crew breathes the ship's oxygen; in a full room, the room's (the store pays while it has any, and
         // the suit tank never drains there: base part 1b, 4).
@@ -5947,6 +6042,7 @@ export class GameSession {
     this.lookThroughGlass(paused ? 0 : dt);
     this.drawFlight(paused ? 0 : dt);
     this.workMarks?.update(paused ? 0 : dt, this.clock, this.groundWork.jobs(), this.groundWork.miners);
+    this.specialView?.update(paused ? 0 : dt, this.clock, this.specialGround.props(), this.specialGround.walkers());
     // After the camera, which the dust and rain are drawn round.
     if (!paused && !this.over) {
       this.scene.setWeather(dt, this.lookNow);
@@ -5987,6 +6083,7 @@ export class GameSession {
       this.sinceHud = 0;
       this.tend();
       this.onHud(this.hud());
+      this.onSpecial(this.sim ? null : this.specialGround.hud());
     }
     this.sinceSave += dt;
     if (this.dirty && this.sinceSave >= O.saveEvery && !this.over) this.saveNow();
@@ -6891,7 +6988,7 @@ export class GameSession {
       flying: this.flying.up, auto: this.auto?.mode ?? (this.ship.parts.autopilot ? 'can' : null),
       shipWreck: !this.aboard && this.shipWreckNear() >= 0,
       miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
-      work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
+      work: [...this.groundWork.lines(), ...this.specialGround.lines()].map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
       pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
       call: this.callLine(), sim: this.sim ? (this.peek ? 'out' : 'in') : null,
       mend: this.mendLine(),

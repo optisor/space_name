@@ -1,7 +1,7 @@
 import { el, setText } from '../game/dom';
 
 /** Somebody who calls her while she flies (special contracts design). */
-export interface Radio { who: string; colour: string; face: string; says: string; pay: string; /** s until they give up. */ left: number; of: number }
+export interface Radio { who: string; colour: string; face: string; says: string; pay: string; /** What the keys Y and N say, when not the usual. */ keys?: readonly [string, string]; /** s until they give up. */ left: number; of: number }
 
 /** The call, over the window: who it is, what they want, and the two keys. */
 export class RadioCard {
@@ -12,6 +12,7 @@ export class RadioCard {
   private readonly says: HTMLElement;
   private readonly pay: HTMLElement;
   private readonly left: HTMLElement;
+  private readonly names: HTMLElement[] = [];
 
   constructor(host: HTMLElement) {
     const r = (this.root = el('div', 'radio', host));
@@ -28,7 +29,7 @@ export class RadioCard {
       b.type = 'button';
       b.tabIndex = -1;
       el('kbd', '', b, k);
-      b.append(name);
+      this.names.push(el('span', '', b, name));
       b.onmousedown = (e) => e.preventDefault();
       b.onclick = () => this.onAnswer(yes);
     }
@@ -43,6 +44,7 @@ export class RadioCard {
     setText(this.who, `Radio: ${c.who}`);
     setText(this.says, c.says);
     setText(this.pay, c.pay);
+    (c.keys ?? ['Help them', 'Fly on']).forEach((k, i) => setText(this.names[i], k));
     this.left.style.width = `${(100 * c.left) / c.of}%`;
   }
 }

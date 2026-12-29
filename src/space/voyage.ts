@@ -212,7 +212,7 @@ export class Voyage {
 
   /** The places in space that work is done at now; true when they changed. A target that is gone is the station. */
   meet(list: readonly Meeting[]): boolean {
-    if (!setMeetings(this.bodies, list)) return false;
+    if (!setMeetings(this.bodies, list, this.mode === 'orbit' || this.mode === 'arrive' ? this.at : null)) return false;
     if (!this.bodies.includes(this.target)) this.setTarget(this.station);
     for (const b of this.left) if (!this.bodies.includes(b)) this.left.delete(b);
     return true;

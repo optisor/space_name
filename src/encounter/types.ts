@@ -45,3 +45,5 @@ export interface SpaceScene {
   ended(): SceneEnd | null;
   dispose(): void;
 }
+/** A bar on the glass. */
+export type Bar = SceneHud['bars'][number];

@@ -30,6 +30,8 @@ export interface Body {
   air: number;
   /** It always turns the same side to its parent. */
   locked: boolean;
+  /** Nothing is left of it but pieces (special contracts design). */
+  broken?: boolean;
 }
 
 interface Row { id: string; round: string; R: number; r: number; a0: number; lean?: number; cap: number; capV: number; ring?: boolean; locked?: boolean }
@@ -72,7 +74,7 @@ function make(rows: readonly Row[]): Body[] {
 const SIZE: Record<PlanetTypeId, number> = { moon: 16, ice: 14, asteroid: 5, storm: 26, giant: 40 };
 /** The seven worlds the game comes with and the station, and any world made since, further out: its number says where. */
 export function makeBodies(extra: readonly string[] = []): Body[] {
-  const rows = [...ROWS], known = new Set(rows.map((r) => r.id));
+  const rows = [...ROWS, ...rocks.values()], known = new Set(rows.map((r) => r.id));
   for (const id of [...extra].sort()) {
     const type = id.split('-')[0] as PlanetTypeId, n = Number(id.split('-')[1]) || 0;
     if (known.has(id) || !(type in SIZE)) continue;
@@ -85,14 +87,29 @@ export function makeBodies(extra: readonly string[] = []): Body[] {
 
 /** Something in space that work is done at (special contracts design): it is met, not docked at, and is gone when the work is. */
 export interface Meeting { id: string; name: string; r: number; a0: number }
+/** An asteroid that comes for the station is a world like others while the work lasts: its number begins with a 9. */
+export const isRock = (id: string): boolean => /^asteroid-9\d{3}$/.test(id);
+export const rockId = (seed: number): string => `asteroid-9${String(seed % 1000).padStart(3, '0')}`;
+/** Those there are now: a sky made for one has them where they are. */
+const rocks = new Map<string, Row>();
 export const MEET = 'job-';
 export const isMeeting = (b: Pick<Body, 'id'>): boolean => b.id.startsWith(MEET);
 /** Puts these meetings, and no others, among the bodies; true when that changed something. */
-export function setMeetings(bodies: Body[], list: readonly Meeting[]): boolean {
-  const had = bodies.filter(isMeeting), main = bodies.find((b) => b.id === MAIN_ID)!;
+export function setMeetings(bodies: Body[], list: readonly Meeting[], at: Body | null = null): boolean {
+  const had = bodies.filter((b) => isMeeting(b) || isRock(b.id)), main = bodies.find((b) => b.id === MAIN_ID)!;
   if (had.length === list.length && list.every((m) => had.some((b) => b.id === m.id))) return false;
-  for (const b of had) if (!list.some((m) => m.id === b.id)) bodies.splice(bodies.indexOf(b), 1);
+  // One she circles goes when she does.
+  for (const b of had) if (b !== at && !list.some((m) => m.id === b.id)) {
+    bodies.splice(bodies.indexOf(b), 1);
+    rocks.delete(b.id);
+  }
   for (const m of list) if (!bodies.some((b) => b.id === m.id)) {
+    if (isRock(m.id)) {
+      const row: Row = { id: m.id, round: MAIN_ID, R: 5, r: m.r, a0: m.a0, lean: 0.02, cap: 18, capV: 0.15 };
+      rocks.set(m.id, row);
+      bodies.push({ ...make([ROWS[0], row])[1], name: m.name, parent: main });
+      continue;
+    }
     bodies.push({ id: m.id, name: m.name, type: null, R: 0, mu: 0, parent: main, r: m.r, a0: m.a0, w: Math.sqrt(main.mu / m.r ** 3), lean: 0.02, cap: 14, capV: 0.1, ring: false, air: 0, locked: false });
   }
   return true;

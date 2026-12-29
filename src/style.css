@@ -592,3 +592,17 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .radio-keys { display: flex; gap: 10px; }
 .radio > u { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--who); }
 @media (max-width: 900px) { .enc-side { width: 210px; font-size: 13px; } .enc-say { top: auto; bottom: 50px; max-width: 92%; font-size: 15px; } .radio img { width: 110px; } }
+/* Special work on the ground (special contracts design) */
+.enc.on-ground .enc-keys, .enc.on-ground.bare .enc-side, .enc-rider[hidden] { display: none; }
+.enc.on-ground .enc-side { left: 13%; top: 50px; width: 250px; padding: 9px 14px; }
+.enc-rider { position: absolute; left: 3%; top: 50px; display: grid; grid-template-columns: auto 1fr; gap: 0 14px; align-items: center; width: 400px; padding: 8px 14px 8px 8px; background: rgba(13, 16, 26, 0.86); border: 2px solid #3a4360; border-radius: 14px; }
+.enc-rider img { grid-row: 1 / 3; width: 104px; height: 104px; background: #1d2536; border-radius: 10px; }
+.enc-rider b { align-self: end; }
+.enc-rider p { align-self: start; min-height: 2.9em; margin: 2px 0 0; color: #cdd5e4; font-size: 14px; font-weight: 500; }
+.enc-rider.glad { border-color: #4fd27a; }
+.enc-rider.scared { border-color: #ffb36a; }
+.enc-rider.sick { border-color: #8fbf4a; }
+.enc-rider.scared img { animation: enc-shake 0.18s infinite alternate; }
+.enc-rider.sick img { filter: hue-rotate(40deg) saturate(0.8); }
+@keyframes enc-shake { from { transform: translate(-1.5px, 0.5px); } to { transform: translate(1.5px, -0.5px); } }
+@media (prefers-reduced-motion: reduce) { .enc-rider.scared img { animation: none; } }

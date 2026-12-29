@@ -8,6 +8,8 @@ import { disposeGeometry } from './itemModels';
  * with far more shape. Every face is a little its own, from the person's id.
  */
 export type Mood = 'rest' | 'say' | 'blink';
+/** How somebody feels, shown on the drawn face of one who rides with you (special contracts design). */
+export type Feeling = 'glad' | 'rest' | 'scared' | 'sick';
 export const MOODS: readonly Mood[] = ['rest', 'say', 'blink'];
 export type FacePictures = Readonly<Record<Mood, string>>;
 
@@ -59,7 +61,7 @@ function shell(s: Shape, out: number, over?: (x: number, y: number, z: number) =
 const EYES = [0x3b2a1e, 0x4a3524, 0x46603f, 0x3f6283, 0x5a5f66] as const;
 
 /** Somebody's head and shoulders, the top of the shoulders at 0, looking to −z. */
-export function buildBust(id: string, L: Looks, mood: Mood = 'rest'): THREE.Group {
+export function buildBust(id: string, L: Looks, mood: Mood = 'rest', feels: Feeling = 'rest'): THREE.Group {
   const s = shapeOf(id, L), g = new THREE.Group(), head = new THREE.Group(), mats = new Map<string, THREE.MeshStandardMaterial>();
   const mat = (color: number, rough = 0.75, side: THREE.Side = THREE.FrontSide) => {
     const key = `${color}/${rough}/${side}`;
@@ -80,7 +82,7 @@ export function buildBust(id: string, L: Looks, mood: Mood = 'rest'): THREE.Grou
   g.add(head);
   add(shell(s, 0), skin);
   for (const e of [-1, 1]) {
-    const x = e * 0.036 * s.wide, y = 0.014, z = skull(e * 0.383, 0.114, -0.917, s).z + 0.0075, open = mood === 'blink' ? 0 : s.eye * (1 - s.age * 0.18);
+    const x = e * 0.036 * s.wide, y = 0.014, z = skull(e * 0.383, 0.114, -0.917, s).z + 0.0075, open = mood === 'blink' ? 0 : s.eye * (1 - s.age * 0.18) * { glad: 0.92, rest: 1, scared: 1.55, sick: 0.45 }[feels];
     add(new THREE.SphereGeometry(0.0172, 28, 20), mat(0xf1efea, 0.25), x, y, z);
     if (open) {
       // Looking at you, a little inwards.
@@ -97,7 +99,7 @@ export function buildBust(id: string, L: Looks, mood: Mood = 'rest'): THREE.Grou
     lash.rotation.x = up.rotation.x;
     // The brow: an arc over the eye.
     const pts = Array.from({ length: 9 }, (_, i) => {
-      const t = i / 8, u = (e * (0.014 + t * 0.043)) / 0.094, v = 0.36 + Math.sin(t * 2.5) * 0.055 + (e * 0 + (t - 0.4) * s.brow), q = skull(u, v, -Math.sqrt(Math.max(0, 1 - u * u - v * v)), s, 0.0015);
+      const t = i / 8, u = (e * (0.014 + t * 0.043)) / 0.094, v = 0.36 + Math.sin(t * 2.5) * 0.055 + (t - 0.4) * s.brow + { glad: 0.03, rest: 0, scared: 0.17 * (1 - t) + 0.03, sick: 0.09 * (1 - t) - 0.03 }[feels], q = skull(u, v, -Math.sqrt(Math.max(0, 1 - u * u - v * v)), s, 0.0015);
       return q;
     });
     add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.0026 + hash(id, 12) * 0.0013, 6).scale(1, 1, 1), L.style === 'bald' || L.age && L.age > 0.7 ? mat(shade(L.hair, 0.85)) : hair);
@@ -122,7 +124,7 @@ export function buildBust(id: string, L: Looks, mood: Mood = 'rest'): THREE.Grou
     add(new THREE.SphereGeometry(0.0032, 8, 6).scale(1, 0.5, 1), mat(shade(L.skin, 0.35)), e * 0.0062 * N, -0.0412, -0.1135);
   }
   // The mouth.
-  const W = 0.0245 * s.lips, my = -0.0645, up = mood === 'say' ? 0.004 : 0.0012, down = mood === 'say' ? 0.0085 : 0.0018, smile = 0.0035 * (0.4 + hash(id, 13));
+  const W = 0.0245 * s.lips, my = -0.0645, up = mood === 'say' ? 0.004 : 0.0012, down = mood === 'say' ? 0.0085 : 0.0018, smile = feels === 'rest' ? 0.0035 * (0.4 + hash(id, 13)) : { glad: 0.0105, scared: -0.004, sick: -0.0075 }[feels];
   const lipLine = (k: number, dy: number, dz: number) => new THREE.CatmullRomCurve3([-1, -0.55, 0, 0.55, 1].map((t) => new THREE.Vector3(t * W, my + dy * (1 - t * t) + t * t * smile + (k > 0 && t === 0 ? -0.0008 : 0), -0.1025 - dz * (1 - t * t) + Math.abs(t) * 0.0105)));
   if (mood === 'say') add(new THREE.SphereGeometry(1, 20, 12).scale(W * 0.82, 0.0075, 0.006), mat(0x3a1518), 0, my - 0.0025, -0.1015);
   if (mood === 'say') add(new THREE.BoxGeometry(W * 1.05, 0.0035, 0.002), mat(0xe8e2d8, 0.4), 0, my + 0.0022, -0.1068);
@@ -261,6 +263,19 @@ function clothesOn(g: THREE.Object3D, L: Looks, mat: Mat, shade: (hex: number, k
 const BACK = { x: 0.32, y: 0.06, z: -1 };
 /** Which side somebody's face is seen a little from: −1 or 1, from their id. */
 export const faceSide = (id: string): 1 | -1 => (hash(id, 31) < 0.5 ? -1 : 1);
+/** The drawn face of somebody who feels like this. */
+export function feelingPicture(stage: Stage, id: string, L: Looks, feels: Feeling, px: number): string {
+  const bust = buildBust(id, L, feels === 'scared' ? 'say' : 'rest', feels), cam = stage.camera;
+  cam.fov = 22.6;
+  cam.aspect = 1;
+  cam.updateProjectionMatrix();
+  cam.position.set(BACK.x * faceSide(id), 0.19 + BACK.y, BACK.z * 0.94);
+  cam.lookAt(0, 0.17, 0);
+  stage.render(bust, px, px);
+  const out = stage.canvas().toDataURL();
+  disposeGeometry(bust);
+  return out;
+}
 /** Somebody's face in each mood, `px` CSS pixels square: the drawn bust, for before the real people have loaded. */
 export function facePictures(stage: Stage, id: string, L: Looks, px: number): FacePictures {
   const out = { rest: '', say: '', blink: '' }, cam = stage.camera, side = faceSide(id);

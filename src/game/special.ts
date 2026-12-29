@@ -3,7 +3,7 @@ import { CLIENT_IDS, CLIENTS, isClient, type ClientId } from '../data/clients';
 import { isSpecialKind, SPECIAL, type SpecialKind, type Way } from '../data/special';
 import { TUNING as T } from '../data/tuning';
 import type { WorldFacts } from '../data/worlds';
-import { hungAt } from './contracts';
+import { hungAt, MOST_STARS } from './contracts';
 
 const S = T.special;
 export const MOST_TRUST = S.trust.length;
@@ -22,7 +22,7 @@ export interface SpecialJob extends SpecialOffer {
 export interface Settled { cr: number; late: boolean; level: number | null }
 
 /** The kinds a journey can be offered: each joins the list when it can be played to its end. */
-export const PLAYABLE: SpecialKind[] = ['spin', 'derelict'];
+export const PLAYABLE: SpecialKind[] = ['spin', 'derelict', 'asteroid', 'reactor', 'signal', 'passenger', 'test', 'race', 'box', 'town'];
 
 const mix = (...n: number[]): number => n.reduce((h, v) => Math.imul(h ^ (v + 0x9e3779b9), 0x85ebca6b) ^ (h >>> 13), 0x3c6ef372) >>> 0;
 
@@ -99,6 +99,12 @@ export class Specials {
     if (r() >= S.calls || this.jobs.length >= S.most) return null;
     const offer = this.offer(`r0-${flight}`, start, [flight, 3], 'radio', stars, worlds, this.jobs.map((j) => j.kind));
     return offer && { offer, after: S.callAfter[0] + r() * (S.callAfter[1] - S.callAfter[0]) };
+  }
+
+  /** A favour that is owed: a sealed box, and no pay. Null while you carry one. */
+  favour(start: number, visit: number, worlds: readonly WorldFacts[]): SpecialOffer | null {
+    const o = this.jobs.some((j) => j.kind === 'box') ? null : offerAt(`q1-${visit}`, mix(start, visit, 7), 'bar', () => 0, MOST_STARS, worlds, ['box']);
+    return o && !this.gone.includes(o.id) ? { ...o, cr: 0 } : null;
   }
 
   refusal(o: SpecialOffer): string | null {

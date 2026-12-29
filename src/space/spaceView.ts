@@ -6,7 +6,7 @@ import { buildLander, setLegs } from '../game/landerModel';
 import { berthOf, buildMothership, buildStation, HER, noseOf, rock, rockField, STATION_SCALE, type MothershipModel } from './models';
 import { AIR_OUT, ballTexture, ballTurn, RING_LEAN, RINGS } from './ballPaint';
 import { jetPower, NOZZLES } from './jets';
-import { posAt, STATION_ID, SUN, type Body } from './system';
+import { isRock, posAt, STATION_ID, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
 
 /** Scene units in a km, and in a metre of the ship. The station's model is drawn `BIG` times its measures. */
@@ -75,6 +75,8 @@ export class SpaceView {
   private hull: HullId = 'standard';
   private readonly flame: THREE.Mesh;
   private bodies: readonly Body[] = [];
+  /** The pieces of an asteroid that can be broken. */
+  private readonly bits = new Map<Body, THREE.Group>();
   private readonly shown: { body: Body; root: THREE.Group; ball: THREE.Object3D | null }[] = [];
   private time = 0;
   /** s into the shuttle's docking, or null when nothing docks. */
@@ -225,6 +227,7 @@ export class SpaceView {
     // The list itself changes as meetings come and go.
     this.bodies = [...bodies];
     
+    this.bits.clear();
     for (const s of this.shown.splice(0)) {
       s.root.removeFromParent();
       if (s.body.id === STATION_ID) continue;
@@ -250,6 +253,17 @@ export class SpaceView {
         ball = new THREE.Mesh(small ? rock(R, 3, 24) : new THREE.SphereGeometry(R, 96, 64), mat);
         root.add(ball);
         if (small) root.add(rockField(R));
+        if (isRock(body.id)) {
+          const bits = new THREE.Group();
+          for (let i = 0; i < 16; i++) {
+            const b = new THREE.Mesh(rock(R * (0.12 + (i % 5) * 0.07), i * 1.7, 5), mat), y = 1 - (2 * i + 1) / 16, a = i * 2.4, d = R * (0.55 + (i % 4) * 0.22);
+            b.position.set(Math.cos(a) * Math.sqrt(1 - y * y) * d, y * d, Math.sin(a) * Math.sqrt(1 - y * y) * d);
+            bits.add(b);
+          }
+          bits.visible = false;
+          root.add(bits);
+          this.bits.set(body, bits);
+        }
         if (body.air) {
           const air = new THREE.ShaderMaterial({
             transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, vertexShader: AIR_VS, fragmentShader: AIR_FS,
@@ -322,7 +336,17 @@ export class SpaceView {
         s.root.position.sub(berthOf(this.hull, this.berth).multiplyScalar(M).applyQuaternion(s.root.quaternion));
         this.station.ring.rotation.y = this.time * 0.08;
       } else if (!s.body.type) s.root.children[0]?.children[0]?.rotateOnWorldAxis(AXIS, dt * ((s.root.children[0].userData.spin as number | undefined) ?? 0));
-      else if (s.ball) s.ball.rotation.y = ballTurn(s.body, t);
+      else if (s.ball) {
+        s.ball.rotation.y = ballTurn(s.body, t);
+        const bits = this.bits.get(s.body);
+        if (bits) {
+          bits.visible = !!s.body.broken;
+          s.ball.visible = !bits.visible;
+          // The pieces drift apart, slower and slower.
+          if (bits.visible) bits.scale.setScalar(Math.min(2.2, bits.scale.x + (dt * (2.2 - bits.scale.x)) / 40));
+          bits.rotation.y += bits.visible ? dt * 0.03 : 0;
+        }
+      }
     }
     ship.root.quaternion.copy(y.q);
     ship.spin.rotation.z = this.time * 0.22;
