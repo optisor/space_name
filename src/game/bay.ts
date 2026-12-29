@@ -836,7 +836,7 @@ export class Bay {
       take: () => {
         if (f.kind !== 'offer') return '';
         const o = f.offer;
-        if (!this.host.work().take(o.id)) return 'That one is gone';
+        if (!this.host.work().take(o.id, o)) return 'That one is gone';
         this.host.bought();
         return `Taken: ${workName(o.work)}. Due in ${timeText(o.time)}`;
       },

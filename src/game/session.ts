@@ -71,6 +71,7 @@ import { BuilderView } from './builderView';
 import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Contracts, jobName, openDesk, type WorkDesk } from './contracts';
+import { Specials } from './special';
 import { landingBy, markPlaces } from './contractSites';
 import type { DescentPlaces, WorkPlace } from './descentMap';
 import { GroundWork, type GroundHost } from './groundWork';
@@ -978,6 +979,7 @@ export class GameSession {
     this.fleet = j.fleet;
     this.ended = j.ended;
     this.contracts = j.contracts;
+    this.special = j.special;
     this.memory = j.memory;
     this.surveys = j.surveys;
     this.laws = this.market.rules = new Laws(this.memory, this.market);
@@ -1274,6 +1276,8 @@ export class GameSession {
   }
   /** The work for others (contracts design). */
   contracts = new Contracts();
+  /** The work that is not mining (special contracts design). */
+  special = new Specials();
   /** The ground surveys you bought (survey design). */
   surveys = new Surveys(1);
   /** Money, and what the station pays. */
@@ -6886,7 +6890,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, office: this.office, fleet: this.fleet, stock: this.stock, mules: this.mules, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, office: this.office, fleet: this.fleet, stock: this.stock, mules: this.mules, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, special: this.special, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

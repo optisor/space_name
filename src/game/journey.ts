@@ -9,6 +9,7 @@ import type { Vec3 } from '../voxel/solidity';
 import { Base } from './base';
 import { Cargo } from './cargo';
 import { Contracts } from './contracts';
+import { Specials } from './special';
 import { Memory } from './memory';
 import { bodyFrom, bodyJSON, Crew, type Body } from './crew';
 import { itemToJSON, packIdsIn } from './equipment';
@@ -81,6 +82,8 @@ export interface JourneyRecord {
   arms: ArmSteps;
   /** The work for others: stars, and what was taken on. */
   contracts: Contracts;
+  /** The work that is not mining, and who trusts you; none in a journey from before there was any. */
+  special: Specials;
   /** What the station's people remember of you; empty in a journey from before they did. */
   memory: Memory;
   /** The ground surveys you bought, and what your digging says of them. */
@@ -150,7 +153,7 @@ function armSteps(j: unknown): ArmSteps {
 export function encodeJourney(r: JourneyRecord): Uint8Array {
   return text({
     ...r, gear: r.gear.toJSON(), crew: { ...r.crew.toJSON(), bodies: [] }, stores: { ...r.stores.toJSON(), limitKg: null }, station: r.station.toJSON(), market: r.market.toJSON(), office: r.office.toJSON(), fleet: r.fleet.toJSON(), hold: r.hold.toJSON(), locker: r.locker.toJSON(),
-    orbits: orbitsJSON(r.orbits), contracts: r.contracts.toJSON(), memory: r.memory.toJSON(), surveys: r.surveys.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
+    orbits: orbitsJSON(r.orbits), contracts: r.contracts.toJSON(), special: r.special.toJSON(), memory: r.memory.toJSON(), surveys: r.surveys.toJSON(), oxygen: r.oxygen.toJSON(), shipAir: r.shipAir.toJSON(), ship: { ...(r.ship.toJSON() as object), marks: [], wrecks: [] },
   });
 }
 
@@ -189,7 +192,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       hull,
       mules: o.mules === undefined ? NO_MULES() : counts(o.mules, SOLD_MULES, NO_MULES(), () => 1e6),
       arms: armSteps(o.arms), orbits: orbitsFrom(o.orbits),
-      jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts), memory: Memory.fromJSON(o.memory),
+      jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts), special: Specials.fromJSON(o.special), memory: Memory.fromJSON(o.memory),
     };
     // Every pack an item refers to is owned, and is in one place.
     const owned = new Set(r.gear.packs.map((p) => p.id));
