@@ -83,7 +83,7 @@ export class SeatScreen {
   }
 
   private draw(): void {
-    const { root, host, free: f } = this, own = this.ship === 'lander', all = own ? LANDER_LESSONS : HER_LESSONS, next = all.find((l) => !host.passed(l));
+    const { root, host, free: f } = this, own = this.ship === 'lander', all = own ? LANDER_LESSONS : HER_LESSONS, begins = !host.licences.has(own ? 'basic' : 'standard'), next = begins ? undefined : all.find((l) => !host.passed(l));
     const lessons = all.map((l) => `<button type="button" class="sim-card ${l === next ? 'next' : ''}" data-l="${l.id}">${picture(l.id)}<b>${l.n}. ${esc(l.name)}</b><span>${esc(l.does)}</span>${host.passed(l) ? '<em>✓ Passed</em>' : ''}</button>`).join('');
     const todo = LANDER_LESSONS.filter((l) => !host.passed(l)).length;
     const level = (l: Level) => {

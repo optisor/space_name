@@ -46,6 +46,8 @@ export class Cockpit {
     this.id = id;
     const d = (this.deck = SHUTTLE_DECKS[id]());
     this.cabin = new Cabin(id, d.c1, d.c2, d.shell.color.getHex(), this.mats);
+    d.settle();
+    this.cabin.deck.settle();
     this.told = { id: null, lines: null };
     this.arrange();
     return true;

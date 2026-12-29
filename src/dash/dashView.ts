@@ -16,7 +16,7 @@ const BLUR = /* glsl */ `uniform sampler2D map;uniform vec2 by;varying vec2 u;vo
 c+=(texture2D(map,u+by*1.385).rgb+texture2D(map,u-by*1.385).rgb)*.316;c+=(texture2D(map,u+by*3.231).rgb+texture2D(map,u-by*3.231).rgb)*.0703;gl_FragColor=vec4(c,1.);}`;
 const ADD = 'uniform sampler2D a,b;uniform float k;varying vec2 u;void main(){vec3 c=texture2D(a,u).rgb*.55+texture2D(b,u).rgb*.6;gl_FragColor=vec4(c*c*k+c*.22*k,0.);}';
 /** The glow is worked out from a picture of the light alone, this many times smaller; then twice and four times smaller again. */
-const SMALL = 3;
+const SMALL = 4;
 
 /**
  * Draws a dashboard over the finished picture (ship looks design): the cabin in its own light, the instruments on it, and

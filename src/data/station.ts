@@ -148,7 +148,7 @@ export const ROOMS: readonly RoomData[] = [
     id: 'room', name: 'Your room', s: -84, side: 'near', w: 7.6, d: 6.6, h: 3.2, colour: 0x6d5a80, light: 0xffd9a0, window: [-3, 3],
     things: [
       { kind: 'rug', u: 0.4, v: 3.2, w: 3.2, d: 2.6, c: 0x7a4a3a },
-      { kind: 'bed', u: -2.9, v: 4.9, w: 1.3, d: 2.3, c: BLUE }, { kind: 'box', u: -1.8, v: 6.1, w: 0.5, d: 0.5, h: 0.55, c: WOOD }, { kind: 'lamp', u: -3.4, v: 3.2 },
+      { kind: 'bed', u: -2.9, v: 4.9, w: 1.3, d: 2.3, c: BLUE }, { kind: 'box', u: -1.8, v: 6.1, w: 0.5, d: 0.5, h: 0.55, c: WOOD }, { kind: 'lamp', u: -0.6, v: 6.1 },
       { kind: 'box', u: 1.9, v: 6, w: 2.4, d: 0.8, h: 0.76, c: WOOD }, { kind: 'chair', u: 1.9, v: 5.1, face: 'in', c: 0x5d6b45 },
       { kind: 'shelf', u: -2.6, v: 0.3, w: 2, face: 'in', goods: 'books' }, { kind: 'plant', u: 3.3, v: 4.6 },
     ],

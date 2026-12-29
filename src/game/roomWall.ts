@@ -135,7 +135,9 @@ export function drawLicences(c: HTMLCanvasElement, has: readonly Craft[], diplom
     const pic = id && pictures.get(id);
     if (pic) {
       box(g, '#141a28', x + 28, y + 28, W - 56, 122, 4);
-      g.drawImage(pic, m - 59, y + 30, 118, 118);
+      // A mothership's picture is wider than high.
+      const wide = isShuttle(id) ? 118 : 184;
+      g.drawImage(pic, m - wide / 2, y + 89 - (isShuttle(id) ? 59 : 57.5), wide, isShuttle(id) ? 118 : 115);
     } else text('★', m, y + 90, 90, '#94464a', 700);
     text(name, m, y + 178, 30, '#24333f', 700);
     text(id ? 'Licence' : 'Diploma', m, y + 212, 22, '#35597a');

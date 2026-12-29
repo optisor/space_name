@@ -90,6 +90,7 @@ export class HerDash {
     if (this.deck) dropDeck(this.deck.cab, this.deck.light);
     this.hull = hull;
     this.deck = HER_DECKS[hull]();
+    this.deck.settle();
     this.out = null;
     this.fresh = true;
   }

@@ -332,18 +332,19 @@ function pictureOfShip(s: Shuttle): string {
 }
 /** A lander as the office shows it: as bought, whole or wrecked. */
 const pictureOfKind = (id: ShipId, wrecked: boolean): string => pictureOfShip({ n: 0, id, parts: NO_PARTS(), wrecked });
-const hullPictures = new Map<HullId, string>();
+const hullPictures = new Map<string, string>();
 /** A mothership as the office shows it, bigger for a bigger hull; drawn once. */
-function pictureOfHull(id: HullId): string {
-  let src = hullPictures.get(id);
+function pictureOfHull(id: HullId, alone = false): string {
+  const key = `${id}${alone}`;
+  let src = hullPictures.get(key);
   if (src === undefined) {
     try {
-      src = stage ? herPicture(stage, id, 120) : '';
+      src = stage ? herPicture(stage, id, alone ? 180 : 120, alone) : '';
     } catch (err) {
       console.warn(`A mothership could not be drawn: ${errText(err)}`);
       src = '';
     }
-    hullPictures.set(id, src);
+    hullPictures.set(key, src);
   }
   return src;
 }
@@ -615,7 +616,7 @@ function openSeat(ship: SimShip): void {
   s.onFree = sit;
 }
 /** Any ship's picture, as bought. */
-const drawnCraft = (id: Craft): string => (isShuttle(id) ? pictureOfKind(id, false) : pictureOfHull(id));
+const drawnCraft = (id: Craft): string => (isShuttle(id) ? pictureOfKind(id, false) : pictureOfHull(id, true));
 /** What comes next for one who begins (ship looks design, "A new game"): the licences of the ships that wait for them, then the first flight. */
 function nextStep(): { text: string; to: LeadTo } | null {
   const id = session.toEarn;
@@ -702,7 +703,7 @@ function openOffice(back: () => void): void {
   const s = new OfficeScreen(menu, {
     desk: () => session.buyer(), her: () => ({ fuel: session.mothership.fuel, tank: session.mothership.frame.tank }), worth: () => session.flightWorth(),
     pay: (sell) => session.payFlight(sell), fuel: (t) => session.officeFuel(t), buyFuel: (t) => session.buyFuel(t), tanks: (n) => session.officeTanks(n), buyTanks: (n) => session.buyTanks(n),
-    changed: () => session.bought(), ship: pictureOfKind, hull: pictureOfHull,
+    changed: () => session.bought(), ship: pictureOfKind, hull: (id) => pictureOfHull(id),
   });
   walkOn = s.onBack = () => {
     walkOn = null;

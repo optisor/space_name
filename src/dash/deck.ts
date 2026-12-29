@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Place } from '../game/flying';
 import { formatDistance } from '../game/hud';
 import { std } from '../ships/kit';
@@ -52,7 +53,7 @@ export class Deck<S extends { t: number }> {
   /** `c1`, `c2`: the two colours of its light; `shell`: of its cabin. */
   constructor(readonly c1: string, readonly c2: string, shell: number) {
     this.shell = std(shell, 0.22, 0.45);
-    this.dark = std(0x12161e, 0.4, 0.32);
+    this.dark = std(0x12161e, 0.4, 0.5);
     this.seam = new THREE.MeshBasicMaterial({ color: new THREE.Color(c1).multiplyScalar(1.2), toneMapped: false });
   }
 
@@ -71,12 +72,41 @@ export class Deck<S extends { t: number }> {
   }
   mesh<M extends THREE.Material>(g: THREE.BufferGeometry, m: M, p?: P3, r?: R3, to?: THREE.Object3D): THREE.Mesh<THREE.BufferGeometry, M> {
     const o = new THREE.Mesh(g, m);
-    o.frustumCulled = false;
+    // What its own shader bends may stand elsewhere than its shape says: that is always drawn.
+    o.frustumCulled = !(m instanceof THREE.ShaderMaterial) || m.vertexShader.includes(AT_UV) || m.vertexShader.includes(AT_NV);
     return this.add(o, p, r, to);
   }
   /** A solid piece of the cabin. */
   hard(g: THREE.BufferGeometry, m: THREE.Material, p?: P3, r?: R3): THREE.Mesh {
     return this.mesh(g, m, p, r, this.cab);
+  }
+  /** The cabin is built: its solid pieces never move, so all of one paint become one, and the cabin is a few things to draw instead of a hundred. */
+  settle(): void {
+    const by = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const o of this.cab.children) {
+      if (!(o instanceof THREE.Mesh) || o.children.length || Array.isArray(o.material)) continue;
+      const m = o.material as THREE.Material, list = by.get(m);
+      if (list) list.push(o);
+      else by.set(m, [o]);
+    }
+    for (const [m, list] of by) {
+      if (list.length < 2) continue;
+      const bits = list.map((o) => {
+        o.updateMatrix();
+        const g = new THREE.BufferGeometry(), from = o.geometry as THREE.BufferGeometry;
+        for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, from.getAttribute(k).clone());
+        g.setIndex(from.index ? from.index.clone() : Array.from({ length: from.getAttribute('position').count }, (_, i) => i));
+        return g.applyMatrix4(o.matrix);
+      });
+      const all = mergeGeometries(bits);
+      for (const b of bits) b.dispose();
+      if (!all) continue;
+      for (const o of list) {
+        this.cab.remove(o);
+        o.geometry.dispose();
+      }
+      this.hard(all, m);
+    }
   }
   /** A bent bar of the frame, or a seam of light. */
   tube(pts: readonly P3[], w: number, m: THREE.Material = this.shell): THREE.Mesh {

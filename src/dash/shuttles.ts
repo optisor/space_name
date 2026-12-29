@@ -41,7 +41,8 @@ function mini(d: D, id: ShipId, size: number, k = 1.1): THREE.Group {
 /** One table of light with everything on it. */
 function pioneer(): D {
   const d: D = new Deck('#5fd8ff', '#ffb347', 0xd8dde4);
-  d.hard(new THREE.CylinderGeometry(0.98, 1.2, 0.5, 64), d.dark, [0, -1.0, -1.75]);
+  // Matt: the sun on a shiny one would hide the ground that lies on it.
+  d.hard(new THREE.CylinderGeometry(0.98, 1.2, 0.5, 64), std(0x0c1017, 0.1, 0.95), [0, -1.0, -1.75]);
   d.hard(new THREE.TorusGeometry(0.98, 0.03, 12, 90), d.shell, [0, -0.75, -1.75], LAYFLAT);
   d.hard(new THREE.TorusGeometry(0.93, 0.008, 8, 90), d.seam, [0, -0.735, -1.75], LAYFLAT);
   for (const x of [-1, 1]) {

@@ -248,14 +248,15 @@ export function shipPicture(stage: Stage, id: ShipId, parts: Readonly<Parts>, wr
  * A mothership for the office's cards: framed so that the carrier fills the picture and the smaller ones stand smaller
  * in it, so they read as bigger and smaller.
  */
-export function herPicture(stage: Stage, hull: HullId, px: number): string {
+/** `alone`: she fills the picture; else she is as big beside the others as she is. */
+export function herPicture(stage: Stage, hull: HullId, px: number, alone = false): string {
   const m = buildMothership(hull), most = Math.min(...HULL_IDS.map(noseOf)), cam = stage.camera, { near, far } = cam;
   // Her flame is taken off, not hidden: the framing would count it.
   m.flame.removeFromParent();
   // She is over a hundred metres long: the stage's camera sees only as far as an item needs.
   cam.near = 1;
   cam.far = 2000;
-  stage.shoot(m.root, [0.8, 0.35, 0.6], Math.round(px * 1.6), px, 28, 0.7 * (most / noseOf(hull)));
+  stage.shoot(m.root, [0.8, 0.35, 0.6], Math.round(px * 1.6), px, 28, alone ? 1.05 : 0.7 * (most / noseOf(hull)));
   cam.near = near;
   cam.far = far;
   const src = stage.canvas().toDataURL();

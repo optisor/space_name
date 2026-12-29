@@ -70,8 +70,8 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .office-pics { position: relative; }
 #menu .office-card i { font-size: 12px; font-style: normal; color: #7ff3ff; }
 #menu .office-card em { margin-top: auto; padding: 4px 6px; font-size: 12px; font-style: normal; font-weight: 700; color: #ffd27a; background: #2a2518; border-radius: 4px; }
-#menu .office-card.shut .office-pics img { filter: brightness(0.45) saturate(0.6); }
-#menu .office-card .lock { position: absolute; left: 50%; top: 50%; width: 34px; height: 38px; transform: translate(-50%, -50%); }
+#menu .office-card.shut .office-pics img { filter: brightness(0.6) saturate(0.6); }
+#menu .office-card .lock { position: absolute; right: 2px; top: 0; width: 26px; height: 29px; }
 #menu .office-card small { color: #ffd27a; min-height: 2.4em; }
 #menu .office-card button { margin: 2px 0 0; padding: 4px 6px; font-size: 12px; }
 #menu .office-pics { display: flex; align-items: flex-end; justify-content: center; height: 84px; }
