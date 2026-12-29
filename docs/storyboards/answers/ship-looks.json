@@ -1,0 +1,43 @@
+{
+  "board": "ship-looks",
+  "answers": [
+    {
+      "question": "Which look do you want for the ships?",
+      "pick": "C",
+      "choice": "C: Heavy industry",
+      "note": "honestly all od them can be different kinds of ships you can buy they all look great"
+    },
+    {
+      "question": "Which of the seven ships do you like as drawn?",
+      "pick": "ABCDEFG",
+      "choice": "A: Basic lander + C: Crew ship + B: Scout + D: Hauler + E: Mothership + F: Freighter + G: Carrier",
+      "note": "like all of them, and would love them even more if they had different flights characteristics (personality , something the player needs to learn about each one of them) "
+    },
+    {
+      "question": "Which of the seven dashboards do you like?",
+      "pick": "H",
+      "choice": "None of these",
+      "note": "it all looks 50s and 60s i need it to look 3500"
+    },
+    {
+      "question": "What do you see when you fly a shuttle?",
+      "pick": "B",
+      "choice": "B: The ship from outside, its dials below",
+      "note": "just like now i want to go between views"
+    },
+    {
+      "question": "What do the levers and switches do?",
+      "pick": "A",
+      "choice": "A: They move with your keys",
+      "note": ""
+    },
+    {
+      "question": "And the mule, which is a vehicle too?",
+      "pick": "A",
+      "choice": "A: Ships first, then the mule (my pick)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-29T13:24:06.165Z"
+}
