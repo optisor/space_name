@@ -1,0 +1,31 @@
+{
+  "board": "ship-looks-2",
+  "answers": [
+    {
+      "question": "Which dashboards do you like?",
+      "pick": "ACDEFGHI",
+      "choice": "A: Pioneer: A table of light + D: Scout: Rings of light round you + C: Bulldog: Living metal + E: Crew ship: Water and glass + F: Hauler: The load is the instrument + G: Mothership: A well with the worlds in it + H: Clipper: A tunnel of light + I: Ox: The reactor on the bridge",
+      "note": ""
+    },
+    {
+      "question": "Which ways of flying do you like?",
+      "pick": "ABCDEFGHIJK",
+      "choice": "A: Pioneer + B: Needle + C: Bulldog + D: Scout + E: Crew ship + F: Hauler + G: Mothership + H: Clipper + I: Ox + J: Freighter + K: Carrier",
+      "note": "all looks good"
+    },
+    {
+      "question": "How strong should these habits be?",
+      "pick": "B",
+      "choice": "B: Clear (my pick)",
+      "note": ""
+    },
+    {
+      "question": "How do you learn a new ship?",
+      "pick": "A",
+      "choice": "A: A lesson in the simulator for every ship (my pick)",
+      "note": "also, without a license you cant lease it or buy it\nand you get license in the simulator\n"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-29T13:52:52.063Z"
+}
