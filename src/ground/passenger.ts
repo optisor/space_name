@@ -70,7 +70,7 @@ export class PassengerAct extends Act {
     const ship = this.h.shuttle(), to = f.waits ? null : this.h.walking() ? this.h.player : ship;
     if (this.h.ready(w.f.x, w.f.z)) w.f.step(dt, to, this.h.env, this.h.solid);
     [f.x, f.y, f.z] = [w.f.x, w.f.y, w.f.z];
-    if (!f.seen && Math.hypot(w.f.x - this.at.x, w.f.z - this.at.z) < 5) this.arrive();
+    if (!f.seen && Math.hypot(w.f.x - this.at.x, w.f.z - this.at.z) < 7) this.arrive();
     if (f.seen && ship && !f.waits && Math.hypot(ship.x - w.f.x, ship.z - w.f.z) <= RIDE.aboard) {
       this.who = null;
       this.j.stage = BACK;

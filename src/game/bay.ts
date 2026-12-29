@@ -1185,7 +1185,7 @@ export class Bay {
     const g = this.levelWith(r.s, this.scene), z = inRoom(r, 0, -0.12).z, amber = new THREE.MeshStandardMaterial({ color: 0xe8a020, roughness: 0.6 }), dark = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.8 });
     for (const [y, lean] of [[0.7, 0.12], [1.5, -0.14], [2.2, 0.08]]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.24, 0.08), amber);
-      b.position.set(0, y, z);
+      b.position.set(r.s, y, z);
       b.rotation.z = lean;
       for (let i = -3; i <= 3; i += 2) {
         const s = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.09), dark);
@@ -1195,7 +1195,7 @@ export class Bay {
       g.add(b);
     }
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), new THREE.MeshBasicMaterial({ color: 0xff4030 }));
-    lamp.position.set(0, 2.75, z);
+    lamp.position.set(r.s, 2.75, z);
     g.add(lamp);
     this.barred = { room: r.id, o: g };
   }

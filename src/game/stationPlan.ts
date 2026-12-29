@@ -320,7 +320,7 @@ export type LeadTo = 'lander' | 'her' | 'gate' | 'bar';
 /** Where the arrow points now, on the way there: out by your room's door, along the street, in by the other. */
 export function wayTo(zone: Pick<Zone, 'id'>, to: LeadTo): Flat {
   const goal: ZoneId = to === 'gate' ? 'bay' : to === 'bar' ? 'bar' : 'simulator', door = (z: ZoneId) => DOORWAYS.find((d) => d.zone === z)!;
-  if (zone.id === goal && to === 'bar') return inRoom(ROOMS.find((r) => r.id === 'bar')!, -5.8, 2.9);
+  if (zone.id === goal && to === 'bar') return inRoom(ROOMS.find((r) => r.id === 'bar')!, 4.1, 10);
   if (zone.id === goal) {
     const seat = SIM_SEATS.find((s) => s.ship === to);
     return seat ? inRoom(ROOMS.find((r) => r.id === 'simulator')!, seat.u, seat.v) : { x: GATE_AT.x, z: GATE_AT.z };

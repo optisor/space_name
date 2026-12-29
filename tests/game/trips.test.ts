@@ -76,7 +76,7 @@ function session() {
   const s: GameSession = Object.create(GameSession.prototype);
   Object.assign(s, {
     licences: allLicences(), voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), office: Office.start(1), hull: 'standard', fleet: Fleet.start(),
-    stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(), onHull: () => {},
+    stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(), onHull: () => {}, run: { undocked: () => {}, meetings: () => [] }, specialGround: { each: () => {}, landed: () => {}, close: () => {}, fault: () => null },
   });
   /** What the flying screen does each frame: it asks for her, then steps her. */
   const step = (dt = 0.1) => s.mothership.step(dt, NO_HANDS);

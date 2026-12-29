@@ -1,7 +1,7 @@
 # Contracts that are not mining
 
 Date: 2026-12-29
-Status: being built on branch `contracts-2`
+Status: built on branch `contracts-2`, all parts, not merged yet
 Storyboard: [contracts-2-mockup.html](../storyboards/contracts-2-mockup.html), answers in
 [contracts-2.json](../storyboards/answers/contracts-2.json). Builds on [contracts.md](contracts.md), and takes in the changing
 board and its prices from [contract-board.md](contract-board.md).
@@ -84,7 +84,16 @@ to reckon with.
 - `src/game/special.ts`: offers, trust, jobs, twists, the save. It knows no picture.
 - `src/encounter/`: one host for scenes in space, and a file for each scene. The rules of a scene are apart from its picture, so
   they are tested without one.
-- `src/game/specialGround.ts`: the kinds played on the ground, beside `groundWork.ts`.
+- `src/ground/`: each kind played on a world is an `Act` in a file of its own: what stands there, who walks there, what E does,
+  what is said on the glass. An act knows the game only through `ActHost`, so it is tested on a flat land without a picture.
+  `view.ts` draws them, `glass.ts` shows them on the visor.
+- `src/game/specialGround.ts` gathers the acts of the world you are on, gives new work its place, and keeps boulders out of
+  what stands there.
+- `src/game/specialRun.ts`: what the work does in the journey: places in space, calls, the station watch, the room that is shut
+  (`HIT`), the bar.
+- `src/game/quiet.ts`: who sits in the bar with a quiet job, and the talk with them, made for each visit.
+- A licence the watch keeps is a fact with the hour it comes back (`kept.<ship>`), read by `Licences`. Passing her exam once
+  more brings it back as well.
 - A journey from before has no trust, no special jobs and an unchanged board.
 
 ## Parts of the work
