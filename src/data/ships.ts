@@ -29,8 +29,8 @@ export interface Habit {
   /** s her engine takes to full push, and to none. */
   up: number;
   down: number;
-  /** She goes on leaning when the key is let go: s of a key to her full rate. */
-  keeps?: number;
+  /** She leans on for a moment when the key is let go: s in which most of that dies away. */
+  coast?: number;
   /** 1/s she rights herself at when no key is held. */
   rights?: number;
   /** rad she leans at most. */
@@ -99,8 +99,8 @@ export const SHIPS = {
   scout: {
     name: 'Scout', about: 'Quick, and goes far on a tank', price: 3300, rent: 120, partPrice: 0.8, seats: 1,
     mass: 18_000, holdKg: 10_000, engine: { min: 8, perG: 3.4 }, tank: 2, legs: 1, steady: false,
-    tiltRate: 1, turnRate: 1.3, turnEase: 0.09, footOut: 1.7, height: 4.9,
-    habit: { line: 'Goes on leaning until you lean her back', up: 0.15, down: 0.15, keeps: 0.45 },
+    tiltRate: 0.8, turnRate: 1.3, turnEase: 0.15, footOut: 1.7, height: 4.9,
+    habit: { line: 'Leans on for a moment after you let go', up: 0.15, down: 0.15, coast: 0.3 },
     shape: { body: [[0.5, 0.95, 0.42, 0.3], [0.95, 2, 0.6, 0.78], [2, 2.9, 0.78, 0.7], [2.9, 4.1, 0.7, 0.42], [4.1, 4.9, 0.42, 0.05]], pods: [[1.5, 0, 0.55, 2.9, 0.43], [-1.5, 0, 0.55, 2.9, 0.43]], leg: [0.68, 1.5, 0.05], brace: [0.6, 0.95], pipe: [1.85, 1.6], flame: [0.5, 0.55], bells: [[0, 0], [1.5, 0], [-1.5, 0]], round: true },
   },
   needle: {

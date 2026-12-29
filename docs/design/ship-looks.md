@@ -53,7 +53,7 @@ flying, so that a first landing with a new ship is hard and the fifth is easy.
 | Pioneer | None | Exactly as the Basic lander flies today |
 | Needle | The engine wakes slowly and burns on after you let go | 0.9 s to full push, 1.6 s to none |
 | Bulldog | All or nothing; slow to lean | Full push at once, more than twice what holds her up |
-| Scout | Goes on leaning until you lean her back | Her lean is not stopped when the key is let go |
+| Scout | Leans on for a moment after you let go | Any key answers at once; let go, the lean dies away in about 0.3 s |
 | Crew ship | Rights herself, and never leans far | At most 17° |
 | Hauler | Her load swings and pulls her | A pendulum; stronger the more is in the hold, none when it is empty |
 | Mothership | None | Exactly as today |
@@ -62,7 +62,9 @@ flying, so that a first landing with a new ship is hard and the fifth is easy.
 | Freighter | The tail swings on after a turn and pulls the nose | Settles in about 6 s |
 | Carrier | Slides sideways as she turns | |
 
-- **Ruling:** with steering help bought, the Scout stops leaning when you let go, but takes longer about it than others.
+- **Changed 2026-12-29:** the Scout first went on leaning for ever, until leaned back. A tap of 0.15 s put her on her side, and
+  nobody could hold her. Now she leans on for a moment only; a test flies her as a person does, by eye and a quarter of a second late.
+- **Ruling:** with steering help bought, the Scout rights herself, but takes longer about it than others.
 - **Ruling:** the autopilots know every habit and fly every ship. A test flies each one down and up on every world.
 - **Ruling:** a ship's habit stands in one line on her card in the hangar and at the flight office.
 
@@ -163,9 +165,8 @@ She keeps the Mothership's round table, in green and with a line for her tail. C
 
 - Pioneer and Mothership: the same keys give the same flight as before, digit for digit.
 - Each habit does what it says, and the autopilot lands and brings home every ship, empty and full, on every world.
-- A test pilot passes each lesson and each exam; doing nothing does not. Flying the Scout as if she were the Pioneer fails
-  her exam. The other habits are asked for in the lesson, which comes first: a pilot with a machine's patience can land those
-  ships without knowing them.
+- A test pilot passes each lesson and each exam; doing nothing does not. The habits are asked for in the lesson, which comes
+  first: a pilot with a machine's patience can land the ships without knowing them.
 - No ship can be rented, bought or had in a package without her licence; saved games keep theirs; a new game can always go on.
 - The balance test of the flight office with the four new ships.
 - In a real browser: every dashboard inside and outside, by day, night and dust, never black, and no slower than today beyond

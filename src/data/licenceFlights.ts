@@ -39,7 +39,7 @@ const SHUTTLES: Readonly<Record<ShipId, Shuttle>> = {
     ],
   },
   scout: {
-    does: 'Lean her, and lean her back', up: 120, mark: null,
+    does: 'Lean her, and let go in time', up: 120, mark: null,
     parts: [
       { say: 'kScout', help: ['kScoutHelp'], goal: 'Tilt more than 12°: W S A D', done: (s) => s.up && s.tilt > 12, left: (s) => 12 - s.tilt, quiet: ['side'] },
       { say: 'kScoutBack', help: ['kScoutBackHelp'], goal: 'Bring her level, and keep her level for 3 seconds', done: (s) => s.up && s.tilt < 4, hold: 3, left: (s) => s.tilt, quiet: ['side'] },

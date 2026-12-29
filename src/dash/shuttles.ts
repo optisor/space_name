@@ -175,7 +175,7 @@ function scout(): D {
   d.gauge((s) => s.push, { r0: 0.74, r1: 0.8, from: Math.PI * 1.04, a: Math.PI * 0.42, segs: 48 }, o);
   d.gauge((s) => tall(s.h), { r0: 0.74, r1: 0.8, from: Math.PI * 0.04, a: Math.PI * 0.42, segs: 48, color: d.c2 }, o);
   d.gauge(fuel, { r0: 0.74, r1: 0.8, from: -Math.PI * 0.04, a: -Math.PI * 0.42, segs: 48, color: '#ffffff', k: 0.8, grade: by('fuel'), mark: home }, o);
-  // The lean as a turning hoop with a gate: she goes on leaning until the gate is brought back.
+  // The lean as a turning hoop with a gate: she leans on for a moment when the key is let go.
   const hoop = d.add(new THREE.Group(), [0, 0, 0], null, o);
   for (const x of [-1, 1]) d.ring(0.64, 0.008, d.c1, undefined, [0, 0, x > 0 ? -Math.PI * 0.36 : Math.PI * 0.64], hoop, 1, Math.PI * 0.72);
   const spin = d.gauge((s) => (s.dead ? 0 : Math.abs(s.spinR)), { r0: 0.55, r1: 0.6, from: Math.PI / 2, a: -Math.PI / 2, segs: 24, color: '#ffffff' }, o);
