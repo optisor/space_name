@@ -79,7 +79,7 @@ export const TUNING = {
   },
   // The fuel maker (flight design, part 4): splits water into fuel, keeps some, and fills a ship its hose reaches.
   fuelMaker: {
-    tankKg: 400,             // kg of fuel in a basic lander's full tank, and in the base's own
+    tankKg: 400,             // kg of fuel in a Pioneer's full tank, and in the base's own
     kWhPerKg: 0.25,          // kWh to make 1 kg from 1 kg of water: at 5 kW a full tank takes 25 minutes of play
     reach: 15,               // m from the maker to the ship's middle
     kgPerS: 4,               // it pumps

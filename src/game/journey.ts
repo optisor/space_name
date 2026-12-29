@@ -66,7 +66,7 @@ export interface JourneyRecord {
   market: Market;
   /** The flight office's book (flight office design). */
   office: Office;
-  /** Your shuttles; one basic lander in a journey from before there were more. */
+  /** Your shuttles; one Pioneer in a journey from before there were more. */
   fleet: Fleet;
   /** Machines to build with, anywhere; the steps bought for the mothership; and the jets of your mules. */
   stock: Kit;

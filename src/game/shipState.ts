@@ -23,7 +23,7 @@ export const markOf = (j: unknown): Mark => {
 };
 
 export const wreckJSON = (w: Wreck): unknown => ({ x: w.x, y: w.y, z: w.z, yaw: w.yaw, ship: w.ship, cargo: w.cargo.toJSON(), ...(w.job ? { job: w.job } : {}) });
-/** One from before there were other ships is the basic lander's. */
+/** One from before there were other ships is the Pioneer's. */
 export const wreckOf = (w: unknown): Wreck => {
   const o = w as { cargo?: unknown; ship?: unknown; job?: unknown };
   if (o?.ship !== undefined && !isShipId(o.ship)) throw bad();

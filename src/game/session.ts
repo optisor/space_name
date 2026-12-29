@@ -6560,7 +6560,7 @@ export class GameSession {
     if (!mode) return;
     const s = this.downSeen, l = this.dashLit;
     s.t = this.cabinSeen.t = this.clock;
-    fillDown(s, f, inside ? 0 : this.chase.yaw, Math.min(this.ship.spec.seats, Math.max(1, this.crew.left)), this.lander.hold.kg());
+    fillDown(s, f, inside ? 0 : this.chase.yaw, Math.min(this.ship.spec.seats, Math.max(1, this.crew.left)), this.flyHost.cargoKg());
     this.relief.step(this.heightNow, s.x, s.z, s.h * 1.1 + 34);
     l.day = 0.02 + 0.98 * Math.sqrt(Math.min(1, Math.max(0, this.sun * 1.6)));
     l.glow = loadQuality() === 'high';
