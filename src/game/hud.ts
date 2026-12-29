@@ -91,11 +91,12 @@ export function buildPrompt(phase: MenuPhase, moving = false): string {
  * The prompt line: aboard, what E and a click do; on foot, what E or F would do here, in whatE's order (a piece's screen
  * looked at first, then in a room the hatch).
  */
-export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; auto?: PilotMode | 'can' | null; mend?: string | null; call?: string | null; miner?: string | null; heap?: boolean }): string {
+export function promptText(s: Pick<HudState, 'aboard' | 'canBoard' | 'nearBody' | 'bodyAimed' | 'wreck' | 'hatch' | 'inRoom' | 'builder' | 'port' | 'screen' | 'muleTipped' | 'dusty' | 'dropF'> & { shipWreck?: boolean; build?: BuildHud | null; flying?: boolean; auto?: PilotMode | 'can' | null; mend?: string | null; call?: string | null; miner?: string | null; heap?: boolean; sim?: HudState['sim'] }): string {
   if (s.build) return buildPrompt(s.build.phase, !!s.build.moving);
   const auto = s.auto ? ' · P O: autopilot' : '';
   if (s.auto && s.auto !== 'can') return `Autopilot: ${s.auto === 'fast' ? 'fast' : 'saving fuel'} · any flying key: you fly · V: view`;
   if (s.flying) return `Space: engine · W S A D: tilt · Q E: turn${auto} · L: lights · V: view`;
+  if (s.sim) return `Hold Space: take off${auto} · V: look from ${s.sim === 'out' ? 'inside' : 'outside'}`;
   if (s.aboard && s.call) return `${s.call} · E: step out`;
   if (s.aboard) return `E: step out · click a screen · hold Space: take off${auto} · V: look from outside`;
   if (s.mend) return s.mend;
@@ -402,6 +403,7 @@ export class Hud {
       e.classList.toggle('late', work[i].late);
     });
 
+    this.crew.hidden = this.muleEl.hidden = !!s.sim;
     setText(this.crew, `Crew ${s.crewLeft}${s.hurt ? ' · you are hurt' : ''}`);
     setText(this.muleEl, muleText(s.mule));
     this.muleEl.classList.toggle('warn', s.mule.state === 'Stuck');

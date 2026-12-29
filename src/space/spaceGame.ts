@@ -31,6 +31,8 @@ export interface SpaceHost {
   pass(seconds: number): void;
   /** Esc while flying. */
   pause(): void;
+  /** Why a key does nothing now, or null; without it every key works (simulator design). */
+  refuse?(a: SpaceAction): string | null;
 }
 
 /**
@@ -52,7 +54,10 @@ export class SpaceGame {
   private last = 0;
   private sinceSave = 0;
 
-  constructor(host: HTMLElement, private readonly game: SpaceHost) {
+  private game: SpaceHost;
+
+  constructor(host: HTMLElement, private readonly own: SpaceHost) {
+    this.game = own;
     this.view = new SpaceView(host);
     this.cockpit = new Cockpit(host);
     this.cockpit.onTarget = (b) => {
@@ -69,6 +74,14 @@ export class SpaceGame {
     });
     window.addEventListener('blur', () => this.held.clear());
     this.view.canvas.addEventListener('mousedown', () => this.skip());
+  }
+
+  /** The simulator flies its own voyage in her until null gives her back (simulator design). */
+  lend(game: SpaceHost | null): void {
+    this.hide();
+    this.game = game ?? this.own;
+    this.paused = false;
+    this.prepare();
   }
 
   /** The worlds of the journey that was taken up: their models and pictures are made ready. */
@@ -227,6 +240,8 @@ export class SpaceGame {
     if (!a) return;
     e.preventDefault();
     if (e.repeat) return;
+    const no = this.game.refuse?.(a);
+    if (no) return this.cockpit.tell(no, 3);
     // The keys still held from braking do not end it: a new press does.
     if (y.mode === 'arrive') return void (a !== 'engine' && this.skip());
     this.held.add(a);

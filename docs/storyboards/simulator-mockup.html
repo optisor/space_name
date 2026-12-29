@@ -1,0 +1,133 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>The flight simulator</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage.pic{height:auto}.pic img,.mini.pic img{display:block;width:100%}.mini.pic{height:auto;aspect-ratio:1120/640;overflow:hidden}.mini.far img{transform:scale(2.7);transform-origin:47% 49%}
+.stage.live{height:auto;padding:26px;background:linear-gradient(#8a6410,#6a4c0c)}.stage.live canvas{position:static;display:block;width:min(100%,900px);height:auto;margin:auto;border:12px solid #2c2f36;border-radius:6px;cursor:pointer}
+.say{padding:0 16px 14px;color:#ffd27a;min-height:36px}.icons{display:flex;gap:6px;align-items:center;justify-content:center;height:100%;font:600 15px system-ui;color:#8fe9ff}.icons img{width:64px;height:64px}.icons b{font-size:30px}
+
+.types{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 18px}.types div{width:150px;background:#0f141c;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-weight:600;font-size:13.5px}.types img{width:110px;height:110px;object-fit:contain}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}.lane{background:#0f141c;border:1px solid var(--line);border-radius:10px;overflow:hidden}.lane h3{margin:0;padding:10px 14px 0;font-size:15px}.lane canvas{display:block;width:100%}
+</style><style>.mini.film{height:auto;aspect-ratio:880/496;overflow:hidden}.film img,.film canvas{position:static;display:block;width:100%;height:auto}</style><style>.shot{position:relative;aspect-ratio:880/496;overflow:hidden;border-radius:6px;background:#000}.shot img{display:block;width:100%;height:100%;object-fit:cover}.shot span{position:absolute;left:10px;top:8px;background:#000b;border-radius:6px;padding:2px 9px;font:600 13px system-ui}
+.key{position:absolute;right:16px;bottom:14px;width:54px;height:54px;border-radius:10px;background:#e6edf3;color:#0d1117;display:grid;place-items:center;font:800 26px system-ui;box-shadow:0 6px 0 #8b97a6;transition:transform .08s,box-shadow .08s}.key.hit{transform:translateY(5px);box-shadow:0 1px 0 #8b97a6;background:#7ff3ff}
+.col{display:grid;gap:8px;padding:4px 12px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}
+.icon{position:absolute;right:8px;bottom:6px;font:600 12px system-ui;background:#000b;border-radius:6px;padding:2px 8px}</style><style>
+.shot img:not(.holo):not([data-face]){object-fit:cover}.win{display:flex;gap:12px;align-items:center;background:#0b131dee;border:1px solid #7ff3ff88;border-radius:10px;padding:8px 14px 8px 8px;box-shadow:0 0 18px #7ff3ff33}
+.win img{width:84px!important;height:84px!important;border-radius:8px;background:linear-gradient(#1d3a4c,#0f2230)}.win b{display:block;color:#7ff3ff;font-size:13px}.win span{all:unset;font-size:16px;color:#fff}
+.win.corner{position:absolute;left:10px;top:10px;max-width:75%}.win.corner img{width:64px!important;height:64px!important}.computer img{filter:sepia(1) hue-rotate(150deg) saturate(4) brightness(1.05);opacity:.9}
+.shot .holo{position:absolute;right:0;bottom:0;width:46%;height:auto;object-fit:contain;filter:sepia(1) hue-rotate(150deg) saturate(3);opacity:.72;mix-blend-mode:screen}
+.shot .cap{position:absolute;left:12px;top:12px;font:600 15px system-ui;background:#000c;padding:6px 12px;border-radius:6px}.shot .cap.low{left:50%;transform:translateX(-50%);top:14%;white-space:nowrap}
+.who{height:200px;display:grid;place-items:end center;background:linear-gradient(#1d3a4c,#0f2230);margin:0 12px;border-radius:8px;overflow:hidden}.who img{height:190px}
+.flow{display:flex;gap:8px;align-items:center;justify-content:center;height:90px}.flow b{background:#1b2a3a;border-radius:8px;padding:10px 12px;font-size:13.5px}.flow b+b:before{content:"→";margin-right:8px;color:#7ff3ff}.big{height:90px;display:grid;place-items:center;font-size:34px;font-weight:700}
+#sim{display:block;width:100%;outline:none;cursor:pointer}#sim:focus{box-shadow:inset 0 0 0 2px #7ff3ff}.simbox{position:relative}.simbox .win{position:absolute;left:18px;top:18px;max-width:62%}.bar button.on{background:#7ff3ff;color:#0d1117}
+.doorway{position:absolute;left:37%;top:25%;width:26%;height:53%;background:linear-gradient(#0f2230,#16384a);border:7px solid #2f6f8a;border-bottom:0;border-radius:6px 6px 0 0;overflow:hidden}.doorway img{opacity:.95}.sign{position:absolute;left:37%;width:26%;top:16%;text-align:center;font:700 clamp(12px,1.6vw,22px) system-ui;background:#2f6f8a;border-radius:6px;padding:4px 0}
+ol{margin:0;padding:4px 16px 16px 40px}ol li{margin:5px 0}ol small{color:var(--dim)}
+</style></head><body><header><h1>The flight simulator</h1><p>A room across from the hangar’s door where you learn to fly the lander and the mothership. An instructor pops up and explains, with a real voice. Crashing costs nothing: no pilot, no money, no fuel, no ship.</p></header><main>
+<section class="step wide"><h2>A lesson<span class="try">try it: turn the sound on</span></h2><p>Click Start, then hold <b>Space</b> (or hold the mouse on the picture) for the engine. Crash as often as you like. In the game this is the real cockpit; this small drawing only shows how the teaching feels.</p><div class="bar"><button id="go">▶ Start the lesson</button><button data-who="juno" class="on">Juno</button><button data-who="captain">Captain Rourke</button><button data-who="computer">The simulator</button></div><div class="simbox"><canvas id="sim" width="1280" height="500" tabindex="0"></canvas><div class="win  juno"><img data-face="juno" src="simulator/juno-rest.png"><div><b>Juno Reyes</b><span>Click Start the lesson.</span></div></div></div></section>
+<section class="step"><h2>Where it is</h2><div class="shot"><img src="simulator/street.jpg"><div class="doorway"><img src="simulator/room-pods.jpg"></div><div class="sign">Simulator</div></div><p style="padding-top:12px">Straight across the street when you walk out of the hangar. The map that hangs there moves a few steps to the side.</p></section>
+<section class="step"><h2>When you crash</h2><div class="shot"><img src="simulator/land6.jpg" style="filter:sepia(1) hue-rotate(-50deg) saturate(4) brightness(.6)"><div class="win corner juno"><img data-face="juno" src="simulator/juno-rest.png"><div><b>Juno Reyes</b><span>And that was a crash. Nobody is hurt, and nobody sends a bill. Again.</span></div></div></div><p style="padding-top:12px">The screen goes red for a moment, the instructor says what went wrong, and you start again from just before it. Your crew, ship, money, fuel and prices stay exactly as they were.</p></section>
+<section class="step wide"><h2>The lessons</h2><div class="two"><div><h3 style="margin:0 0 8px">The lander</h3><div class="shot"><img src="simulator/land6.jpg"></div><ol><li><b>Up and hold still</b> <small>the engine, the height, how fast you sink</small></li><li><b>Move and stop</b> <small>tilting, the drift dial, going to a mark</small></li><li><b>Land</b> <small>the green parts of the dials, flat ground, a soft touch</small></li><li><b>Home to the mothership</b> <small>600 m up at 20 m/s, and how much fuel that takes</small></li><li><b>Wind and heavy ground</b> <small>a storm world and a giant, with a full hold</small></li></ol></div><div><h3 style="margin:0 0 8px">The mothership</h3><div class="shot"><img src="simulator/space.jpg"></div><ol><li><b>Turn and push</b> <small>the nose, the engine, and that she keeps going without it</small></li><li><b>Pick a target</b> <small>the marks, and making “passes at” small</small></li><li><b>Turn round and brake</b> <small>F, “brake in”, and the speed for orbit</small></li><li><b>Dock at the station</b> <small>slow in, and what the tug is for</small></li><li><b>Save fuel</b> <small>coasting, faster time, and the autopilot if you own it</small></li></ol></div></div></section></main><script>
+const BOARD = 'simulator', main = document.querySelector('main');
+const QUESTIONS = [{"q": "What does the simulator room look like?", "opts": [{"t": "A: Two closed pods", "m": "<div class=\"shot\"><img src=\"simulator/room-pods.jpg\"></div>", "d": "Orange for the lander, blue for the mothership. You climb in, and the pod tilts and shakes as you fly."}, {"t": "B: Two open seats", "m": "<div class=\"shot\"><img src=\"simulator/room-seats.jpg\"></div>", "d": "Each before a big curved screen. Others on the station can see how you fly."}]}, {"q": "Who teaches you? Listen to each.", "opts": [{"t": "A: Juno Reyes", "m": "<div class=\"who juno\"><img data-face=\"juno\" src=\"simulator/juno-rest.png\"></div><div class=\"bar\" style=\"padding:8px 12px 0\"><button data-play=\"juno-hello\">▶ Hear them</button><button data-play=\"juno-crash\">▶ After a crash</button></div>", "d": "The pilot you already know from the bay and the bar. Dry jokes. She appears by video, so she still teaches if you hire her."}, {"t": "B: Captain Rourke", "m": "<div class=\"who captain\"><img data-face=\"captain\" src=\"simulator/captain-rest.png\"></div><div class=\"bar\" style=\"padding:8px 12px 0\"><button data-play=\"captain-hello\">▶ Hear them</button><button data-play=\"captain-crash\">▶ After a crash</button></div>", "d": "Somebody new: an old captain, recorded long ago for the simulator. Calm and polite."}, {"t": "C: The simulator itself", "m": "<div class=\"who computer\"><img data-face=\"computer\" src=\"simulator/computer-rest.png\"></div><div class=\"bar\" style=\"padding:8px 12px 0\"><button data-play=\"computer-hello\">▶ Hear them</button><button data-play=\"computer-crash\">▶ After a crash</button></div>", "d": "No person: a figure made of light, short and exact."}]}, {"q": "How do they pop up while you fly?", "opts": [{"t": "A: A small window in the corner", "m": "<div class=\"shot\"><img src=\"simulator/land6.jpg\"><div class=\"win corner juno\"><img data-face=\"juno\" src=\"simulator/juno-rest.png\"><div><b>Juno Reyes</b><span>Too fast! Hold Space.</span></div></div></div>", "d": "The face talks, the words stand beside it. It goes away when there is nothing to say."}, {"t": "B: A figure of light beside you", "m": "<div class=\"shot\"><img src=\"simulator/land6.jpg\"><img class=\"holo\" data-face=\"juno\" src=\"simulator/juno-rest.png\"><i class=\"cap\">Too fast! Hold Space.</i></div>", "d": "Bigger, as if they sat next to you. It covers more of the view."}, {"t": "C: Only the voice and the words", "m": "<div class=\"shot\"><img src=\"simulator/land6.jpg\"><i class=\"cap low\">Juno: Too fast! Hold Space.</i></div>", "d": "No face while flying. The whole view stays free."}]}, {"q": "How does a lesson go? (pick as many as you like)", "many": true, "opts": [{"t": "A: Step by step", "m": "<div class=\"flow\"><b>They explain</b><b>You do it</b><b>Next step</b></div>", "d": "They say one thing, the key and the dial light up, and they wait until you have done it."}, {"t": "B: They fly it first", "m": "<div class=\"flow\"><b>You watch</b><b>You fly</b></div>", "d": "The ship flies itself while they explain, then you get the same flight."}, {"t": "C: Free flight too", "m": "<div class=\"flow\"><b>Pick a world</b><b>Fly</b><b>They warn you</b></div>", "d": "No steps: any world and any lander, with a word only when something is wrong."}]}, {"q": "Do the lessons matter for the rest of the game?", "opts": [{"t": "A: No, only for practice", "m": "<div class=\"big\">🎮</div>", "d": "Always open, always free, nothing depends on it."}, {"t": "B: Offered at the start", "m": "<div class=\"big\">👋</div>", "d": "A new journey asks once if you want to learn to fly first. You can say no."}, {"t": "C: A pilot’s licence", "m": "<div class=\"big\">🪪 + 300 cr</div>", "d": "Pass all lessons once: a licence for the wall of your room and a little money. Nothing is locked without it."}]}];
+
+const LINES={"juno": {"hello": "Hi, I'm Juno. In here you can crash as often as you like. It costs nothing.", "lift": "Hold Space. That's the engine. Feel her lift.", "hover": "Good. Now tap Space, short and often, and stay between the two lines.", "down": "Now let her sink. Slower than three metres a second.", "fast": "Too fast! Hold Space.", "land": "There. On the ground, and all four legs are straight. I have seen worse. Often.", "crash": "And that was a crash. Nobody is hurt, and nobody sends a bill. Again."}, "captain": {"hello": "Captain Rourke. Forty years, and nine hundred landings. In this machine, nobody has ever been hurt.", "lift": "Hold Space, please. That is your engine. Let her rise.", "hover": "Good. Now tap it, short and often. Stay between the two lines.", "down": "Now let her sink. Slower than three metres a second.", "fast": "Too fast. Hold Space.", "land": "A proper landing. All four legs are straight. Well flown.", "crash": "That was the ground. It always wins. Once more, please."}, "computer": {"hello": "Flight simulator ready. I am your instructor. A crash in here has no effect.", "lift": "Hold Space to start the engine.", "hover": "Tap Space, short and often. Stay between the two lines.", "down": "Now descend. Stay below three metres per second.", "fast": "Too fast. Hold Space.", "land": "Landed. All legs are undamaged. Lesson complete.", "crash": "Crash detected. No effect. Starting again."}}, NAMES={"juno": "Juno Reyes", "captain": "Captain Rourke", "computer": "The simulator"};
+let who='juno', talk=null, voice=null;
+const faces=(k,m)=>document.querySelectorAll(`img[data-face="${k}"]`).forEach(i=>{const s=`simulator/${k}-${m}.png`;if(!i.src.endsWith(s))i.src=s;});
+for(const k in NAMES)for(const m of ['rest','say','blink'])new Image().src=`simulator/${k}-${m}.png`;
+function say(k,n){voice?.pause();if(talk)faces(talk,'rest');voice=new Audio(`simulator/${k}-${n}.mp3`);talk=k;const v=voice;v.onended=()=>{if(voice===v){faces(k,'rest');talk=null;}};v.play().catch(()=>{});}
+setInterval(()=>{if(talk&&voice&&!voice.paused)faces(talk,Math.random()<.6?'say':'rest');},130);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-play]');if(b){e.stopPropagation();const [k,n]=b.dataset.play.split('-');say(k,n);}},true);
+{const c=document.getElementById('sim'),g=c.getContext('2d'),box=c.parentElement.querySelector('.win'),G=1.6,P=4.2;
+let step='idle',y=0,v=0,on=false,hold=0,shake=0,done=0,warned=0,wait=0,flown=false;
+const tell=(n)=>{box.querySelector('span').textContent=LINES[who][n];say(who,n);};
+const from=()=>{on=false;v=0;y=step==='lift'?0:16;hold=0;flown=step!=='lift';};
+const start=()=>{step='hello';y=0;v=0;done=0;tell('hello');wait=who==='captain'?6.5:5;c.focus({preventScroll:true});};
+document.getElementById('go').onclick=start;
+document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{who=b.dataset.who;document.querySelectorAll('[data-who]').forEach(x=>x.classList.toggle('on',x===b));box.className='win '+who;const i=box.querySelector('img');i.dataset.face=who;i.src=`simulator/${who}-rest.png`;box.querySelector('b').textContent=NAMES[who];start();});
+addEventListener('keydown',e=>{if(e.code==='Space'&&document.activeElement===c){e.preventDefault();on=true;}});addEventListener('keyup',e=>{if(e.code==='Space')on=false;});c.onblur=()=>on=false;
+c.onpointerdown=()=>{on=true;c.focus({preventScroll:true});};addEventListener('pointerup',()=>on=false);
+const next=(s)=>{step=s;hold=0;tell(s);};
+let last=performance.now();
+(function loop(now){const dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;requestAnimationFrame(loop);
+ if(shake>0)shake-=dt;
+ if(wait>0){wait-=dt;if(wait<=0){if(step==='hello')next('lift');else if(step==='again'){step=done;from();tell(step);}}}
+ const fly=['lift','hover','down'].includes(step);
+ if(fly){v+=((on?P:0)-G)*dt;y+=v*dt;if(y>40){y=40;v=Math.min(0,v);}
+  if(y>1)flown=true;
+  if(y<=0){const hit=-v;y=0;v=0;
+   if(flown&&hit>3.5){done=step;step='again';shake=.7;wait=5.2;tell('crash');}
+   else if(step==='down'){step='end';tell('land');}
+   else flown=false;}
+  if(step==='lift'&&y>9)next('hover');
+  if(step==='hover'){if(y>10&&y<22)hold+=dt;else hold=Math.max(0,hold-dt);if(hold>5)next('down');}
+  if((step==='down')&&v<-4.2&&y<14&&now-warned>5000){warned=now;tell('fast');}}
+ const W=c.width,H=c.height,ground=H-60,k=10,ly=ground-y*k;g.save();if(shake>0)g.translate((Math.random()-.5)*16*shake,(Math.random()-.5)*16*shake);
+ g.fillStyle='#04060b';g.fillRect(-20,-20,W+40,H+40);g.fillStyle='#fff';for(let i=0;i<90;i++)g.fillRect((i*397)%W,(i*211)%(H-90),2,2);
+ g.fillStyle='#6d6255';g.beginPath();g.moveTo(-20,H+20);for(let x=-20;x<=W+20;x+=40)g.lineTo(x,ground+(Math.abs(x-800)<120?0:8*Math.sin(x*.013)+6*Math.sin(x*.041)));g.lineTo(W+20,H+20);g.fill();
+ if(step==='hover'){g.strokeStyle='#7ff3ff';g.setLineDash([12,8]);for(const h of [10,22]){g.beginPath();g.moveTo(640,ground-h*k-30);g.lineTo(960,ground-h*k-30);g.stroke();}g.setLineDash([]);g.fillStyle='#4fd27a';g.fillRect(640,ground-10*k-24,320*Math.min(1,hold/5),6);}
+ g.save();g.translate(800,ly);if(on&&fly){g.fillStyle='#ffb54a';g.beginPath();g.moveTo(-13,-24);g.lineTo(13,-24);g.lineTo(0,10+Math.random()*26);g.fill();}
+ g.strokeStyle='#b8c0ca';g.lineWidth=5;for(const s of [-1,1]){g.beginPath();g.moveTo(s*22,-34);g.lineTo(s*42,-2);g.moveTo(s*32,-1);g.lineTo(s*52,-1);g.stroke();}
+ g.fillStyle='#c9ccd0';g.beginPath();g.moveTo(-34,-24);g.lineTo(-38,-52);g.lineTo(-20,-88);g.lineTo(20,-88);g.lineTo(38,-52);g.lineTo(34,-24);g.fill();g.fillStyle='#e0702a';g.fillRect(-38,-54,76,7);g.fillStyle='#ffd27a';g.fillRect(-11,-74,22,8);g.restore();
+ const sink=-v,col=sink>6.5?'#ff5a4f':sink>3.5?'#ffd27a':'#4fd27a';g.fillStyle='#151b24dd';g.fillRect(1050,24,206,132);g.fillStyle='#8b97a6';g.font='600 16px system-ui';g.fillText('Height',1068,52);g.fillText('Down',1068,112);g.fillStyle='#fff';g.font='700 28px system-ui';g.fillText(y.toFixed(1)+' m',1068,82);g.fillStyle=col;g.fillText(Math.max(0,sink).toFixed(1)+' m/s',1068,142);
+ const lit=step==='lift'||(step==='down'&&v<-3)||(step==='hover'&&y<14);g.fillStyle=on?'#7ff3ff':lit&&now%700<350?'#ffd27a':'#2b3442';g.fillRect(680,H-44,240,32);g.fillStyle=on||lit?'#0d1117':'#8b97a6';g.font='700 17px system-ui';g.textAlign='center';g.fillText('Space: engine',800,H-22);g.textAlign='left';
+ if(shake>0){g.fillStyle=`rgba(255,40,30,${shake*.7})`;g.fillRect(-20,-20,W+40,H+40);}g.restore();
+})(last);window.simState=()=>({step,y,v,who});}
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>${q.many ? 'Pick as many as you like.' : 'Click the one you want.'} Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3>${o.m}<p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  const all = [...el.querySelectorAll('.opt')];
+  all.forEach((o, k) => { o.onclick = () => {
+    const now = picks[qi] ?? [];
+    if (!q.many || q.opts[k].alone) picks[qi] = q.many && now.includes(k) ? [] : [k];
+    else picks[qi] = now.includes(k) ? now.filter((j) => j !== k) : [...now.filter((j) => !q.opts[j].alone), k];
+    all.forEach((x2, j) => x2.classList.toggle('on', picks[qi].includes(j))); el.classList.toggle('done', picks[qi].length > 0); bar();
+  }; });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => [...a].sort().map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = QUESTIONS.filter((q, i) => picks[i]?.length).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i]?.length ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+</script></body></html>

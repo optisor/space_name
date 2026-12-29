@@ -14,6 +14,8 @@ export interface FlyingHost extends FlightWorld {
   cargoKg(): number;
   /** 1/s the ship rights itself at by its pilot's hand; 0 for one who is no pilot. */
   help?(): number;
+  /** The dials of speed and tilt are dead (simulator levels design). */
+  dead?(): boolean;
   /** Whether a ship could stand here: nothing of yours, nobody and no wreck in the way. */
   clear(x: number, z: number): boolean;
   say(text: string, warn?: boolean): void;
@@ -58,6 +60,8 @@ export interface FlightView {
   /** What touching down right now would do. */
   verdict: Verdict;
   places: Place[];
+  /** The dials of speed and tilt show nothing. */
+  dead: boolean;
 }
 
 /** How a number stands against its two limits. */
@@ -83,7 +87,7 @@ export class Flying {
   /** The ground under it: how it slopes and, near it, its height. */
   readonly plane: Vec3 = { x: 0, y: 0, z: 0 };
   readonly view: FlightView = {
-    height: 0, climb: 0, side: 0, ahead: 0, right: 0, tilt: 0, tiltF: 0, tiltR: 0, slope: 0, fuel: 1, leave: 0, throttle: 0, legs: 1, verdict: 'safe', places: [],
+    height: 0, climb: 0, side: 0, ahead: 0, right: 0, tilt: 0, tiltF: 0, tiltR: 0, slope: 0, fuel: 1, leave: 0, throttle: 0, legs: 1, verdict: 'safe', places: [], dead: false,
   };
   private sinceSay = Infinity;
   private warnedFuel = false;
@@ -150,6 +154,32 @@ export class Flying {
     this.leaving = false;
     this.black = 1;
     this.warnedFuel = this.warnedEdge = false;
+    this.copyPose();
+    this.look();
+  }
+
+  /** Whole and at rest on the ground at a place, or (`up`) that many m over it, going straight down from there (simulator design). */
+  put(x: number, z: number, yaw: number, up: number | null, fuel: number): void {
+    const s = this.state, f = this.flight;
+    s.renew();
+    s.fuel = fuel;
+    this.leaving = false;
+    this.black = up === null ? 0 : 1;
+    this.settling = 0;
+    this.warnedFuel = this.warnedEdge = false;
+    if (up === null) {
+      s.leg = { kind: 'ground' };
+      this.mode = 'ground';
+      return this.stand({ x, y: 0, z, yaw });
+    }
+    s.leg = { kind: 'descent', x, z };
+    this.spot.x = x;
+    this.spot.z = z;
+    this.spot.y = this.host.ground(x, z, 1e4) + up;
+    f.rest(this.spot, yaw);
+    f.landed = false;
+    f.fuel = fuel;
+    this.mode = 'up';
     this.copyPose();
     this.look();
   }
@@ -420,6 +450,7 @@ export class Flying {
     v.leave = fuelToLeave(this.state.spec, h.gravity, h.cargoKg());
     v.throttle = f.throttle;
     v.legs = f.spec.legs;
+    v.dead = !!h.dead?.();
     v.verdict = judge(Math.max(0, -f.vy), v.side, v.tilt, v.slope, v.legs);
     this.lookPlaces();
   }
@@ -455,7 +486,7 @@ export class Flying {
   /** The instruments as the cockpit's two middle screens show them. */
   screens(): [{ text: string; bar?: number; warn?: boolean }[], { text: string; bar?: number; warn?: boolean }[]] {
     const v = this.view, down = Math.max(0, -v.climb), p = v.places[0], k = v.legs;
-    return [[
+    return [v.dead ? [{ text: 'FLIGHT' }, { text: `Height ${v.height.toFixed(v.height < 100 ? 1 : 0)} m` }, { text: 'Down --' }, { text: 'Sideways --' }, { text: 'Tilt --' }] : [
       { text: 'FLIGHT' },
       { text: `Height ${v.height.toFixed(v.height < 100 ? 1 : 0)} m` },
       { text: v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`, bar: down / (L.hardDown * k), warn: down > L.maxDown * k },

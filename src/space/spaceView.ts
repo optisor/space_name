@@ -57,6 +57,8 @@ export interface Seen { x: number; y: number; back: boolean }
  */
 export class SpaceView {
   readonly canvas: HTMLCanvasElement;
+  /** Lines of picture, fewer than the window has, as on the simulator's old screen; 0: sharp. */
+  lines = 0;
   readonly camera = new THREE.PerspectiveCamera(46, 1, 0.02, 200000);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -359,15 +361,18 @@ export class SpaceView {
   /** Where something in this direction from her is seen. */
   see(x: number, y: number, z: number, out: Seen): Seen {
     const cam = this.camera, l = Math.hypot(x, y, z) || 1, v = this.a.set((x / l) * 1000, (y / l) * 1000, (z / l) * 1000).add(cam.position);
-    out.back = this.b.copy(v).applyMatrix4(cam.matrixWorldInverse).z > 0;
-    v.project(cam);
+    v.applyMatrix4(cam.matrixWorldInverse);
+    // Exactly beside the eye there is no point on the picture: it counts as just behind.
+    if (Math.abs(v.z) < 1e-3) v.z = 1e-3;
+    out.back = v.z > 0;
+    v.applyMatrix4(cam.projectionMatrix);
     out.x = (v.x * 0.5 + 0.5) * this.width;
     out.y = (0.5 - v.y * 0.5) * this.height;
     return out;
   }
 
   private size(): void {
-    const el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = this.lines ? Math.min(1, this.lines / h) : Math.min(2, window.devicePixelRatio || 1);
     if (el.width === Math.floor(w * dpr) && el.height === Math.floor(h * dpr)) return;
     this.width = w;
     this.height = h;

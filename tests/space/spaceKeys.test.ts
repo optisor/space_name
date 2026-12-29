@@ -118,6 +118,27 @@ describe('her keys under way', () => {
   // Its frame loop must not go on into the next tests.
   afterEach(() => g.hide());
 
+  it('flies another voyage while lent to the simulator, which refuses keys, and hers again after', () => {
+    const own = new Voyage([], () => 0, 0), other = new Voyage([], () => 0, 0), save = vi.fn(), was = JSON.stringify([own.p, own.v, own.fuel, own.time]);
+    const s = new SpaceGame(document.createElement('div'), {
+      voyage: () => own, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: {} }) as never, save, arrived: () => {}, lost: () => {}, pass: save, pause: () => {},
+    } as SpaceHost);
+    const say = vi.spyOn(s.cockpit, 'tell');
+    vi.spyOn(s.cockpit, 'update').mockImplementation(() => {});
+    s.lend({
+      voyage: () => other, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: {} }) as never, save: () => {}, arrived: () => {}, lost: () => {}, pass: () => {}, pause: () => {},
+      refuse: (a) => (a === 'tug' ? 'No tug in a lesson' : null),
+    } as SpaceHost);
+    s.fly();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' }));
+    expect(say).toHaveBeenLastCalledWith('No tug in a lesson', 3);
+    for (let i = 0; i < 40; i++) (s as unknown as { frame(dt: number): void }).frame(0.05);
+    expect(other.time).toBeGreaterThan(0);
+    s.lend(null);
+    expect([JSON.stringify([own.p, own.v, own.fuel, own.time]), save.mock.calls.length]).toEqual([was, 0]);
+    s.hide();
+  });
+
   it('F starts and stops the tail-first turn, and says when there is nothing to brake', () => {
     press('KeyF');
     expect(told).toHaveBeenLastCalledWith('Turning her tail-first. A turn key takes over', 2.5);

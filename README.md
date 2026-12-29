@@ -216,6 +216,12 @@ The ships and the bigger motherships still stand in the bay and on three plinths
 price, as a showroom; choosing is done at the counter. The design is in
 [docs/design/flight-office.md](docs/design/flight-office.md).
 
+**The flight simulator.** Straight across the street from the bay's door. Two seats, one for the lander and one for the
+mothership, with five lessons at each and free flight. An instructor made of light tells you what to do in a small window, with
+a voice, and begins the first lesson at each seat with its keys, on a card where they light up as you press them; you can fly without the advice (at the seat, in the Esc menu, or I while flying). The picture is that of an old, coarse screen. A crash in here does nothing: the flight
+starts again. All ten lessons passed give you a pilot's licence, which hangs in your room, and 300 cr. The voice's lines are in
+`src/data/lessons.ts`; `scripts/simVoice.ts` lists them and takes over the recorded sounds.
+
 **Ground surveys** are sold at a screen in the station's library, for each world: low (50 m, 250 cr), middle (150 m, 1,200 cr), and deep and full
 (500 m, 5,000 cr, with areas on the map to begin in). They say what is suspected, how deep, how likely and why; they can be
 wrong and can miss things. What you dig sharpens them. Read them again in orbit or from the pause menu. After making a new

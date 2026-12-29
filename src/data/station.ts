@@ -7,7 +7,7 @@ import { HALLWAY, homeAt, HOMES } from './homes';
  * and v from the wall behind it.
  */
 export type Side = 'near' | 'far';
-export type RoomId = 'trade' | 'workshop' | 'bar' | 'clinic' | 'room' | 'homes1' | 'homes2' | 'gardens' | 'store' | 'school' | 'machine' | 'council' | 'library' | 'theatre' | 'baths';
+export type RoomId = 'trade' | 'workshop' | 'bar' | 'clinic' | 'room' | 'homes1' | 'homes2' | 'gardens' | 'store' | 'school' | 'machine' | 'council' | 'library' | 'theatre' | 'baths' | 'simulator';
 /** Which way a seat or a shelf faces: to the street, away from it, or along it. */
 export type Face = 'out' | 'in' | 'left' | 'right';
 
@@ -105,6 +105,11 @@ export const ROOMS: readonly RoomData[] = [
       { kind: 'shelf', u: -3.4, v: 11, w: 4.6, face: 'out', goods: 'crates' }, { kind: 'shelf', u: 3.4, v: 11, w: 4.6, face: 'out', goods: 'crates' },
       { kind: 'crate', u: -5.8, v: 9.6, c: 0x5f7d95 }, { kind: 'crate', u: -5.8, v: 9.6, y: 0.92, c: 0x8a7a3c }, { kind: 'crate', u: 5.8, v: 9.6, c: 0xb8642c }, { kind: 'plant', u: 5.9, v: 0.7 }, { kind: 'plant', u: 5.9, v: 6.6 },
     ],
+  },
+  {
+    // Straight across from the bay's door (simulator design); its seats and screens are models of their own.
+    id: 'simulator', name: 'Simulator', s: -1, side: 'far', w: 13, d: 10, h: 4.2, colour: 0x4fb0c8, light: 0xcfe6ff,
+    things: [box(0, 9.94, 4.4, 0.06, 0.1, 0x59d8ff, 3.1, true), { kind: 'bench', u: -5.9, v: 1.5, w: 2, face: 'right', c: BLUE }, { kind: 'plant', u: 5.9, v: 0.7, tall: true }],
   },
   {
     id: 'workshop', name: 'Workshop', s: -20, side: 'far', w: 17, d: 12, h: 4.6, colour: 0x8a7a3c, light: 0xffe2b0,
@@ -233,7 +238,7 @@ export const STREET: readonly (Stand & { side: Side })[] = [
     .map(([u, side], i): Stand & { side: Side } => ({ kind: 'plant', side, u, v: 0.5, tall: i % 3 === 0 })),
 ];
 
-/** The maps on the street's walls: one across from the bay's door, one half round. */
-export const MAPS: readonly { s: number; side: Side }[] = [{ s: 0, side: 'far' }, { s: 142, side: 'far' }];
+/** The maps on the street's walls: one across from the bay's door, right of the simulator's, one half round. */
+export const MAPS: readonly { s: number; side: Side }[] = [{ s: 3.7, side: 'far' }, { s: 142, side: 'far' }];
 /** Signs over the middle of the street, that point both ways. */
 export const HANGING: readonly number[] = [9, -10, 46, 72, -46, -72, 108, -100];

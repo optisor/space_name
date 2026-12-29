@@ -52,6 +52,10 @@ export const juno: PersonTalk = {
     { id: 'crew', if: 'crew.juno', nodes: { start: n('Checked your ship. Seat was too low. Somebody short, or somebody careful?', r('Me.', 'me'), r('What do you think of her?', 'her')), me: n('Careful, then. I will put it back when you fly.'), her: n('She pulls left when she is tired. So do I. We will get along.') } },
     { id: 'wreck', on: 'did.wreck', nodes: { start: n('Heard about it. Tell me your speed, one second before.', r('Seven, eight metres a second.', 'seven'), r('I was not looking.', 'look')), seven: n('Legs fold at six. You knew it. So you lost those two higher up. Next time, brake where it feels silly to brake.'), look: n('That is the honest answer, and it is the worst one. Three numbers. Height, speed, fuel. Nothing else exists. Sing them if you must.') } },
     { id: 'death', on: 'did.death', nodes: { start: n('{lost}. I drank one. Did not finish it. You don\'t finish that one.', r('How do you get back into the seat?', 'seat')), seat: n('You sit down. Your hands remember. The head comes later. Sometimes a long time later.') } },
+    { id: 'badge', on: 'did.badge', nodes: { start: n([
+      ['did.badge=4', 'Red. Expert. I have seen four of those in eleven years. One of them is mine. Sit down, I am buying.'], ['did.badge=3', 'Orange. You landed that thing blind, then. Good. Now do it when it costs something.'],
+      ['did.badge=2', 'Blue badge. So the canyon did not eat you. It ate me, the first time.'], 'New badge. Green. Everybody starts with green. Not everybody gets it.'], r('It was only the simulator.', 'only'), r('Thank you.', 'thanks')),
+    only: n('The ground is not real in there. Your hands are.'), thanks: n('Don\'t thank me. Go and get the next one.') } },
   ],
   hellos: [
     ['pip.end=1 !lost.pip', 'The kid flies clean. Don\'t say that I said it.'], ['pip.end=2', 'That tug did a roll yesterday. A tug. I saw nothing.'], ['crew.juno', 'You feed your people well. The last one gave us paste.'], ['did.land^1 did.wreck<1', 'Watched you again. Better.'],

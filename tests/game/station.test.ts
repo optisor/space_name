@@ -159,6 +159,6 @@ describe('the station on foot', () => {
 
   it('tells the way on its signs', () => {
     expect(signAt(9, 1)[0]).toEqual({ name: 'Trade', m: 7 });
-    expect(signAt(9, -1).map((p) => p.name)).toEqual(['Bay', 'Workshop', 'Storehouse']);
+    expect(signAt(9, -1).map((p) => p.name)).toEqual(['Bay', 'Simulator', 'Workshop']);
   });
 });
