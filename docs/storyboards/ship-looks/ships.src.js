@@ -78,7 +78,51 @@ function legs(k, P, { out, up, foot, w = 0.08, off = Math.PI / 4, shape = 'truss
 }
 const ladder = (k, P, z0, y0, z1, y1, w = 0.24) => { for (const s of [-1, 1]) k.rod(V(s * w, y0, z0), V(s * w, y1, z1), 0.025, P.steel, 6); const n = Math.round((y1 - y0) / 0.28); for (let i = 1; i < n; i++) k.rod(V(-w, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n), V(w, y0 + ((y1 - y0) * i) / n, z0 + ((z1 - z0) * i) / n), 0.022, P.steel, 6); };
 
+/** The mule's working parts, the same on every look: two tracks, two climbing arms ahead, an open bed with a load. She looks along +z. */
+function mulePart(k, P, { round = false, cover = null, rim = P.steel, arm = P.dark } = {}) {
+  const belt = (l, h, w, paint, p) => { const c = []; for (let i = 0; i <= 24; i++) { const a = -Math.PI / 2 + (Math.PI * i) / 12, s = i <= 12 ? 1 : -1; c.push([s * (l - h) / 2 + Math.cos(a) * h / 2, Math.sin(a) * h / 2]); } k.slab(c, w, paint, p, [0, Math.PI / 2, 0], 0.012); };
+  for (const x of [-0.53, 0.53]) {
+    belt(2, 0.42, 0.32, P.dark, [x, 0.23, 0]);
+    for (let i = 0; i < 30; i++) { const t = i / 30 * (2 * 1.58 + Math.PI * 0.43), r = 0.215; let z, y, a; if (t < 1.58) { z = -0.79 + t; y = r; a = 0; } else if (t < 1.58 + Math.PI * r) { a = (t - 1.58) / r; z = 0.79 + Math.sin(a) * r; y = Math.cos(a) * r; } else if (t < 3.16 + Math.PI * r) { z = 0.79 - (t - 1.58 - Math.PI * r); y = -r; a = Math.PI; } else { a = Math.PI + (t - 3.16 - Math.PI * r) / r; z = -0.79 + Math.sin(a) * r; y = Math.cos(a) * r; } k.box(0.36, 0.035, 0.05, P.steel, [x, 0.235 + y, z], [a, 0, 0], 0.008); }
+    const out = x > 0 ? 1 : -1; for (let i = 0; i < 4; i++) { const z = -0.7 + i * 0.467; k.cyl(0.15, 0.15, 0.07, rim, [x + out * 0.18, 0.21, z], [0, 0, Math.PI / 2], round ? 32 : 10); k.cyl(0.06, 0.06, 0.09, P.accent, [x + out * 0.185, 0.21, z], [0, 0, Math.PI / 2], 16); }
+    if (cover) cover(x, out);
+    k.at([x + out * 0.28, 0.19, 0.7], [-0.24, 0, 0], () => { belt(1.05, 0.2, 0.12, arm, [0, 0, 0.42]); k.cyl(0.075, 0.075, 0.15, P.steel, [0, 0, 0.85], [0, 0, Math.PI / 2], 20); k.cyl(0.085, 0.085, 0.15, P.accent, [0, 0, 0], [0, 0, Math.PI / 2], 20); });
+  }
+  const ores = [0xb06a3a, 0x7f8fa6, 0xc9a24a, 0x6d5a86].map((c) => std(c, 0.2, 0.8, { flatShading: true })); for (let i = 0; i < 9; i++) k.box(0.33, 0.33, 0.33, ores[(i * 3) % 4], [((i % 3) - 1) * 0.37, 0.83 + (i > 5 ? 0.3 : 0), -0.62 + Math.floor((i % 6) / 3) * 0.42 + (i > 5 ? 0.2 : 0)], [0, (i * 0.7) % 0.3, 0], 0.03);
+}
 const SHIPS = {
+  /** The mule of an expedition: white plates, gold foil, a mast with two eyes. */
+  muleA() {
+    const k = new Kit(), P = paints().A;
+    mulePart(k, P, { cover: (x, o) => { k.box(0.4, 0.05, 1.7, P.hull, [x, 0.5, -0.05], null, 0.02); k.box(0.02, 0.07, 1.4, P.accent, [x + o * 0.2, 0.5, -0.05], null, 0.005); } });
+    k.box(0.72, 0.28, 1.75, P.foil, [0, 0.4, 0], null, 0.05); k.box(1.32, 0.06, 1.5, P.second, [0, 0.6, -0.25], null, 0.02);
+    for (const x of [-1, 1]) { k.box(0.05, 0.3, 1.5, P.hull, [x * 0.65, 0.78, -0.25], null, 0.02); for (const z of [-0.95, -0.25, 0.45]) k.rod(V(x * 0.69, 0.6, z), V(x * 0.69, 1.0, z), 0.022, P.steel); k.rod(V(x * 0.69, 1.0, -0.95), V(x * 0.69, 1.0, 0.45), 0.022, P.steel); }
+    k.box(1.32, 0.3, 0.05, P.hull, [0, 0.78, -1.0], null, 0.02); k.box(1.32, 0.36, 0.06, P.hull, [0, 0.8, 0.5], null, 0.02); k.box(0.95, 0.3, 0.4, P.hull, [0, 0.74, 0.74], [0.12, 0, 0], 0.08); k.box(0.7, 0.1, 0.03, P.glass, [0, 0.78, 0.95], [0.12, 0, 0], 0.02);
+    for (const x of [-0.36, 0.36]) k.cyl(0.055, 0.055, 0.05, P.lamp, [x, 0.66, 0.95], [Math.PI / 2, 0, 0], 20); k.rod(V(0.3, 0.88, 0.7), V(0.3, 1.45, 0.7), 0.03, P.steel); k.box(0.34, 0.16, 0.16, P.hull, [0.3, 1.5, 0.72], null, 0.04); for (const x of [0.2, 0.4]) { k.cyl(0.055, 0.055, 0.06, P.second, [x, 1.5, 0.82], [Math.PI / 2, 0, 0], 24); k.cyl(0.035, 0.035, 0.065, P.glass, [x, 1.5, 0.825], [Math.PI / 2, 0, 0], 24); }
+    k.dish(0.17, P, [-0.36, 1.1, 0.68], [-0.5, 0, 0.3]); k.box(0.36, 0.02, 0.26, P.accent, [-0.1, 0.91, 0.72], [0.12, 0, 0], 0.008); return k.done();
+  },
+  /** A pearl shell with a face of light; the tracks run half hidden. */
+  muleB() {
+    const k = new Kit(), P = paints().B;
+    const shell = [[-1.04, 0.34], [-1.0, 0.6], [0.55, 0.62], [0.95, 0.5], [1.06, 0.3], [0.9, 0.3], [0.7, 0.42], [-0.75, 0.42], [-0.95, 0.3]];
+    mulePart(k, P, { round: true, rim: P.second, cover: (x, o) => { k.slab(shell.map(([z, y]) => [-z, y]), 0.36, P.hull, [x, 0, 0], [0, Math.PI / 2, 0], 0.03); k.box(0.012, 0.018, 1.5, P.lamp, [x + o * 0.215, 0.53, -0.2], null, 0.004); } });
+    k.box(0.72, 0.26, 1.8, P.second, [0, 0.42, 0], null, 0.1); k.box(1.36, 0.07, 1.5, P.second, [0, 0.62, -0.25], null, 0.03);
+    for (const x of [-1, 1]) { k.box(0.07, 0.3, 1.5, P.hull, [x * 0.66, 0.78, -0.25], [0, 0, x * -0.12], 0.034); k.box(0.02, 0.014, 1.4, P.lamp, [x * 0.68, 0.94, -0.25], null, 0.005); } k.box(1.36, 0.3, 0.07, P.hull, [0, 0.78, -1.0], [0.12, 0, 0], 0.034);
+    k.ball(0.5, P.hull, [0, 0.72, 0.62], [1.32, 0.62, 0.66]); k.ball(0.44, P.glass, [0, 0.76, 0.76], [1.2, 0.42, 0.52]); k.box(0.34, 0.022, 0.03, P.lamp, [-0.0, 0.78, 0.99], null, 0.01); for (const x of [-0.24, 0.24]) k.ball(0.035, P.lamp, [x, 0.78, 0.965]); k.rod(V(0.42, 0.95, 0.5), V(0.48, 1.25, 0.42), 0.012, P.steel); k.ball(0.028, P.lamp, [0.48, 1.26, 0.42]); return k.done();
+  },
+  /** A worn yellow machine: armour, a roll cage, two big lamps, hydraulics. */
+  muleC() {
+    const k = new Kit(), P = paints().C;
+    mulePart(k, P, { rim: P.hull, cover: (x, o) => { k.box(0.42, 0.07, 1.95, P.hull, [x, 0.5, 0], null, 0.02); k.box(0.42, 0.24, 0.05, P.hazard, [x, 0.4, -1.03], [0.2, 0, 0], 0.015); } });
+    k.box(0.72, 0.32, 1.85, P.second, [0, 0.4, 0], null, 0.05); k.box(1.36, 0.08, 1.5, P.second, [0, 0.6, -0.25], null, 0.02);
+    for (const x of [-1, 1]) { k.box(0.08, 0.32, 1.5, P.hull, [x * 0.66, 0.78, -0.25], null, 0.015); for (const z of [-0.8, -0.43, -0.07, 0.3]) k.box(0.12, 0.34, 0.06, P.second, [x * 0.67, 0.78, z], null, 0.012); k.rod(V(x * 0.6, 0.6, 0.55), V(x * 0.5, 1.42, 0.42), 0.035, P.steel); k.rod(V(x * 0.5, 1.42, 0.42), V(x * 0.62, 0.92, -0.4), 0.03, P.steel); k.rod(V(x * 0.42, 0.55, 0.72), V(x * 0.72, 0.36, 1.12), 0.035, P.steel); k.cyl(0.05, 0.05, 0.2, P.dark, [x * 0.5, 0.5, 0.82], [1.0, 0, x * 0.5], 14); k.box(0.24, 0.19, 0.12, P.dark, [x * 0.33, 1.46, 0.46], null, 0.03); k.box(0.18, 0.13, 0.03, P.lamp, [x * 0.33, 1.46, 0.53], null, 0.01); }
+    k.rod(V(-0.5, 1.42, 0.42), V(0.5, 1.42, 0.42), 0.035, P.steel); k.box(1.36, 0.32, 0.08, P.hazard, [0, 0.78, -1.0], null, 0.015); k.box(1.36, 0.42, 0.08, P.hull, [0, 0.82, 0.5], null, 0.02); k.box(1.0, 0.42, 0.42, P.hull, [0, 0.74, 0.74], null, 0.06); k.box(0.72, 0.13, 0.04, P.glass, [0, 0.82, 0.95], null, 0.02); for (const x of [-0.24, 0, 0.24]) k.box(0.035, 0.16, 0.05, P.dark, [x, 0.82, 0.965], null, 0.01); k.box(1.1, 0.16, 0.08, P.hazard, [0, 0.5, 0.98], null, 0.02); k.cyl(0.045, 0.055, 0.5, P.dark, [-0.56, 1.1, 0.62], null, 14); return k.done();
+  },
+  /** As she is now. */
+  muleOld() {
+    const k = new Kit(), f = (c, r = 0.7) => std(c, 0.15, r, { flatShading: true }), P = { ...paints().A, dark: f(0x2f3238), steel: f(0x8a8e96), accent: f(0x2f3238), hull: f(0xd6a23a), second: f(0x8a8e96) };
+    mulePart(k, P, {}); k.box(0.74, 0.3, 1.8, P.second, [0, 0.35, 0], null, 0.002); k.box(1.3, 0.06, 1.5, P.hull, [0, 0.62, -0.2], null, 0.002); for (const x of [-0.65, 0.65]) k.box(0.06, 0.32, 1.5, P.hull, [x, 0.78, -0.2], null, 0.002); for (const z of [-0.95, 0.55]) k.box(1.3, 0.32, 0.06, P.hull, [0, 0.78, z], null, 0.002); k.box(0.7, 0.32, 0.36, P.hull, [0, 0.82, 0.8], null, 0.002); k.box(0.4, 0.08, 0.02, glow(0x9fe6ff, 1), [0, 0.86, 0.99], null, 0.002); return k.done();
+  },
   /** A: a real expedition lander: faceted cabin, foil stage, side tanks. */
   basicA() {
     const k = new Kit(), P = paints().A;
@@ -217,7 +261,7 @@ function view(canvas) {
   const stars = new Float32Array(900); for (let i = 0; i < 300; i++) { const q = V(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize().multiplyScalar(r * 40); stars.set([q.x + c.x, q.y + c.y, q.z + c.z], i * 3); } const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(stars, 3)); s.add(new THREE.Points(sg, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, color: 0xaab8d0 })));
   if (!big) { const m = new THREE.Mesh(new THREE.CircleGeometry(r * 12, 64), std(0x77706a, 0, 1)); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; s.add(m); s.fog = new THREE.Fog(0x05070d, r * 5, r * 12); const pebbles = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), std(0x6d665f, 0, 1, { flatShading: true }), 90), o = new THREE.Object3D(); for (let i = 0; i < 90; i++) { const a = rnd() * TAU, d = r * (1.3 + rnd() * 5); o.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); o.scale.setScalar(0.04 + rnd() ** 3 * 0.4); o.rotation.set(rnd() * 6, rnd() * 6, 0); o.updateMatrix(); pebbles.setMatrixAt(i, o.matrix); } pebbles.castShadow = pebbles.receiveShadow = true; s.add(pebbles); }
   s.add(ship);
-  const v = { canvas, s, c, r, cam: new THREE.PerspectiveCamera(28, 1, r * 0.05, r * 90), yaw: big ? 2.35 : -0.35, pitch: big ? 0.32 : 0.16, zoom: 1, held: false, seen: true, still: 0, dirty: true }; VIEWS.push(v);
+  const v = { canvas, s, c, r, cam: new THREE.PerspectiveCamera(28, 1, r * 0.05, r * 90), yaw: big ? 2.35 : /mule/.test(id) ? 0.75 : -0.35, pitch: big ? 0.32 : /mule/.test(id) ? 0.3 : 0.16, zoom: 1, held: false, seen: true, still: 0, dirty: true }; VIEWS.push(v);
   canvas.addEventListener('pointerdown', (e) => { v.held = true; v.x = v.x0 = e.clientX; v.y = v.y0 = e.clientY; delete canvas.dataset.moved; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => { if (!v.held) return; if (Math.hypot(e.clientX - v.x0, e.clientY - v.y0) > 5) canvas.dataset.moved = '1'; v.yaw -= (e.clientX - v.x) * 0.01; v.pitch = Math.max(big ? -1.2 : 0.02, Math.min(1.3, v.pitch + (e.clientY - v.y) * 0.008)); v.x = e.clientX; v.y = e.clientY; v.still = 6; v.dirty = true; });
   const up = () => (v.held = false); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
