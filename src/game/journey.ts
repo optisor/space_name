@@ -1,6 +1,7 @@
 import { TUNING as T } from '../data/tuning';
 import { BUILD_KINDS } from '../data/modules';
 import { isHullId, type HullId } from '../data/ships';
+import { NO_MULES, SOLD_MULES, type MuleStock } from '../data/mules';
 import { ARM_IDS, ARM_PRICES, HER_PART_IDS, HER_PARTS, NO_ARMS, NO_KIT, NO_STEPS, SMALL_KIT, type ArmSteps, type HerSteps, type Kit } from '../data/prices';
 import type { DecorState } from '../decor/state';
 import type { SavedDrop } from '../voxel/drops';
@@ -74,6 +75,8 @@ export interface JourneyRecord {
   /** Which mothership she is (leasing design); the present one in a journey from before. */
   hull: HullId;
   jets: number;
+  /** The mules you bought that ride in the ship; none in a journey from before there were any. */
+  mules: MuleStock;
   /** What was bought for each type of machine's arms; nothing in a journey from before there was any. */
   arms: ArmSteps;
   /** The work for others: stars, and what was taken on. */
@@ -184,6 +187,7 @@ export function decodeJourney(bytes: Uint8Array): JourneyRecord {
       stock: o.stock === undefined ? SMALL_KIT() : counts(o.stock, BUILD_KINDS, NO_KIT(), () => 1e6),
       her: o.her === undefined ? NO_STEPS() : counts(o.her, HER_PART_IDS, NO_STEPS(), (k) => HER_PARTS[k].cost.length),
       hull,
+      mules: o.mules === undefined ? NO_MULES() : counts(o.mules, SOLD_MULES, NO_MULES(), () => 1e6),
       arms: armSteps(o.arms), orbits: orbitsFrom(o.orbits),
       jets: o.jets === undefined ? MULE_JETS_FITTED : Math.min(MAX_MULE_JETS, Math.max(0, Math.round(num(o.jets)))), ended: typeof o.ended === 'string' ? o.ended : null, contracts: Contracts.fromJSON(o.contracts), memory: Memory.fromJSON(o.memory),
     };

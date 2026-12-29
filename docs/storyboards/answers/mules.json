@@ -1,0 +1,25 @@
+{
+  "board": "mules",
+  "answers": [
+    {
+      "question": "Do they work differently?",
+      "pick": "A",
+      "choice": "A: Each has its own strength (my pick)",
+      "note": "up the tonnage to 25 on the top end\n"
+    },
+    {
+      "question": "What do you get when you buy one?",
+      "pick": "B",
+      "choice": "B: One mule",
+      "note": ""
+    },
+    {
+      "question": "What do they cost?",
+      "pick": "C",
+      "choice": "C: Dear",
+      "note": "but in this constellation the starter one needs to carry the least not he most"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-29T16:20:36.928Z"
+}

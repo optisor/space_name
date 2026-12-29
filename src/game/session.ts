@@ -100,6 +100,7 @@ import { BODY_LOAD } from './equipView';
 import { fitLoad, loadAt, loadEnd, loadsOnly, moveLoadAt, resolveSpot, storeCargo, type EquipContext, type SpotRef, type StoreId } from './equipView';
 import { isReactor, loadFuel, takeFuel, tankKg, trayLeft } from './reactor';
 import type { EquipSource, LoadIcons } from './equipmentScreen';
+import type { MulesView } from './equipView';
 import { hex } from './dom';
 import { Gait } from './figurePose';
 import { FpArms } from './fpArms';
@@ -128,6 +129,8 @@ import { CAP } from './capsule';
 import { ALL_ARMS, ARM_CAPS, MovingShapes, armCapsules, capsPush, mulePush, muleNudges, withMoving, type Push } from './movingShapes';
 import { MuleGround } from './muleGround';
 import { buildMule, type MuleModel } from './muleModel';
+import { MULE_KINDS, MULES, NO_MULES, SOLD_MULES, type MuleKind } from '../data/mules';
+import { bestMule, swapMule, swapWhy } from './muleSwap';
 import { lineWait, orderItemOf, type OrderLine } from './orders';
 import { Oxygen } from './oxygen';
 import { planRail, planYard, type PadCell } from './yardPlan';
@@ -381,6 +384,8 @@ export class GameSession {
   office = new Office();
   /** Machines to build with at any base, what was bought for the mothership, and your mules' jets. */
   stock = noMachines();
+  /** The mules you bought that ride in the ship (mules design). */
+  mules = NO_MULES();
   her = NO_STEPS();
   hull: HullId = 'standard';
   jets = 0;
@@ -957,6 +962,7 @@ export class GameSession {
     this.her = j.her;
     this.hull = j.hull;
     this.stock = j.stock;
+    this.mules = j.mules;
     this.jets = j.jets;
     this.armSteps = j.arms;
     this.orbits = j.orbits;
@@ -1366,7 +1372,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, office: this.office, licences: this.licences, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
+      market: this.market, fleet: this.fleet, office: this.office, licences: this.licences, stock: this.stock, mules: this.mules, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
       get jets() {
         return self.jets;
       },
@@ -1577,6 +1583,7 @@ export class GameSession {
     this.muleAboard = !placed && (siteEmpty(this.site) || muleShipped(this.site));
     this.shipSite = placed ? this.sites.find((k) => siteEmpty(k)) ?? this.sites.reduce((b, k) => (siteDistance(k, this.ship.at.x, this.ship.at.z) < siteDistance(b, this.ship.at.x, this.ship.at.z) ? k : b)) : null;
     this.useSite(this.site);
+    if (this.muleAboard && this.mule.kind !== 'machine') this.loadMule();
     this.planet = p;
     this.over = this.crew.left <= 0 || this.ended !== null;
     this.waiting = true;
@@ -1942,6 +1949,50 @@ export class GameSession {
     return why;
   }
 
+  /** The mule here and those the ship could give for it; none to choose away from the ship, or with none bought. */
+  private mulesHere(): MulesView {
+    const { kind, cargo } = this.mule, kg = this.crew.muleLoadKg(cargo);
+    return {
+      kind,
+      others: !this.muleAtLander() ? [] : MULE_KINDS.filter((k) => k !== kind && (k === 'machine' || this.mules[k] > 0))
+        .map((k) => ({ kind: k, n: k === 'machine' ? null : this.mules[k], why: swapWhy(this.mules, this.mule, k, kg) })),
+    };
+  }
+
+  /** The ship gives another mule for the one beside it, load and all (mules design); null when done, else why not. */
+  changeMule(kind: MuleKind): string | null {
+    const why = this.over || this.waiting || this.muleAboard ? 'Not now' : !this.muleAtLander() ? 'The mule must stand by the ship'
+      : swapWhy(this.mules, this.mule, kind, this.crew.muleLoadKg(this.mule.cargo));
+    if (why) {
+      this.onMessage(why, true);
+      return why;
+    }
+    this.putMule(kind);
+    this.onMessage(`The ${MULES[kind].name} is out: it carries ${formatMass(MULES[kind].kg)}`);
+    this.saveNow();
+    return null;
+  }
+
+  /** A mule of `kind` stands where this base's did, which goes into the ship. */
+  private putMule(kind: MuleKind): void {
+    const k = this.site!, v = k.view;
+    this.mule = k.mule = swapMule(this.mules, this.mule, kind);
+    k.json = null;
+    this.muleReady = this.muleWasStuck = this.muleWasParked = false;
+    this.muleWasTipped = null;
+    this.muleDrawn.x = NaN;
+    this.muleDrawn.kg = -1;
+    this.mule.lookAgain();
+    if (!v) return;
+    const old = v.muleModel;
+    this.muleModel = v.muleModel = buildMule(kind);
+    this.scene.addObject(v.muleModel.root, 'mule');
+    this.drawMule();
+    // Bodies in the old one's bed go over to the new one before it is freed.
+    this.drawBodies();
+    this.scene.removeObject(old.root);
+  }
+
   /** The debug panel's mule jets, 0 (a basic mule) to 3 (saved with the mule). */
   setMuleJets(n: number): void {
     this.mule.jets.tier = Math.max(0, Math.min(MAX_MULE_JETS, Math.round(n)));
@@ -1963,6 +2014,7 @@ export class GameSession {
       setDown: (from, n) => this.setDown(from, n),
       throwOut: (from) => this.throwOut(from),
       muleJump: () => this.muleJump(),
+      changeMule: (kind) => this.changeMule(kind),
     };
   }
 
@@ -1990,6 +2042,7 @@ export class GameSession {
       muleJets: this.muleOpen()
         ? { tier: this.mule.jets.tier, wait: this.mule.jets.wait, busy: this.mule.jets.looking || this.mule.jets.flight !== null }
         : null,
+      mules: this.muleOpen() ? this.mulesHere() : null,
     };
   }
 
@@ -5185,8 +5238,12 @@ export class GameSession {
     }
     // The view stays as it was in the air.
     this.peek = this.flying.outside;
+    const brought = this.muleAboard;
     this.standShip();
     this.showAboard(true);
+    // The base has its mule already: those you bought are there to change it for.
+    const inShip = SOLD_MULES.filter((m) => this.mules[m] > 0).map((m) => MULES[m].name);
+    if (!brought && inShip.length) this.onMessage(`In the ship: ${inShip.join(' and ')}. Change mules on the mule's tab, with it by the ship`);
     this.memory.add('did.land', 1, this.time);
     eat(this.memory, 'world', this.time);
     const spare = [this.lander.hold, this.lander.locker].some((c) => c.stacks.some((s) => s.item.kind === 'item' && s.item.id.startsWith('breath')));
@@ -5480,7 +5537,7 @@ export class GameSession {
     const s = this.scene, mats = this.mats!, add = (o: THREE.Object3D, key: string) => s.addObject(o, key), detach = (o: THREE.Object3D) => s.detachObject(o);
     const v: SiteView = {
       baseView: new BaseView(add, detach, mats), beltView: new BeltView(add, detach, mats), builderView: new BuilderView(add, detach, mats),
-      muleModel: buildMule(), arms: new BaseArms(this.ores), yardWork: new YardWork(), cages: new Map(), snapped: new Set(), shape: k.base.shape(),
+      muleModel: buildMule(k.mule.kind), arms: new BaseArms(this.ores), yardWork: new YardWork(), cages: new Map(), snapped: new Set(), shape: k.base.shape(),
     };
     s.addObject(v.muleModel.root, 'mule');
     v.baseView.sync(k.base, false);
@@ -5554,6 +5611,7 @@ export class GameSession {
       old.at = this.caughtUp ? this.time : old.at;
       old.json = encodeSite(old);
       if (siteEmpty(old) && old !== this.shipSite) {
+        if (old.mule.kind !== 'machine') this.mules[old.mule.kind]++;
         this.dropView(old);
         this.sites.splice(this.sites.indexOf(old), 1);
       }
@@ -5635,6 +5693,8 @@ export class GameSession {
   private loadMule(): void {
     this.muleAboard = true;
     this.muleReady = false;
+    // One you bought waits among those in the ship: whatever becomes of this place, it is not lost.
+    if (this.mule.kind !== 'machine') this.putMule('machine');
     this.mule.y = -1e5;
   }
 
@@ -5642,6 +5702,11 @@ export class GameSession {
   private unloadMule(): void {
     if (!this.muleAboard && this.mule.y > -1e4) return;
     this.muleAboard = false;
+    const best = this.sim ? 'machine' : bestMule(this.mules);
+    if (this.mule.kind === 'machine' && best !== 'machine') {
+      this.putMule(best);
+      this.onMessage(`The ${MULES[best].name} comes out of the ship`);
+    }
     const s = this.lander.spawnPoint(), c = Math.cos(this.lander.yaw), n = Math.sin(this.lander.yaw);
     const at = this.groundAt({ x: s.x + c * G.muleStart, y: s.y, z: s.z - n * G.muleStart });
     this.mule.x = at.x;
@@ -6485,6 +6550,7 @@ export class GameSession {
     this.lampSwitch.look(day(eye.x, eye.y, eye.z));
     this.landerSwitch.look(f.up ? this.sun : day(p.x, p.y + 3, p.z));
     this.lamp?.place(eye, this.dir, out && this.lampSwitch.on);
+    if (this.muleModel) setSheen(this.muleModel.root, day(this.mule.x, this.mule.y + 1, this.mule.z));
     if (!m) return;
     setSheen(m, f.up ? this.sun : day(p.x, p.y + 3, p.z));
     // No lights without shadows through the rock into a mine under it.
@@ -6820,7 +6886,7 @@ export class GameSession {
     return encodeJourney({
       v: 1, clock: this.time, planet: this.planetId, x: at.x, y: at.y, z: at.z, yaw: this.yaw, pitch: this.pitch, shoulder: this.shoulder, aboard: this.aboard,
       jet: pl.jet, gear: this.gear, crew: this.crew, stores: this.stores, hold: held ? Cargo.fromJSON(held) : this.lander.hold, locker: this.lander.locker,
-      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, office: this.office, fleet: this.fleet, stock: this.stock, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
+      oxygen: this.oxygen, shipAir: this.shipAir, ship: this.ship, chargeSize: this.chargeSize, voyage: this.voyage.toRecord(), station: this.station, market: this.market, office: this.office, fleet: this.fleet, stock: this.stock, mules: this.mules, her: this.her, orbits: this.orbits, hull: this.hull, jets: this.jets, arms: this.armSteps, contracts: this.contracts, memory: this.memory, surveys: this.surveys, ended: this.ended,
     });
   }
 

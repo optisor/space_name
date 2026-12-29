@@ -1,3 +1,4 @@
+import { MULES, type MuleSpec } from '../data/mules';
 import { TUNING as T } from '../data/tuning';
 
 const G = T.gear;
@@ -24,17 +25,18 @@ export const turn = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 *
 /** Between the empty value and the value at the cargo limit, by the load's share of the limit (0 to 1). */
 const byLoad = (empty: number, full: number, load: number): number => empty + (full - empty) * load;
 
-/** m/s on the flat: muleSpeed empty down to muleSpeedLoaded at the cargo limit. */
-export const topSpeed = (load: number): number => byLoad(G.muleSpeed, G.muleSpeedLoaded, load);
+type Pace = Pick<MuleSpec, 'speed' | 'loaded'>;
+/** m/s on the flat: its speed empty down to its loaded one at the cargo limit. */
+export const topSpeed = (load: number, m: Pace = MULES.machine): number => byLoad(m.speed, m.loaded, load);
 /** m/s² it speeds up and slows down at: from rest to top speed in muleAccel s empty, muleAccelLoaded s at the limit. */
-export const accel = (load: number): number => topSpeed(load) / byLoad(G.muleAccel, G.muleAccelLoaded, load);
+export const accel = (load: number, m?: Pace): number => topSpeed(load, m) / byLoad(G.muleAccel, G.muleAccelLoaded, load);
 /** rad/s it turns at, on the spot or driving: muleTurnRate empty down to muleTurnRateLoaded at the limit. */
 export const turnRate = (load: number): number => byLoad(G.muleTurnRate, G.muleTurnRateLoaded, load) * RAD;
 
 /** m it must look ahead to stop in time from top speed, one step's move included. */
-export function stopReach(load: number, dt: number): number {
-  const v = topSpeed(load);
-  return (v * v) / (2 * accel(load)) + v * dt;
+export function stopReach(load: number, dt: number, m?: Pace): number {
+  const v = topSpeed(load, m);
+  return (v * v) / (2 * accel(load, m)) + v * dt;
 }
 
 /**

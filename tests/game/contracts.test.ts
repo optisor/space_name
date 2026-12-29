@@ -19,7 +19,7 @@ const card = (over: Partial<Offer> = {}): Offer => ({ id: '1-0-0', who: 'x', wor
 function buyerOf(): Buyer {
   const j = newJourney(0.3);
   j.market.money = 0;
-  return { market: j.market, licences: allLicences(), fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 99, shed: () => true };
+  return { market: j.market, licences: allLicences(), fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, mules: j.mules, arms: j.arms, locker: j.locker, newPack: () => 99, shed: () => true };
 }
 const lumps = (c: Cargo, good: Parameters<typeof itemOf>[0], n: number, kg: number) => {
   for (let i = 0; i < n; i++) c.add(itemOf(good), kg);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ITEM_IDS } from '../../src/data/items';
+import { MULES, NO_MULES, SOLD_MULES } from '../../src/data/mules';
 import { BUILD_KINDS } from '../../src/data/modules';
 import { ARM_IDS, HER_MOST, HER_PART_IDS, HER_PARTS, herFrame, ITEM_PRICES, MACHINE_PRICES, NO_ARMS, NO_KIT, NO_STEPS, SMALL_KIT } from '../../src/data/prices';
 import { HULL_IDS, HULLS, SHIP_IDS, SHIPS } from '../../src/data/ships';
@@ -13,7 +14,7 @@ import { newJourney } from '../../src/game/joinGames';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
 import { Market } from '../../src/game/market';
 import { STORE_ORES } from '../../src/game/oreNames';
-import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, places, rebuildOffer, shipOffer, type Buyer } from '../../src/game/shop';
+import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, muleOffer, partOffer, places, rebuildOffer, shipOffer, type Buyer } from '../../src/game/shop';
 import { Office } from '../../src/game/office';
 import { waresIn } from '../../src/game/trade';
 import { reach } from '../../src/space/orbit';
@@ -23,7 +24,7 @@ import { allLicences } from './allLicences';
 const buyer = (cr: number): Buyer & { gear: Gear } => {
   const gear = new Gear(), market = new Market(0);
   market.money = cr;
-  return { gear, licences: allLicences(), market, fleet: Fleet.start(), office: Office.owner('standard', false), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
+  return { gear, licences: allLicences(), market, fleet: Fleet.start(), office: Office.owner('standard', false), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, mules: NO_MULES(), arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
 };
 
 describe('the shop', () => {
@@ -39,9 +40,9 @@ describe('the shop', () => {
   it('takes the money and gives the thing, every time, and never one without the other', () => {
     const b = buyer(1e6), offers = () => [
       ...SHIP_IDS.map((id) => shipOffer(b, id)), ...HER_PART_IDS.map((p) => herOffer(b, p)), ...BUILD_KINDS.map((k) => machineOffer(b, k)),
-      ...ITEM_IDS.map((id) => itemOffer(b, id)), jetsOffer(b), ...ARM_IDS.flatMap((k) => [armOffer(b, k, 'next'), armOffer(b, k, 'speed')]), partOffer(b, 1, 'engine'), partOffer(b, 1, 'steering'),
+      ...ITEM_IDS.map((id) => itemOffer(b, id)), jetsOffer(b), ...SOLD_MULES.map((id) => muleOffer(b, id)), ...ARM_IDS.flatMap((k) => [armOffer(b, k, 'next'), armOffer(b, k, 'speed')]), partOffer(b, 1, 'engine'), partOffer(b, 1, 'steering'),
     ];
-    const state = () => JSON.stringify([b.fleet, b.stock, b.her, b.jets, b.arms, b.locker]);
+    const state = () => JSON.stringify([b.fleet, b.stock, b.her, b.jets, b.mules, b.arms, b.locker]);
     for (let round = 0; round < 5; round++) for (let i = 0; i < offers().length; i++) {
       const o = offers()[i], had = b.market.money, was = state(), ok = o.buy();
       expect(ok).toBe(o.why === null);
@@ -99,6 +100,23 @@ describe('machines of the journey', () => {
     expect(a.gifts).toBe(true);
     a.build(at('storage', 0), true);
     expect([a.kit.storage, stock.storage]).toEqual([own - 1, 1]);
+  });
+});
+
+describe('mules', () => {
+  it('are sold one at a time, for as many bases as you like, and kept in the journey', () => {
+    const j = newJourney(), b = { ...buyer(20_000), mules: j.mules };
+    expect([muleOffer(b, 'expedition').cost, muleOffer(b, 'pearl').cost]).toEqual([5000, 9000]);
+    expect([muleOffer(b, 'expedition').buy(), muleOffer(b, 'expedition').buy(), muleOffer(b, 'pearl').buy(), muleOffer(b, 'pearl').buy()]).toEqual([true, true, true, false]);
+    expect(j.mules).toEqual({ expedition: 2, pearl: 1 });
+    expect(decodeJourney(encodeJourney(j)).mules).toEqual(j.mules);
+    const o = JSON.parse(new TextDecoder().decode(encodeJourney(j))), read = (mules: unknown) => decodeJourney(new TextEncoder().encode(JSON.stringify({ ...o, mules }))).mules;
+    expect(read(undefined)).toEqual(NO_MULES());
+    for (const bad of [null, { pearl: -1 }, { pearl: 0.5 }]) expect(() => read(bad)).toThrow('corrupt');
+  });
+  it('the starter carries the least and the dearest 25 t', () => {
+    expect([MULES.machine.kg, MULES.expedition.kg, MULES.pearl.kg]).toEqual([10_000, 16_000, 25_000]);
+    expect(MULES.machine.price).toBe(0);
   });
 });
 

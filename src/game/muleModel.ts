@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { ARM_FOLD } from './muleClimb';
+import type { MuleKind } from '../data/mules';
+import { dressMule } from './muleLooks';
 
 const G = T.gear;
 
@@ -156,23 +158,23 @@ export interface MuleModel {
 }
 
 /**
- * A low-poly tracked carrier (gear design, 5): two tracks whose tread runs round them, with road wheels that turn, a chassis, an open bed and a sensor head
+ * A tracked carrier (gear design, 5; her body by `kind`, muleLooks): two tracks whose tread runs round them, with road wheels that turn, a chassis, an open bed and a head
  * at the front, and two front flipper arms on the front axle, about 2 m long and 1.4 m wide. The origin is the footprint's centre on the ground; forward is −z, as
  * the player's yaw, so the owner sets rotation.y to the mule's heading.
  */
-export function buildMule(): MuleModel {
+export function buildMule(kind: MuleKind = 'machine'): MuleModel {
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
   const L = G.muleLength, W = G.muleWidth;
-  const body = new THREE.MeshStandardMaterial({ color: 0xd6a23a, roughness: 0.7, metalness: 0.15, flatShading: true });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2f3238, roughness: 0.85, metalness: 0.1, flatShading: true });
-  const grey = new THREE.MeshStandardMaterial({ color: 0x8a8e96, roughness: 0.7, metalness: 0.2, flatShading: true });
-  const lit = new THREE.MeshBasicMaterial({ color: 0x9fe6ff });
+  const { still, paints } = dressMule(kind), tone = kind === 'pearl' ? [0x171c25, 0x59616f] : [0x2f3238, 0x8a8e96];
+  // Flat-shaded: the links' normals are never turned with them.
+  const dark = new THREE.MeshStandardMaterial({ color: tone[0], roughness: 0.85, metalness: 0.1, flatShading: true });
+  const grey = new THREE.MeshStandardMaterial({ color: tone[1], roughness: 0.7, metalness: 0.2, flatShading: true });
+  root.add(still);
   const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
     b.position.set(x, y, z);
     root.add(b);
-    return b;
   };
 
   // Tracks (mule tracks design, 2): each a belt round two end rollers, its tread links running round it with the track,
@@ -200,26 +202,16 @@ export function buildMule(): MuleModel {
       wheel.name = 'wheel';
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(s * (W / 2 + 0.01), 0.19, -L / 2 + 0.3 + (k * (L - 0.6)) / 3);
-      wheel.add(new THREE.Mesh(new THREE.BoxGeometry(wheelR * 1.6, 0.07, 0.05), dark));
+      wheel.add(new THREE.Mesh(new THREE.BoxGeometry(wheelR * 1.6, 0.07, 0.05), paints.accent));
       root.add(wheel);
       wheels[s < 0 ? 0 : 1].push(wheel);
     }
   }
-  // Chassis between the tracks, the bed's floor and its four low walls (open on top).
-  const floorY = 0.62, wallH = 0.32, bedL = L - 0.5, bedW = W - 0.1, bedZ = 0.2, t = 0.06;
-  box(W - 2 * trackW + 0.02, 0.3, L - 0.2, grey, 0, 0.35, 0);
-  box(bedW, t, bedL, body, 0, floorY, bedZ);
-  box(bedW, wallH, t, body, 0, floorY + wallH / 2, bedZ + bedL / 2);
-  box(bedW, wallH, t, body, 0, floorY + wallH / 2, bedZ - bedL / 2);
-  box(t, wallH, bedL, body, -bedW / 2, floorY + wallH / 2, bedZ);
-  box(t, wallH, bedL, body, bedW / 2, floorY + wallH / 2, bedZ);
+  // The bed's floor, as the body has it.
+  const floorY = 0.62, bedZ = 0.2, t = 0.06;
   const bed = new THREE.Group();
   bed.position.set(0, floorY + t / 2, bedZ);
   root.add(bed);
-  // Sensor head at the front with a lit eye.
-  box(0.7, 0.32, 0.36, body, 0, floorY + 0.2, -L / 2 + 0.2);
-  box(0.4, 0.08, 0.02, lit, 0, floorY + 0.24, -L / 2 + 0.01);
-
   // Front flipper arms (mule path design, 3): a short track each side, outside the road wheels, pivoting on the front
   // axle; folded forward while driving. They use the tracks' and wheels' materials, so nothing new compiles in play.
   // Each arm's belt runs round the pivot (its rear end) and the tip wheel (its front end, centred on the wheel), its links

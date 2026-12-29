@@ -13,7 +13,7 @@ are in `../storyboards/answers/`. The drawings there are what the game's ships a
 | Question | Answer |
 |---|---|
 | The ships | All eleven that were drawn; every look is a ship to buy |
-| The dashboards | Ten chosen. The Freighter's is still open: five drawings were turned down |
+| The dashboards | Ten chosen. The Freighter keeps the Mothership's round table in green (2026-12-29) |
 | Ways of flying | All eleven, as clear as on the page |
 | What you see when flying | The ship from outside with her instruments below; V sits you inside and back |
 | The controls | They move with your keys. No mouse |
@@ -89,7 +89,7 @@ flying, so that a first landing with a new ship is hard and the fifth is easy.
 | Clipper | A tunnel of light to where she goes; a burning halo that is her heat |
 | Ox | Her reactor in front of you; thick rings for speed, fuel and heat |
 | Carrier | From the tower: her real deck, light on each place, green for home and orange for out |
-| Freighter | Open, see below |
+| Freighter | The Mothership's round table in green |
 
 - Everything on them shows something true: the real ground, load, tanks, people, shuttles and planets.
 - Every ship shows at least what the dials show today: height, speed down, drift, lean, fuel with the mark for getting home,
@@ -116,8 +116,7 @@ E still brings you close to one, and the exact figures stand beside it then.
 
 ### The Freighter's dashboard
 
-It is drawn anew when the motherships are built, and shown to you before it is built. **Ruling:** until one is chosen she uses the
-Mothership's.
+She keeps the Mothership's round table, in green and with a line for her tail. Chosen on 2026-12-29 over eight drawings.
 
 ## The licences
 
