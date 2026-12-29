@@ -56,7 +56,7 @@ export function need(y: Voyage, cruise: number, out: Need = { dir: new THREE.Vec
 }
 
 /** km/s² her engine gives her now: none with an empty tank. */
-const pushOf = (y: Voyage): number => (y.fuel > 0 ? y.push : 0);
+const pushOf = (y: Voyage): number => (y.fuel > 0 ? y.steadyPush : 0);
 
 /**
  * Her way with the engine off ends on `b`, and soon. When she could hardly still stop: out from it, and on round it the way
@@ -129,7 +129,11 @@ export class Autopilot {
     const k = this.hands, { dir, size } = need(y, this.cruise(y), this.lack);
     // The push she needs, in her frame.
     const w = dir.applyQuaternion(Q.copy(y.q).invert()).normalize();
-    k.engine = size > (k.engine ? 0.015 : ON_COURSE) && w.z < -0.985;
+    const go = size > (k.engine || k.back ? 0.015 : ON_COURSE), back = !!y.frame.habit.back && w.z > 0;
+    k.engine = go && w.z < -0.985;
+    // One who brakes with a whole engine need not turn round for it.
+    k.back = go && back && w.z > 0.985;
+    if (back) w.negate();
     k.yaw = size < 0.04 ? 0 : w.z > 0.9 ? 1 : turn(-w.x + (w.z > 0 ? -Math.sign(w.x || 1) : 0));
     k.pitch = size < 0.04 ? 0 : turn(w.y);
     return k;

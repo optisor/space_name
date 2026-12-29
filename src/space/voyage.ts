@@ -33,6 +33,7 @@ export type VoyageEvent = { kind: 'arrived'; at: Body } | { kind: 'hit'; at: Bod
 const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion();
 const ZERO = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const ease = (k: number) => k * k * (3 - 2 * k);
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const clamp1 = (x: number) => Math.max(-1, Math.min(1, x));
 
 /**
@@ -58,6 +59,12 @@ export class Voyage {
   burning = false;
   /** Set by every step(); all 0 unless she flies and there is fuel. */
   readonly jets: Jets = { retro: 0, side: 0, up: 0, pitch: 0, yaw: 0, roll: 0 };
+  /** How hot her engine is, 0 to 1, and whether it is off until it is cooler (the Clipper). */
+  heat = 0;
+  hot = false;
+  /** How far her tail hangs out to a side, and how fast it swings (the Freighter): rad, rad/s. */
+  tail = 0;
+  private tailV = 0;
   /** F's turn is under way. */
   flipping = false;
   /** How much her turn rate is still changing about each axis, −1 to 1. */
@@ -103,6 +110,11 @@ export class Voyage {
   get push(): number {
     return accel(this.weight, this.frame.push);
   }
+  /** km/s² it gives over a long burn: less than that when it gets hot and must rest. */
+  get steadyPush(): number {
+    const h = this.frame.habit.heat;
+    return h ? (this.push * h.down) / (h.up + h.down) : this.push;
+  }
   get reach(): number {
     return reach(this.cargo(), this.fuel, this.frame.dry);
   }
@@ -120,11 +132,18 @@ export class Voyage {
   private rest(): void {
     this.warp = 1;
     this.burning = false;
-    this.rate.set(0, 0, 0);
+    this.still();
     this.flipping = false;
     this.quiet();
     this.left.clear();
     this.hold();
+  }
+
+  /** She does not turn, nothing swings, and her engine is cold. */
+  private still(): void {
+    this.rate.set(0, 0, 0);
+    this.tail = this.tailV = this.heat = 0;
+    this.hot = false;
   }
 
   /** No small jet fires. */
@@ -249,7 +268,7 @@ export class Voyage {
     const b = this.target, d = posAt(b, this.time, A).sub(this.p).length() - b.cap * 0.8;
     velAt(b, this.time, B);
     const c = C.subVectors(this.v, B).dot(A.normalize());
-    return { speed: c, brake: c < 0.03 ? Infinity : (d - (c * c) / (2 * this.push)) / c };
+    return { speed: c, brake: c < 0.03 ? Infinity : (d - (c * c) / (2 * this.steadyPush)) / c };
   }
 
   /** Whether the way ahead comes near enough to the target to be caught there. */
@@ -269,14 +288,17 @@ export class Voyage {
     if (this.mode !== 'fly') return null;
     this.turn(dt, k);
     let say: VoyageEvent | null = null;
-    this.burning = k.engine && this.fuel > 0;
+    this.burning = k.engine && this.fuel > 0 && !this.hot;
+    this.warm(dt * (this.burning ? 1 : this.warp));
     if ((this.burning || k.side || k.up || k.back) && this.warp > 1) this.warp = 1;
     const push = D.set(0, 0, 0), m = this.weight;
     if (this.fuel > 0) {
-      push.set(k.side * V.side, k.up * V.side, (k.back ? V.retro : 0) - (this.burning ? accel(m, this.frame.push) : 0));
+      push.set(k.side * V.side, k.up * V.side, (k.back ? this.retro : 0) - (this.burning ? accel(m, this.frame.push) : 0));
       this.fuel = Math.max(0, this.fuel - (push.length() / accel(m, this.frame.push)) * burnOf(this.frame.push) * dt);
       push.applyQuaternion(this.q);
     }
+    const slide = this.frame.habit.slide;
+    if (slide) push.add(A.set((this.rate.y / V.turn[0]) * slide, 0, 0).applyQuaternion(this.q));
     for (let left = dt * this.warp; left > 1e-6 && this.mode === 'fly';) {
       const h = Math.min(left, V.step);
       coast(this.bodies, this.p, this.v, this.time, h, push);
@@ -304,6 +326,19 @@ export class Voyage {
       say = { kind: 'flipped' };
     }
     return say;
+  }
+
+  /** km/s² S brakes her with: her nose jets, or a whole engine. */
+  get retro(): number {
+    return this.frame.habit.back ? this.push : V.retro;
+  }
+
+  private warm(dt: number): void {
+    const h = this.frame.habit.heat;
+    if (!h) return;
+    this.heat = clamp01(this.heat + (this.burning ? h.up : -h.down) * dt);
+    if (this.heat >= 1) this.hot = true;
+    else if (this.heat <= h.on) this.hot = false;
   }
 
   private fire(k: Readonly<Hands>): void {
@@ -335,7 +370,7 @@ export class Voyage {
   }
 
   private turn(dt: number, k: Readonly<Hands>): void {
-    const e = 1 - Math.exp(-dt * V.turnEase), r = this.rate;
+    const H = this.frame.habit, e = 1 - Math.exp(-dt * V.turnEase * H.ease), r = this.rate, most = V.turn[0] * H.turn, rolls = V.turn[1] * H.turn;
     let pitch = k.pitch, yaw = k.yaw;
     // A pitch or yaw key takes the turn back.
     if (pitch || yaw) this.flipping = false;
@@ -344,7 +379,7 @@ export class Voyage {
       yaw = clamp1(Math.atan2(-l.x, -l.z) * 2);
       pitch = clamp1(Math.atan2(l.y, Math.hypot(l.x, l.z)) * 2);
     }
-    const x = pitch * V.turn[0], y = yaw * V.turn[0], z = k.roll * V.turn[1];
+    const x = pitch * most, y = yaw * most, z = k.roll * rolls;
     r.x += (x - r.x) * e;
     r.y += (y - r.y) * e;
     r.z += (z - r.z) * e;
@@ -352,8 +387,15 @@ export class Voyage {
       const c = clamp1((wanted - now) / (most * 0.25));
       return Math.abs(c) < 0.05 ? 0 : c;
     };
-    this.turning.set(still(x, r.x, V.turn[0]), still(y, r.y, V.turn[0]), still(z, r.z, V.turn[1]));
-    this.q.multiply(Q.set((r.x * dt) / 2, (r.y * dt) / 2, (r.z * dt) / 2, 1).normalize()).normalize();
+    this.turning.set(still(x, r.x, most), still(y, r.y, most), still(z, r.z, rolls));
+    let ry = r.y;
+    if (H.tail) {
+      // It trails behind the turn, swings back through the middle, and takes her nose the other way.
+      this.tailV += (-r.y * H.tail.spring - this.tail * H.tail.spring - this.tailV * H.tail.still) * dt;
+      this.tail += this.tailV * dt;
+      ry -= this.tailV * H.tail.pull;
+    }
+    this.q.multiply(Q.set((r.x * dt) / 2, (ry * dt) / 2, (r.z * dt) / 2, 1).normalize()).normalize();
   }
 
   /** The tug, and every world she may have come to. */
@@ -404,7 +446,7 @@ export class Voyage {
     this.tug = null;
     this.burning = false;
     this.flipping = false;
-    this.rate.set(0, 0, 0);
+    this.still();
     posAt(b, this.time, A);
     this.p0.subVectors(this.p, A);
     this.q0.copy(this.q);
@@ -463,7 +505,7 @@ export class Voyage {
     this.p.fromArray(r.p);
     this.v.fromArray(r.v);
     this.q.fromArray(r.q).normalize();
-    this.rate.set(0, 0, 0);
+    this.still();
     this.flipping = false;
     this.quiet();
     this.tug = r.tug;

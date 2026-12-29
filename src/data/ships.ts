@@ -168,20 +168,20 @@ export interface HerHabit {
   ease: number;
   /** She brakes with a whole engine at S, not with her nose jets. */
   back?: boolean;
-  /** Share of all the heat she can take a second at full push brings, what goes a second, and how cool she must be to burn again. */
+  /** Shares of all the heat she can take: what a second at full push brings, what a second without it takes away, and how cool she must be to burn again. */
   heat?: { up: number; down: number; on: number };
   /** How hard her tail pulls her nose about after a turn: its spring and what stills it, 1/s² and 1/s, and its share of her. */
   tail?: { spring: number; still: number; pull: number };
-  /** km/s² she slides sideways at in a turn. */
+  /** km/s² she slides at while she turns at full rate: to the side her nose comes from. */
   slide?: number;
 }
 /** Prices (balance, 2026-12-26): the mothership is 20 Pioneers, the freighter 2.25 and the carrier 3.5 of her. Each rents at 0.725% of her price, to the ten. */
 export const HULLS = {
   standard: { name: 'Mothership', about: 'The one you began with', price: 40_000, rent: 290, size: 1, hold: T.voyage.hold, tank: T.voyage.fuel, push: T.voyage.push, dry: T.voyage.dry, places: 2, habit: { line: '', turn: 1, ease: 1 } },
   ox: { name: 'Ox', about: 'Heavy loads. Brakes without turning round', price: 60_000, rent: 440, size: 1, hold: 600_000, tank: 900, push: 15, dry: 900, places: 2, habit: { line: 'Pushes back as hard as ahead, but weakly', turn: 0.7, ease: 1, back: true } },
-  clipper: { name: 'Clipper', about: 'Short trips: twice the push', price: 75_000, rent: 540, size: 1, hold: 250_000, tank: 800, push: 28, dry: 600, places: 2, habit: { line: 'Her engine gets hot and shuts off', turn: 1.3, ease: 1.4, heat: { up: 0.125, down: 0.05, on: 0.5 } } },
-  freighter: { name: 'Freighter', about: 'Twice the hold, a bigger tank, a place more', price: 90_000, rent: 650, size: 1.25, hold: 800_000, tank: 1100, push: 24, dry: 1100, places: 3, habit: { line: 'Her tail swings on after a turn and pulls her nose', turn: 0.85, ease: 0.6, tail: { spring: 3.2, still: 1.1, pull: 0.4 } } },
-  carrier: { name: 'Carrier', about: 'Places for five shuttles', price: 140_000, rent: 1020, size: 1.3, hold: 600_000, tank: 1200, push: 26, dry: 1300, places: 5, habit: { line: 'Slides sideways as she turns', turn: 0.8, ease: 0.9, slide: 0.0012 } },
+  clipper: { name: 'Clipper', about: 'Short trips: twice the push', price: 75_000, rent: 540, size: 1, hold: 250_000, tank: 800, push: 28, dry: 600, places: 2, habit: { line: 'Her engine gets hot and shuts off', turn: 1.3, ease: 1.4, heat: { up: 0.125, down: 0.15, on: 0.5 } } },
+  freighter: { name: 'Freighter', about: 'Twice the hold, a bigger tank, a place more', price: 90_000, rent: 650, size: 1.25, hold: 800_000, tank: 1100, push: 24, dry: 1100, places: 3, habit: { line: 'Her tail swings on after a turn and pulls her nose', turn: 0.85, ease: 0.6, tail: { spring: 3.2, still: 1.1, pull: 0.9 } } },
+  carrier: { name: 'Carrier', about: 'Places for five shuttles', price: 140_000, rent: 1020, size: 1.3, hold: 600_000, tank: 1200, push: 26, dry: 1300, places: 5, habit: { line: 'Slides sideways as she turns', turn: 0.8, ease: 0.9, slide: 0.003 } },
 } satisfies Record<string, HullSpec>;
 export type HullId = keyof typeof HULLS;
 export const HULL_IDS = Object.keys(HULLS) as HullId[];
