@@ -1,0 +1,19 @@
+{
+  "board": "ship-looks-4",
+  "answers": [
+    {
+      "question": "The Freighter: which dashboard?",
+      "pick": "D",
+      "choice": "D: Keep what it has now",
+      "note": ""
+    },
+    {
+      "question": "The mule: which look?",
+      "pick": "C",
+      "choice": "C: Machine",
+      "note": "Honestly i like A,b,C and I think they can be models that i can buy"
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-29T16:02:06.688Z"
+}
