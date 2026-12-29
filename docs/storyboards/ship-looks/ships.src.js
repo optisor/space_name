@@ -237,3 +237,4 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 window.showShips = () => { const l = [...document.querySelectorAll('canvas[data-ship]')]; const next = () => { const c = l.shift(); if (!c) return; try { draw(view(c)); } catch (e) { console.error(c.dataset.ship, e); } setTimeout(next, 20); }; next(); requestAnimationFrame(loop); };
+export { SHIPS };
