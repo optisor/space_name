@@ -26,7 +26,7 @@ describe('the desks of the station', () => {
   it('has the work and the scales in the trading post, the surveys in the library, and none in the bay', () => {
     expect(kinds('bay').filter((k) => ['card', 'job', 'desk', 'survey'].includes(k))).toEqual([]);
     const n = (k: Thing['kind']) => kinds('trade').filter((q) => q === k).length;
-    expect([n('card'), n('job'), n('desk'), n('counter')]).toEqual([8, 3, 1, 1]);
+    expect([n('card'), n('job'), n('desk'), n('counter'), n('special'), n('duty')]).toEqual([8, 3, 1, 1, 4, 2]);
     expect(kinds('library')).toContain('survey');
   });
 
@@ -35,11 +35,13 @@ describe('the desks of the station', () => {
   });
 
   it('hangs every card on the wall, none over another', () => {
-    const r = ROOMS.find((k) => k.id === 'trade')!, back = inRoom(r, 0, r.d).z, t = plan.zones.trade.targets.filter((k) => k.thing.kind === 'card' || k.thing.kind === 'job');
+    const r = ROOMS.find((k) => k.id === 'trade')!, back = inRoom(r, 0, r.d).z, t = plan.zones.trade.targets.filter((k) => ['card', 'job', 'special', 'duty'].includes(k.thing.kind));
     for (const a of t) {
       expect(a.lo[1]).toBeGreaterThan(0.3);
       expect(a.hi[1]).toBeLessThan(r.h);
-      expect(a.lo[2]).toBeGreaterThan(FAR + 0.4);
+      // Those beside the door lie against the street's own wall, clear of the doorway.
+      expect(a.lo[2]).toBeGreaterThanOrEqual(FAR + 0.4);
+      if (a.thing.kind === 'special' || a.thing.kind === 'duty') expect(Math.min(Math.abs(a.lo[0] - r.s), Math.abs(a.hi[0] - r.s))).toBeGreaterThan(1.3);
       expect(a.hi[2]).toBeLessThan(back);
       for (const b of t) if (a !== b) expect(a.lo[0] < b.hi[0] && b.lo[0] < a.hi[0] && a.lo[2] < b.hi[2] && b.lo[2] < a.hi[2] && a.lo[1] < b.hi[1] && b.lo[1] < a.hi[1]).toBe(false);
     }

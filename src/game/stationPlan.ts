@@ -83,6 +83,13 @@ export const cardSpot = (kind: 'card' | 'job', n: number): { u: number; v: numbe
   const B = BOARD, k = B[kind];
   return { u: k.u, v: k.v + k.dir * (B.w / 2 + (n % k.row) * (B.w + B.gap)), y: B.y[Math.floor(n / k.row)] };
 };
+/** Special work on the wall beside the door, facing in: to take on the one side, yours on the other with who trusts you under it. */
+export const SPECIAL_WALL = { v: 0.07, u: 2.1, trust: { u: 2.1 + (1.36 + 0.12) / 2, y: 1.25, w: 1.36 * 2 + 0.12, h: 1.68 } } as const;
+export const specialSpot = (kind: 'special' | 'duty', n: number): { u: number; v: number; y: number } => {
+  const u = SPECIAL_WALL.u + (n % 2) * (BOARD.w + BOARD.gap);
+  return { u: kind === 'special' ? -u : u, v: SPECIAL_WALL.v, y: BOARD.y[Math.floor(n / 2)] };
+};
+export const SPECIALS = { special: TUNING.special.places, duty: TUNING.special.most } as const;
 export const CARDS = { card: TUNING.contracts.needs.length, job: TUNING.contracts.most } as const;
 
 /** The simulator's seats, and the figure of light between them (simulator design). */
@@ -161,6 +168,10 @@ function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
     for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
       const c = cardSpot(kind, n);
       seen(kind === 'card' ? { kind, slot: n } : { kind, n }, c.u, c.v, 0.06, BOARD.w / 2, c.y - BOARD.h / 2, c.y + BOARD.h / 2, 7);
+    }
+    for (const kind of ['special', 'duty'] as const) for (let n = 0; n < SPECIALS[kind]; n++) {
+      const c = specialSpot(kind, n);
+      seen(kind === 'special' ? { kind, slot: n } : { kind, n }, c.u, c.v, BOARD.w / 2, 0.06, c.y - BOARD.h / 2, c.y + BOARD.h / 2, 7);
     }
   }
   if (r.id === 'simulator') {

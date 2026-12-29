@@ -72,6 +72,8 @@ import { Breathing } from './breathing';
 import { shoulderDistance, shoulderPoint } from './camera';
 import { Contracts, jobName, openDesk, type WorkDesk } from './contracts';
 import { Specials } from './special';
+import { clientRows, type SpecialDesk } from './specialCards';
+import { SPECIAL } from '../data/special';
 import { landingBy, markPlaces } from './contractSites';
 import type { DescentPlaces, WorkPlace } from './descentMap';
 import { GroundWork, type GroundHost } from './groundWork';
@@ -1411,6 +1413,38 @@ export class GameSession {
         return gone;
       },
     };
+  }
+
+  /** The special work the station has, and yours (special contracts design). */
+  specialWork(worlds: readonly string[]): SpecialDesk {
+    const s = this.special, now = this.mothership.time, stars = this.contracts.stars, there = WORLDS.filter((w) => worlds.includes(w.id));
+    return {
+      clients: clientRows((c) => s.level(c), (c) => s.next(c), stars),
+      cards: s.board(this.market.start, now, stars, there).map((offer) => offer && { offer, why: s.refusal(offer) }),
+      jobs: s.jobs.map((job) => ({ job, left: job.due === null ? null : job.due - now, line: this.specialLine(job.id) })),
+      take: (o) => s.take(o, now),
+      collect: (id) => {
+        const j = s.job(id), paid = s.settle(id, j?.facts.share ?? 1);
+        if (!j || !paid) return null;
+        this.market.money += paid.cr;
+        this.memory.add('did.special', 1, now);
+        this.memory.add(`did.${j.kind}`, 1, now);
+        return paid;
+      },
+      drop: (id) => s.drop(id),
+    };
+  }
+  /** How far a piece of special work is, in a few words. */
+  specialLine(id: string): string {
+    const j = this.special.job(id);
+    return !j ? '' : j.end === 'won' ? 'Done' : j.world ? 'Go to the mark on its map' : 'Fly to it: Tab finds it';
+  }
+  /** Special work whose time ran out is lost; says so ('' when there is none). */
+  specialNews(): string {
+    this.special.tick(this.mothership.time);
+    const lost = this.special.jobs.filter((j) => j.end === 'lost');
+    for (const j of lost) this.special.settle(j.id);
+    return lost.map((j) => `Lost: ${SPECIAL[j.kind].name.toLowerCase()}`).join(' · ');
   }
 
   /** Which mothership she is may have changed: whoever draws her is told how big she is. */

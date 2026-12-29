@@ -14,7 +14,7 @@ import { TUNING as T } from './data/tuning';
 import { MAX_MULE_JETS } from './game/muleJets';
 import { OfficeScreen } from './game/officeScreen';
 import { flightLine } from './game/office';
-import { Bay, type CardDeeds, type ListKind } from './game/bay';
+import { Bay, type CardDeeds, type ListKind, type SpecialDeeds } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
@@ -43,6 +43,7 @@ import { HULLS, NO_PARTS, shipSpec, type HullId, type ShipId } from './data/ship
 import { haveKg } from './game/contracts';
 import { ContractScreen } from './game/contractScreen';
 import { jobCards, type CardFace, type WorkPictures } from './game/workCards';
+import { specialJobCards, SpecialScreen, type SpecialFace } from './game/specialCards';
 import { SpaceGame } from './space/spaceGame';
 import { bodyOf } from './space/system';
 import { loadKit, type Kit } from './people/kit';
@@ -408,7 +409,7 @@ onKit(() => {
   }
   workPictures.miner = drawn('A miner', (s) => minerPicture(s, 256)) || workPictures.miner;
 });
-const myWork = () => jobCards(session.work(planetIds), workPictures);
+const myWork = () => [...jobCards(session.work(planetIds), workPictures), ...specialJobCards(session.specialWork(planetIds))];
 const shuttleCards = (): ShuttleCard[] => session.fleet.list.map((s) => {
   const spec = shipSpec(s.id, s.parts);
   return { n: s.n, name: spec.name, picture: pictureOfShip(s), holdKg: spec.holdKg, seats: spec.seats, wrecked: s.wrecked, flies: s === session.fleet.flying, rented: session.office.isRented(s.n) };
@@ -447,10 +448,10 @@ function station(note: string): void {
   const said = session.docked();
   if (session.isOver) return;
   const rent = session.life(planetIds).rentNews();
-  note = [said, note, session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
+  note = [said, note, session.specialNews(), session.lawNote, session.laws.news(session.mothership.time), rent].filter(Boolean).join(' · ');
   try {
     bay ??= new Bay(app, {
-      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue(), session.toEarn && licenceFirst(session.toEarn)), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), pictures: workPictures,
+      life: () => session.life(planetIds), laws: () => ({ laws: session.laws, clock: session.mothership.time }), buyer: () => session.buyer(), flight: () => flightLine(session.office, session.flightDue(), session.toEarn && licenceFirst(session.toEarn)), use: (n) => session.useShuttle(n), bought: () => session.bought(), cargoKg: () => session.loads.stores.kg(), work: () => session.work(planetIds), special: () => session.specialWork(planetIds), pictures: workPictures,
       clock: () => session.mothership.time, pass: (s) => session.passAtStation(s), rest: (s) => session.rest(s),
       talk: (id) => (TALKS[id] ? new Talk(id, TALKS[id], talkHost(session.talking(planetIds))) : null), face: faceOf, guests: () => guestsNow(session.talking(planetIds)), said: () => session.saveNow(),
       next: nextStep,
@@ -458,6 +459,7 @@ function station(note: string): void {
     });
     bay.onList = quickList;
     bay.onWork = openContract;
+    bay.onSpecial = openSpecial;
     bay.onAway = () => void fly();
     menu.hidden = true;
     space?.hide();
@@ -671,6 +673,20 @@ function openContract(f: CardFace, does: CardDeeds): void {
   walkOn = s.onBack = () => back();
   s.onTake = () => back(does.take());
   s.onHand = () => back(does.hand());
+  s.onDrop = () => back(does.drop());
+}
+/** A piece of special work, opened in the trading post (special contracts design). */
+function openSpecial(f: SpecialFace, does: SpecialDeeds): void {
+  const client = (f.kind === 'offer' ? f.offer : f.job).client, s = new SpecialScreen(menu, f, { money: session.market.money, client: session.specialWork(planetIds).clients.find((c) => c.id === client) });
+  const back = (note = '') => {
+    walkOn = null;
+    menu.hidden = true;
+    menu.classList.remove('clear');
+    bay?.resume(note);
+  };
+  walkOn = s.onBack = () => back();
+  s.onTake = () => back(does.take());
+  s.onCollect = () => back(does.collect());
   s.onDrop = () => back(does.drop());
 }
 const surveyHost = (worlds: string[]): SurveyHost => ({ surveys: session.surveys, worlds, money: () => session.market.money, open: async (id) => (await readPlanet(id)).p, pictures });
