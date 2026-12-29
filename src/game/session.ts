@@ -25,6 +25,7 @@ import type { StarSystem } from '../sky/system';
 import { Voyage } from '../space/voyage';
 import { callsAhead, forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { coughAt } from '../data/levels';
+import { FIRST, Licences, type Craft } from './licences';
 import { badgeOf } from './levelScore';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
@@ -1062,6 +1063,12 @@ export class GameSession {
   flightNow(): FlightNow {
     return { hull: this.hull, fleet: this.fleet, her: { fuel: this.voyage.fuel, tank: this.voyage.frame.tank } };
   }
+  /** What you may fly (ship looks design). */
+  readonly licences = new Licences(() => this.memory);
+  /** The ship of the next flight you have no licence for yet, or null. */
+  get toEarn(): Craft | null {
+    return this.licences.missing(this.hull, this.fleet);
+  }
   /** cr the next flight still costs: none once it is paid. */
   flightDue(): number {
     return this.office.paid ? 0 : this.office.total(this.flightNow());
@@ -1076,9 +1083,10 @@ export class GameSession {
    */
   undock(): boolean {
     const o = this.office;
-    if (this.mothership.mode !== 'dock' || !this.fleet.whole.length) return false;
+    if (this.mothership.mode !== 'dock' || !this.fleet.whole.length || this.toEarn) return false;
     if (!o.paid && (this.flightDue() > 0 || !o.pay(this.market, this.flightNow()))) return false;
     o.undock();
+    if (this.memory.get(FIRST)) this.memory.set(FIRST, 0, this.time);
     // Tanks bought with the flight go into the shuttle before the trip.
     this.topUp();
     this.saveNow();
@@ -1358,7 +1366,7 @@ export class GameSession {
   buyer(): Buyer {
     const self = this;
     return {
-      market: this.market, fleet: this.fleet, office: this.office, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
+      market: this.market, fleet: this.fleet, office: this.office, licences: this.licences, stock: this.stock, her: this.her, arms: this.armSteps, locker: this.lander.locker, newPack: () => this.gear.newPack(), shed: (kg) => this.shed(kg),
       get jets() {
         return self.jets;
       },

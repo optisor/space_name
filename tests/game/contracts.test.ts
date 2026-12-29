@@ -12,13 +12,14 @@ import { newJourney } from '../../src/game/joinGames';
 import { CRYO_ICE, ICE, ICE_CRUST, ICY_ROCK, METHANE_ICE, STAINED_ICE } from '../../src/geology/materials';
 import type { Buyer } from '../../src/game/shop';
 import { Office } from '../../src/game/office';
+import { allLicences } from './allLicences';
 
 const C = T.contracts, HOUR = 3600;
 const card = (over: Partial<Offer> = {}): Offer => ({ id: '1-0-0', who: 'x', world: 'moon-1001', work: { kind: 'goods', good: 'iron', kg: 5000 }, stars: 0, cr: 300, thing: null, time: 1000, seed: 1, ...over });
 function buyerOf(): Buyer {
   const j = newJourney(0.3);
   j.market.money = 0;
-  return { market: j.market, fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 99, shed: () => true };
+  return { market: j.market, licences: allLicences(), fleet: j.fleet, office: Office.owner(j.hull, false), stock: j.stock, her: j.her, hull: j.hull, jets: 0, arms: j.arms, locker: j.locker, newPack: () => 99, shed: () => true };
 }
 const lumps = (c: Cargo, good: Parameters<typeof itemOf>[0], n: number, kg: number) => {
   for (let i = 0; i < n; i++) c.add(itemOf(good), kg);

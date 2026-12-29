@@ -20,6 +20,8 @@ import { formatMass } from '../../src/game/mass';
 import { credits } from '../../src/game/trade';
 import { dockFromTrip, legCharge, wreckCharge } from '../../src/game/trips';
 import { NO_HANDS, Voyage } from '../../src/space/voyage';
+import { allLicences } from './allLicences';
+import { licenceFact, Licences } from '../../src/game/licences';
 
 const world = () => {
   const office = Office.start(1), fleet = Fleet.start();
@@ -72,7 +74,7 @@ function session() {
   market.money = 1e4;
   const s: GameSession = Object.create(GameSession.prototype);
   Object.assign(s, {
-    voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), office: Office.start(1), hull: 'standard', fleet: Fleet.start(),
+    licences: allLicences(), voyage: y, time: 0, over: false, memory, market, laws: new Laws(memory, market), ship: Object.assign(new ShipState({ x: 0, y: 0, z: 0 }), { leg: { kind: 'away' } }), office: Office.start(1), hull: 'standard', fleet: Fleet.start(),
     stores: new Cargo(Infinity), lander: { hold: new Cargo(Infinity) }, station: new Cargo(Infinity), life: () => ({ rent: () => 0 }), tend: () => {}, saveNow: vi.fn(), onMessage: vi.fn(), onHull: () => {},
   });
   /** What the flying screen does each frame: it asks for her, then steps her. */
@@ -98,6 +100,15 @@ function session() {
 }
 
 describe('the session at the dock', () => {
+  it('will not undock without the licence of every ship of the flight, though it is paid', () => {
+    const { s } = session();
+    Object.assign(s, { licences: new Licences(() => s.memory) });
+    expect([s.office.paid, s.toEarn, s.undock()]).toEqual([true, 'basic', false]);
+    s.memory.set(licenceFact('basic'), 1, 0);
+    expect([s.toEarn, s.undock()]).toEqual(['standard', false]);
+    s.memory.set(licenceFact('standard'), 1, 0);
+    expect([s.toEarn, s.undock()]).toEqual([null, true]);
+  });
   it('will not undock unpaid; pays a free flight itself', () => {
     const { s } = session();
     s.office.paid = false;

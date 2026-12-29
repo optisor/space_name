@@ -2,6 +2,7 @@ import { HULL_IDS, HULLS, SHIP_IDS, SHIPS, type HullId, type ShipId } from '../d
 import { TUNING as T } from '../data/tuning';
 import { buyHullOffer, buyRentedOffer, chooseHull, giveBack, packsOffered, rentLander, takePack, type Desk } from './counter';
 import { PACKS, wholeTanks, LEAST_T, TANK_KG, type FlightNow, type LineKind, type PackId } from './office';
+import { habitLine, licenceFirst, NO_LICENCE, type Craft } from './licences';
 import { shipOffer, type Offer } from './shop';
 import { credits } from './trade';
 
@@ -18,6 +19,9 @@ export const LINE_PICTURES: Readonly<Record<LineKind, string>> = {
   tanks: '<svg viewBox="0 0 40 40"><rect x="6" y="11" width="12" height="24" rx="4" fill="#4fa3ff"/><rect x="22" y="11" width="12" height="24" rx="4" fill="#4fa3ff"/><rect x="9" y="6" width="6" height="5" fill="#c8ccd4"/><rect x="25" y="6" width="6" height="5" fill="#c8ccd4"/></svg>',
   damage: '<svg viewBox="0 0 40 40"><path d="M7 33l15-15" stroke="#ffb066" stroke-width="5" stroke-linecap="round"/><circle cx="26" cy="14" r="8" fill="none" stroke="#ffb066" stroke-width="4"/></svg>',
 };
+
+/** Over a ship you may not fly yet. */
+const LOCK = '<svg class="lock" viewBox="0 0 40 44" aria-hidden="true"><path d="M11 20V13a9 9 0 0 1 18 0v7" fill="none" stroke="#ffd27a" stroke-width="5"/><rect x="5" y="19" width="30" height="22" rx="5" fill="#ffd27a"/><path d="M20 27v7" stroke="#1a1406" stroke-width="5" stroke-linecap="round"/></svg>';
 
 /** What the office's screen works with. */
 export interface OfficeHost {
@@ -93,7 +97,13 @@ export class OfficeScreen {
   /** Paid, or nothing to pay, and a lander that flies. */
   private get canGo(): boolean {
     const d = this.host.desk();
-    return (d.office.paid || d.office.total(this.now()) <= 0) && d.fleet.whole.length > 0;
+    return !this.first && (d.office.paid || d.office.total(this.now()) <= 0) && d.fleet.whole.length > 0;
+  }
+
+  /** The ship of this flight you have no licence for, or null. */
+  private get first(): Craft | null {
+    const d = this.host.desk();
+    return d.licences.missing(d.hull, d.fleet);
   }
 
   /** One of the screen's buttons: `what:arg`. */
@@ -139,9 +149,12 @@ export class OfficeScreen {
     return t >= LEAST_T ? t : 0;
   }
 
-  private card(attr: string, pictures: string, name: string, says: string, buttons: [string, string, string | null][], on = false): string {
+  private card(attr: string, pictures: string, name: string, says: string, buttons: [string, string, string | null][], on = false, ids: readonly Craft[] = []): string {
+    // Without her licence there is nothing to press: a closed lock, and where to earn it.
+    const shut = this.host.desk().licences.refusal(...ids) !== null, habit = ids.length === 1 ? habitLine(ids[0]) : '';
+    if (shut) buttons = [];
     const btns = buttons.map(([key, label, why]) => `<button type="button" data-do="${key}"${why ? ` disabled title="${esc(why)}"` : ''}>${esc(label)}</button>`).join('');
-    return `<div class="office-card${on ? ' on' : ''}" ${attr}><div class="office-pics">${pictures}</div><b>${esc(name)}</b><small>${esc(says)}</small>${btns}</div>`;
+    return `<div class="office-card${on ? ' on' : ''}${shut ? ' shut' : ''}" ${attr}><div class="office-pics">${pictures}${shut ? LOCK : ''}</div><b>${esc(name)}</b>${habit ? `<i>${esc(habit)}</i>` : ''}<small>${esc(says)}</small>${shut ? `<em>${NO_LICENCE}</em>` : btns}</div>`;
   }
 
   /** The craft there are to choose: packages, motherships, landers. */
@@ -149,7 +162,7 @@ export class OfficeScreen {
     const d = this.host.desk(), o = d.office, img = (src: string) => `<img alt="" src="${src}">`;
     const packs = packsOffered(d).map((id) => {
       const x = takePack(d, id), P = PACKS[id], on = o.packIn(d.hull, d.fleet) === id;
-      return this.card(`data-pack="${id}"`, img(this.host.hull(P.her)) + P.landers.map((l) => img(this.host.ship(l, false))).join(''), P.name, `${credits(x.cost!)} for the trip`, on ? [] : [[`pack:${id}`, 'Rent this', x.why]], on);
+      return this.card(`data-pack="${id}"`, img(this.host.hull(P.her)) + P.landers.map((l) => img(this.host.ship(l, false))).join(''), P.name, `${credits(x.cost!)} for the trip`, on ? [] : [[`pack:${id}`, 'Rent this', x.why]], on, [P.her, ...P.landers]);
     });
     const hulls = HULL_IDS.map((id) => {
       const c = chooseHull(d, id), b = buyHullOffer(d, id), here = id === d.hull, yours = o.own === id;
@@ -157,17 +170,17 @@ export class OfficeScreen {
       const btns: [string, string, string | null][] = [];
       if (!here) btns.push([`hull:${id}`, yours ? 'Fly yours' : 'Rent for this trip', c.why]);
       if (!yours) btns.push([`buyHull:${id}`, `Buy: ${credits(b.cost!)}`, b.why]);
-      return this.card(`data-hull="${id}"`, img(this.host.hull(id)), HULLS[id].name, says, btns, here);
+      return this.card(`data-hull="${id}"`, img(this.host.hull(id)), HULLS[id].name, says, btns, here, [id]);
     });
     const mine = d.fleet.list.map((s) => {
       const rented = o.isRented(s.n), btns: [string, string, string | null][] = [];
       if (rented && !s.wrecked) btns.push([`back:${s.n}`, 'Give back', giveBack(d, s.n).why], [`own:${s.n}`, `Buy: ${credits(SHIPS[s.id].price)}`, buyRentedOffer(d, s.n).why]);
       const says = s.wrecked ? (rented ? 'Wrecked: it goes back to the office' : 'Wrecked: the workshop brings it back') : rented ? `Rented: ${credits(SHIPS[s.id].rent)} for the trip` : 'Yours';
-      return this.card(`data-lander="${s.n}"`, img(this.host.ship(s.id, s.wrecked)), SHIPS[s.id].name, says, btns, !s.wrecked);
+      return this.card(`data-lander="${s.n}"`, img(this.host.ship(s.id, s.wrecked)), SHIPS[s.id].name, says, btns, !s.wrecked, [s.id]);
     });
     const more = SHIP_IDS.map((id) => {
       const r = rentLander(d, id), b = shipOffer(d, id);
-      return this.card(`data-lander="${id}"`, img(this.host.ship(id, false)), SHIPS[id].name, `Rent ${credits(SHIPS[id].rent)} a trip · buy ${credits(SHIPS[id].price)}`, [[`rent:${id}`, 'Rent for this trip', r.why], [`buy:${id}`, 'Buy', b.why]]);
+      return this.card(`data-lander="${id}"`, img(this.host.ship(id, false)), SHIPS[id].name, `Rent ${credits(SHIPS[id].rent)} a trip · buy ${credits(SHIPS[id].price)}`, [[`rent:${id}`, 'Rent for this trip', r.why], [`buy:${id}`, 'Buy', b.why]], false, [id]);
     });
     const row = (title: string, cards: string[]) => (cards.length ? `<h2>${title}</h2><div class="office-row">${cards.join('')}</div>` : '');
     return row('Packages', packs) + row('The mothership', hulls) + row('Your landers for the flight', mine) + row('More landers', more);
@@ -202,6 +215,6 @@ export class OfficeScreen {
     this.q<HTMLButtonElement>('[data-sell]').disabled = !(due > 0 && worth > 0);
     const go = this.q<HTMLButtonElement>('[data-go]');
     go.disabled = !this.canGo;
-    go.textContent = this.canGo ? 'Go aboard and undock' : d.fleet.whole.length ? 'Pay for the flight first' : 'Choose a lander first';
+    go.textContent = this.first ? licenceFirst(this.first) : this.canGo ? 'Go aboard and undock' : d.fleet.whole.length ? 'Pay for the flight first' : 'Choose a lander first';
   }
 }

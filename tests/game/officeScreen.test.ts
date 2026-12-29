@@ -11,12 +11,13 @@ import { Market } from '../../src/game/market';
 import { Office, packRent, TANK_KG } from '../../src/game/office';
 import { OfficeScreen, type OfficeHost } from '../../src/game/officeScreen';
 import { credits } from '../../src/game/trade';
+import { allLicences } from './allLicences';
 
 const open = (cr = 0) => {
   const m = new Market(0), office = Office.start(1);
   m.money = cr;
   office.backFromTrip();
-  const d: Desk = { market: m, fleet: Fleet.start(), office, her: NO_STEPS(), hull: 'standard' as HullId, shed: () => true };
+  const d: Desk = { market: m, licences: allLicences(), fleet: Fleet.start(), office, her: NO_STEPS(), hull: 'standard' as HullId, shed: () => true };
   const her = { fuel: 700, tank: 700 };
   const host: OfficeHost = {
     desk: () => d, her: () => her, worth: vi.fn(() => 0), fuel: vi.fn(), buyFuel: vi.fn(() => ''), tanks: vi.fn((n: number) => void office.setTanks(n)), buyTanks: vi.fn(() => ''), changed: vi.fn(),

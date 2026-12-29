@@ -164,7 +164,9 @@ Mothership's.
 
 - Pioneer and Mothership: the same keys give the same flight as before, digit for digit.
 - Each habit does what it says, and the autopilot lands and brings home every ship, empty and full, on every world.
-- A test pilot passes each exam; doing nothing, or flying her as if she were the Pioneer, does not.
+- A test pilot passes each lesson and each exam; doing nothing does not. Flying the Scout as if she were the Pioneer fails
+  her exam. The other habits are asked for in the lesson, which comes first: a pilot with a machine's patience can land those
+  ships without knowing them.
 - No ship can be rented, bought or had in a package without her licence; saved games keep theirs; a new game can always go on.
 - The balance test of the flight office with the four new ships.
 - In a real browser: every dashboard inside and outside, by day, night and dust, never black, and no slower than today beyond

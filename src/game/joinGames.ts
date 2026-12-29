@@ -14,6 +14,7 @@ import { Equipment, smallLocker, startLocker } from './equipment';
 import { Fleet } from './fleet';
 import { Gear } from './gear';
 import { encodeGround, encodeJourney, type GroundRecord, type JourneyRecord, type SiteRecord } from './journey';
+import { giveOld, noLicences } from './licences';
 import { Market } from './market';
 import { itemKg, type ItemKind } from './mass';
 import { Memory } from './memory';
@@ -44,12 +45,13 @@ export function newJourney(month = 0.5): JourneyRecord {
   ship.leg = { kind: 'away' };
   const market = Market.begin(month);
   market.money = T.market.begin;
-  const fleet = Fleet.start();
+  const fleet = Fleet.start(), memory = new Memory();
+  noLicences(memory);
   return {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
     stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market, fleet, office: Office.start(fleet.flying.n), stock: SMALL_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), orbits: new Map(), contracts: new Contracts(), memory: new Memory(), surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
+    voyage: null, station: new Cargo(Infinity), market, fleet, office: Office.start(fleet.flying.n), stock: SMALL_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), orbits: new Map(), contracts: new Contracts(), memory, surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
   };
 }
 
@@ -140,6 +142,8 @@ export async function joinGames(ds: DigStore, games: readonly OldGame[], at: num
   const anyone = kits.length > 0;
   j.crew = new Crew(anyone ? kits : Crew.start(() => j.gear.newPack()).kits);
   doses.forEach((d, i) => (j.crew.doses[i] = d));
+  j.memory = new Memory();
+  giveOld(j.memory, j.fleet, ['standard']);
   j.clock = 0;
   j.jets = MULE_JETS_FITTED;
   j.locker = new Cargo(Infinity);

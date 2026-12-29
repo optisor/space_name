@@ -21,6 +21,7 @@ import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
 import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, type Buyer, type Offer } from './shop';
 import { tradeIn } from './counter';
+import { habitLine, NO_LICENCE, type Craft } from './licences';
 import type { FlightLine } from './office';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
@@ -32,7 +33,7 @@ import type { Kit } from '../people/kit';
 import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
 import { SimulatorRoom } from './simulatorRoom';
-import { BOARD, CARDS, cardSpot, DESK_AT, frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone } from './stationPlan';
+import { BOARD, CARDS, cardSpot, DESK_AT, frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone, arrowTurn, wayTo, type LeadTo } from './stationPlan';
 import { goodName, partsOf, thingName, timeText, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
 import { HOMES } from '../data/homes';
@@ -76,6 +77,8 @@ export interface BayHost {
   face(id: string, looks: Looks): FacePictures | null;
   /** Who is here for a while: your crew, and who looks for work. */
   guests(): { list: { who: Named; day: Named['day'] }[]; away: string[] };
+  /** What you have to do next, in a line, and where; or null. */
+  next(): { text: string; to: LeadTo } | null;
   /** What hangs on the wall of your room. */
   wall(): WallOf;
   /** Something was said that is to be remembered. */
@@ -195,7 +198,7 @@ export class Bay {
     this.hud = document.createElement('div');
     this.hud.className = 'bay';
     this.hud.hidden = true;
-    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><b class="bay-bill"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
+    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><b class="bay-bill"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-next" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L20 20L12 15.5L4 20Z" fill="currentColor"/></svg><span></span></p><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
     parent.append(this.canvas, this.hud);
     this.hud.querySelector<HTMLButtonElement>('.bay-back')!.onclick = () => this.list('all');
     const s = this.scene;
@@ -543,7 +546,7 @@ export class Bay {
       m.position.set(p.x, 0.05, p.z);
       g.add(pad, m);
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
-      if (!s) this.sign(S.name, credits(S.price), p.x, top, p.z, 2.6, g, { hung: true });
+      if (!s) this.sign(S.name, b.licences.has(p.id) ? credits(S.price) : 'Licence needed', p.x, top, p.z, 2.6, g, { hung: true, colour: b.licences.has(p.id) ? undefined : '#ffb36b' });
       else {
         this.sign(S.name, shuttleSign(s.wrecked, s === b.fleet.flying, b.office.isRented(s.n)), p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
       }
@@ -567,7 +570,7 @@ export class Bay {
     }
     for (const id of HULL_IDS) {
       const H = HULLS[id], x = HULLS_AT[id], here = id === b.hull;
-      this.sign(H.name, !here ? credits(H.price) : b.office.own === id ? 'Yours' : 'Rented', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
+      this.sign(H.name, !b.licences.has(id) ? 'Licence needed' : !here ? credits(H.price) : b.office.own === id ? 'Yours' : 'Rented', x, 0.55, HULL_Z + 0.93, 1.9, g, { lean: 0.35, colour: here ? '#4fd27a' : '#e6edf3' });
       if (!here) continue;
       // The one she is: a ring of light round her on its plinth.
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.035, 8, 48), new THREE.MeshBasicMaterial({ color: 0x4fd27a }));
@@ -595,7 +598,7 @@ export class Bay {
     this.showFlight();
     const wall = this.host.wall();
     drawWall(this.model.wall, wall);
-    this.model.license(wall.licence);
+    this.model.license(wall.licences, wall.diploma, wall.picture);
     this.model.wallMap.needsUpdate = true;
     this.shadows = true;
     this.plate = '';
@@ -623,6 +626,15 @@ export class Bay {
     el.classList.toggle('warn', !line.paid);
     this.counter.show(line.text, line.paid);
     this.shipDoor.show(this.toShip);
+    const next = (this.leads = this.host.next()), n = this.hud.querySelector<HTMLElement>('.bay-next')!;
+    n.hidden = !next;
+    n.querySelector('span')!.textContent = next?.text ?? '';
+  }
+  private leads: ReturnType<BayHost['next']> = null;
+  /** The arrow of what comes next turns with you. */
+  private lead(): void {
+    if (!this.leads) return;
+    this.hud.querySelector<SVGElement>('.bay-next svg')!.style.transform = `rotate(${arrowTurn(this.at, this.yaw, wayTo(this.zone, this.leads.to)).toFixed(3)}rad)`;
   }
 
   private newcomers(): void {
@@ -1030,6 +1042,7 @@ export class Bay {
       this.sure = false;
     }
     this.drawPlate();
+    this.lead();
     this.renderer.render(this.scene, cam);
   }
 
@@ -1226,7 +1239,7 @@ export class Bay {
       }
       case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
       case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
-      case 'seat': return `<b>Flight simulator: ${t.ship === 'lander' ? 'the lander' : 'the mothership'}</b><p>Lessons and free flight. A crash in here does nothing</p><u>E: sit down</u>`;
+      case 'seat': return `<b>Flight simulator: ${t.ship === 'lander' ? 'the lander' : 'the mothership'}</b><p>Licences, lessons and free flight. A crash in here does nothing</p><u>E: sit down</u>`;
       case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
       case 'door': {
         const h = HOMES[t.n], n = h.who && NAMED.find((k) => k.id === h.who);
@@ -1266,11 +1279,11 @@ export class Bay {
     const o = this.offerAt(t), s = t.kind === 'mine' ? b.fleet.get(t.n)! : null;
     const does = o ? (o.cost === null ? `<u>${esc(o.why!)}</u>` : `<u class="${o.why ? 'no' : ''}">${o.why ? `${credits(o.cost)} · ${esc(o.why)}` : `E: buy for ${credits(o.cost)}`}</u>`)
       : `<u>${s && b.fleet.flying === s ? 'It flies next' : 'E: fly this one next'}</u>`;
-    if (t.kind === 'sale') return `<b>${esc(SHIPS[t.id].name)}</b><p>${esc(SHIPS[t.id].about)}</p>${bars(SHIPS[t.id])}<p>${priceLine(SHIPS[t.id].rent, SHIPS[t.id].price)}</p><u>${AT_OFFICE}</u>`;
+    if (t.kind === 'sale') return `<b>${esc(SHIPS[t.id].name)}</b><p>${esc(SHIPS[t.id].about)}</p>${habitText(t.id)}${bars(SHIPS[t.id])}<p>${priceLine(SHIPS[t.id].rent, SHIPS[t.id].price)}</p>${toHave(b, t.id)}`;
     if (s && t.kind === 'mine') {
       if (!t.part) {
         const held = b.office.isRented(s.n) ? `<p>Rented: ${credits(SHIPS[s.id].rent)} a trip</p>` : '';
-        return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${held}${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}`;
+        return `<b>${esc(o?.name ?? SHIPS[s.id].name)}</b>${held}${habitText(s.id)}${o ? `<p>${esc(o.about)}</p>` : bars(shipSpec(s.id, s.parts))}${does}`;
       }
       return `<b>${esc(PARTS[t.part].name)}</b>${pips(s.parts[t.part as PartId], PARTS[t.part].cost.length)}<p>${esc(o!.about)}</p>${does}`;
     }
@@ -1303,8 +1316,12 @@ function hullPlate(b: Buyer, id: HullId): string {
   const worth = trade ? `<p>Yours counts ${credits(trade)}${trade > H.price ? `; buying, ${credits(trade - H.price)} back` : ''}</p>` : '';
   const strong = `<div class="strong">${row('Hold', 'hold', `${Math.round(f.hold / 1000)} t`)}${row('Tank', 'tank', `${Math.round(f.tank)} t`)}${row('Places', 'places', String(f.places))}</div>`;
   const held = own === id ? (here ? 'Yours: she flies' : 'Yours: she stays at the station') : here ? `Rented for this trip: ${credits(H.rent)}` : priceLine(H.rent, H.price);
-  return `<b>${esc(H.name)}</b><p>${esc(H.about)}</p>${strong}<p>${held}</p>${worth}<u>${AT_OFFICE}</u>`;
+  return `<b>${esc(H.name)}</b><p>${esc(H.about)}</p>${habitText(id)}${strong}<p>${held}</p>${worth}${toHave(b, id)}`;
 }
+/** How she flies that is hers alone. */
+const habitText = (id: Craft): string => (habitLine(id) ? `<p class="habit">${esc(habitLine(id))}</p>` : '');
+/** The way to have her: at the office, or first her licence. */
+const toHave = (b: Buyer, id: Craft): string => (b.licences.has(id) ? `<u>${AT_OFFICE}</u>` : `<u class="no">🔒 ${NO_LICENCE}</u>`);
 
 function dotPicture(): THREE.CanvasTexture {
   const c = document.createElement('canvas'), g = c.getContext('2d');

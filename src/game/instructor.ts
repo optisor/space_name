@@ -135,11 +135,12 @@ export function seeLander(f: Flying, w: { gravity: number; cargoKg(): number }, 
   out.fuel = f.flight.fuel;
   out.leave = v.leave;
   out.far = mark ? Math.hypot(mark.x - f.flight.x, mark.z - f.flight.z) : Infinity;
+  out.load = Math.hypot(f.flight.load.f, f.flight.load.r);
   return out;
 }
-export const newLanderSeen = (): LanderSeen => ({ up: false, height: 0, climb: 0, side: 0, brakes: 1, tilt: 0, slope: 0, fuel: 1, leave: 0, far: Infinity, touch: null, away: null });
+export const newLanderSeen = (): LanderSeen => ({ up: false, height: 0, climb: 0, side: 0, brakes: 1, tilt: 0, slope: 0, fuel: 1, leave: 0, far: Infinity, load: 0, touch: null, away: null });
 
-const N = new THREE.Vector3(), R = new THREE.Vector3(), LACK: Need = { dir: new THREE.Vector3(), size: 0 };
+const N = new THREE.Vector3(), R = new THREE.Vector3(), A = new THREE.Vector3(), LACK: Need = { dir: new THREE.Vector3(), size: 0 };
 const DEG = 180 / Math.PI;
 export function seeHer(y: Voyage, out: HerSeen): HerSeen {
   if (y.mode !== 'fly') return out;
@@ -150,6 +151,11 @@ export function seeHer(y: Voyage, out: HerSeen): HerSeen {
   out.lacks = n.size;
   out.aim = n.size > 0 ? n.dir.angleTo(N) * DEG : 0;
   out.cross = R.lengthSq() > 1e-12 ? R.angleTo(N) * DEG : 0;
+  out.hot = y.hot;
+  // What is left of how she moves against it once the way there is taken off.
+  A.subVectors(posAt(y.target, y.time, R), y.p).normalize();
+  velAt(y.target, y.time, R).sub(y.v);
+  out.slide = R.addScaledVector(A, -R.dot(A)).length();
   out.far = posAt(y.target, y.time, R).distanceTo(y.p);
   out.closing = c.speed;
   out.brake = c.brake;
@@ -159,7 +165,7 @@ export function seeHer(y: Voyage, out: HerSeen): HerSeen {
   out.fuel = y.fuel;
   return out;
 }
-export const newHerSeen = (): HerSeen => ({ target: '', aim: 0, cross: 180, lacks: 0, far: 0, closing: 0, brake: Infinity, capV: 1, onCourse: false, hitIn: Infinity, fuel: 700, burnt: 0, at: null });
+export const newHerSeen = (): HerSeen => ({ target: '', aim: 0, cross: 180, lacks: 0, far: 0, closing: 0, brake: Infinity, capV: 1, onCourse: false, hitIn: Infinity, slide: 0, hot: false, fuel: 700, burnt: 0, at: null });
 
 /** Puts her where a lesson's flight begins. */
 export function placeHer(y: Voyage, from: { by: string; free: { km: number; closing: number } | null; target: string }): void {
@@ -176,4 +182,4 @@ export function placeHer(y: Voyage, from: { by: string; free: { km: number; clos
 }
 
 /** What there is of a lesson in the journey's memory. */
-export const factOf = (l: Pick<Lesson, 'id'>): string => `sim.${l.id}`;
+export const factOf = (l: Pick<Lesson, 'id'>): string => (l.id.startsWith('fly.') ? l.id : `sim.${l.id}`);

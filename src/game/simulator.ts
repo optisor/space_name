@@ -3,8 +3,9 @@ import {
   HER_WARNS, KEY_ROWS, LANDER_WARNS, LESSONS, type HerFrom, type HerLesson, type HerSeen, type LanderFrom, type LanderLesson, type LanderSeen, type Leg, type Lesson, type LineId, type SimShip,
 } from '../data/lessons';
 import { herFrame, NO_STEPS } from '../data/prices';
+import { herWarns, isLicence, landerWarns, type LicenceFlight } from '../data/licenceFlights';
 import { isLevel, warnsOf, type Circle, type Level } from '../data/levels';
-import { NO_PARTS, type ShipId } from '../data/ships';
+import { NO_PARTS, type HullId, type ShipId } from '../data/ships';
 import type { PlanetData } from '../planetgen/generate';
 import type { SpaceGame } from '../space/spaceGame';
 import { Voyage } from '../space/voyage';
@@ -49,8 +50,10 @@ export interface SimHost {
   get(name: string): number;
   set(name: string, v: number): void;
   /** All ten are passed, for the first time: what is said of it. */
-  licence(): string;
-  passed(l: Lesson, licence: string | null): void;
+  diploma(): string;
+  passed(l: Lesson, diploma: string | null): void;
+  /** A lesson or an exam towards a licence is passed. */
+  earned(l: LicenceFlight): void;
   /** A level is passed: how, what the best was before, and the rank whose badge that earned, or null. */
   scored(l: Level, now: Result, before: Result | null, badge: number | null): void;
   failed(why: string): void;
@@ -114,6 +117,10 @@ export class Simulator {
   private get level(): Level | null {
     return this.lesson && isLevel(this.lesson) ? this.lesson : null;
   }
+  /** What is flown now is towards a licence, or null. */
+  private get towards(): LicenceFlight | null {
+    return this.lesson && isLicence(this.lesson) ? this.lesson : null;
+  }
   isPassed(l: Lesson): boolean {
     return this.host.get(factOf(l)) > 0;
   }
@@ -143,8 +150,9 @@ export class Simulator {
     this.leg = 0;
     this.paused = false;
     this.then = null;
-    // Each seat's first lesson begins with its keys.
-    this.keysFirst = this.lesson?.n === 1 && !this.level && this.advice;
+    // Each seat's first lesson begins with its keys; and so does the first ship's, for one who has not flown yet.
+    const t = this.towards;
+    this.keysFirst = this.advice && (t ? !t.exam && (t.craft === 'basic' || t.craft === 'standard') && !this.isPassed(t) : this.lesson?.n === 1 && !this.level);
     if (first) this.loop();
     await this.begin(true);
   }
@@ -175,7 +183,7 @@ export class Simulator {
 
   private async beginLander(opens: boolean, token: number): Promise<void> {
     const h = this.host, f = this.free, l = this.lesson as LanderLesson | null, leg: Leg<LanderSeen, LanderFrom> | null = l?.legs[this.leg] ?? null;
-    const from: LanderFrom = leg?.from ?? { world: f!.world, up: TOP.up, aside: TOP.aside, mark: null, full: f!.full, fuel: 1 }, lv = this.level, id: ShipId = f?.lander ?? lv?.lander ?? 'basic';
+    const from: LanderFrom = leg?.from ?? { world: f!.world, up: TOP.up, aside: TOP.aside, mark: null, full: f!.full, fuel: 1 }, lv = this.level, t = this.towards, id: ShipId = f?.lander ?? lv?.lander ?? (t?.ship === 'lander' ? t.craft : 'basic');
     const s = (this.session ??= this.made());
     this.hooks.still = true;
     // A level holds its own hour and weather, so a lesson after it begins on a world of its own again.
@@ -204,7 +212,7 @@ export class Simulator {
     const d = s.debugFlight(), p = (await h.read(from.world)).p, z = p.meta.landingAreas[0];
     if (token !== this.token) return;
     this.hooks.cargoKg = from.full ? d.ship.spec.holdKg : 0;
-    this.hooks.help = h.help();
+    this.hooks.help = t?.exam ? 0 : h.help();
     this.hooks.keys = l ? FLY : FREE;
     this.hooks.wind = lv?.wind ? { push: lv.wind, steady: lv.steady } : null;
     this.hooks.dead = !!lv?.dead;
@@ -221,7 +229,7 @@ export class Simulator {
     });
     s.simCircle(this.circle);
     this.hooks.still = false;
-    this.teach = { ship: 'lander', i: new Instructor(leg, lv ? warnsOf(lv.rank) : LANDER_WARNS, opens || this.leg ? this.opening : 'onward') };
+    this.teach = { ship: 'lander', i: new Instructor(leg, lv ? warnsOf(lv.rank) : t ? landerWarns(t) : LANDER_WARNS, opens || this.leg ? this.opening : 'onward') };
   }
 
   private made(): GameSession {
@@ -237,24 +245,25 @@ export class Simulator {
   }
 
   private beginHer(opens: boolean): void {
-    const h = this.host, l = this.lesson as HerLesson | null, leg: Leg<HerSeen, HerFrom> | null = l?.legs[0] ?? null, space = h.space;
+    const h = this.host, l = this.lesson as HerLesson | null, leg: Leg<HerSeen, HerFrom> | null = l?.legs[0] ?? null, space = h.space, t = this.towards;
+    const hull: HullId = t?.ship === 'her' ? t.craft : this.free?.hull ?? 'standard';
     if (!space) throw new Error('this browser gave the game no picture of space');
     if (!this.voyage || opens) {
-      const y = (this.voyage = new Voyage(h.planets(), () => 0, 0, herFrame({ ...NO_STEPS(), autopilot: l ? 0 : 1 })));
+      const y = (this.voyage = new Voyage(h.planets(), () => 0, 0, herFrame({ ...NO_STEPS(), autopilot: l ? 0 : 1 }, hull)));
       placeHer(y, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
       space.lend({
         voyage: () => y, cargo: () => 0, shuttle: () => ({ id: 'basic', parts: NO_PARTS(), wrecked: false }), save: () => {}, pass: () => {},
         arrived: (at) => this.arrived(at.id), lost: () => this.crash('fell'), pause: () => this.pause(),
         refuse: (a) => (!this.lesson ? null : a === 'autoFast' || a === 'autoSave' ? 'No autopilot in a lesson: you fly' : a === 'tug' ? 'No tug in a lesson' : null),
       });
-      space.view.setHull('standard');
+      space.view.setHull(hull);
       space.view.lines = PICTURE;
     } else placeHer(this.voyage, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
     this.her = newHerSeen();
     h.flies('her');
     h.view.screen(space.view.canvas);
     space.fly();
-    this.teach = { ship: 'her', i: new Instructor(leg, HER_WARNS, opens ? this.opening : 'onward') };
+    this.teach = { ship: 'her', i: new Instructor(leg, t ? herWarns(t) : HER_WARNS, opens ? this.opening : 'onward') };
   }
 
   // ---------- the keys, before the first lesson ----------
@@ -407,9 +416,17 @@ export class Simulator {
       return;
     }
     h.set(factOf(l), 1);
-    const all = !h.get('sim.licence') && LESSONS.every((k) => this.isPassed(k)), words = all ? h.licence() : null;
+    if (isLicence(l)) {
+      h.view.say(l.exam ? 'kWon' : 'kTaught', true);
+      this.soon(CARD, () => {
+        this.still();
+        h.earned(l);
+      });
+      return;
+    }
+    const all = !h.get('sim.licence') && LESSONS.every((k) => this.isPassed(k)), words = all ? h.diploma() : null;
     if (all) h.set('sim.licence', 1);
-    h.view.say(all ? 'licence' : (['passed1', 'passed2', 'passed3'] as const)[l.n % 3], true);
+    h.view.say(all ? 'diploma' : (['passed1', 'passed2', 'passed3'] as const)[l.n % 3], true);
     this.soon(CARD, () => {
       this.still();
       h.passed(l, words);

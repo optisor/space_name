@@ -31,7 +31,7 @@ export const coughAt = (t: number): boolean => t % COUGH.every > COUGH.every - C
 const NOON = 12, NIGHT = 0;
 const inside = (s: LanderSeen, c: Circle) => s.far <= c.r;
 /** Down in the circle. Outside it, on a bent leg, dry or away over the edge it begins again. */
-const landIn = (say: LineId, goal: string, at: Circle, help: LineId[] = []): Part<LanderSeen> => ({
+export const landIn = (say: LineId, goal: string, at: Circle, help: LineId[] = []): Part<LanderSeen> => ({
   say, help, goal, at, done: (s) => s.touch === 'safe' && inside(s, at), left: (s) => s.far + s.height,
   fails: (s) => (s.touch === 'safe' && inside(s, at) ? null : s.touch === 'hard' ? 'bent' : s.touch === 'safe' ? 'vOutside' : s.away !== null ? 'vAway' : s.fuel <= 0 && !s.up ? 'stranded' : null),
 });

@@ -18,11 +18,12 @@ import { Office } from '../../src/game/office';
 import { waresIn } from '../../src/game/trade';
 import { reach } from '../../src/space/orbit';
 import { Voyage } from '../../src/space/voyage';
+import { allLicences } from './allLicences';
 
 const buyer = (cr: number): Buyer & { gear: Gear } => {
   const gear = new Gear(), market = new Market(0);
   market.money = cr;
-  return { gear, market, fleet: Fleet.start(), office: Office.owner('standard', false), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
+  return { gear, licences: allLicences(), market, fleet: Fleet.start(), office: Office.owner('standard', false), stock: NO_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, arms: NO_ARMS(), locker: new Cargo(Infinity), newPack: () => gear.newPack(), shed: () => true };
 };
 
 describe('the shop', () => {

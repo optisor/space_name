@@ -295,5 +295,6 @@ export const cannotFly = (o: Office, f: FlightNow, money: number, worth: number)
 
 /** The corner line in the bay (flight office design): whether the next flight is paid. Nothing on the planet. */
 export interface FlightLine { text: string; paid: boolean }
-export const flightLine = (o: Office, due: number): FlightLine =>
-  o.paid || due <= 0 ? { text: 'Flight paid', paid: true } : { text: 'Pay for the flight at the office', paid: false };
+/** `first`: what must be done before any flight, as a licence to earn; or null. */
+export const flightLine = (o: Office, due: number, first: string | null = null): FlightLine =>
+  first ? { text: first, paid: false } : o.paid || due <= 0 ? { text: 'Flight paid', paid: true } : { text: 'Pay for the flight at the office', paid: false };

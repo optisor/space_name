@@ -5,6 +5,7 @@ import { partCost, PARTS, rebuildCost, SHIPS, type HullId, type PartId, type Shi
 import type { Cargo } from './cargo';
 import { isLaser, put } from './equipment';
 import type { Fleet } from './fleet';
+import type { Licences } from './licences';
 import type { Market } from './market';
 import type { Office } from './office';
 
@@ -14,6 +15,8 @@ export interface Buyer {
   fleet: Fleet;
   /** The flight office: what is rented (flight office design). */
   office: Office;
+  /** What you may fly (ship looks design). */
+  licences: Licences;
   /** Machines to build with, wherever you go. */
   stock: Kit;
   her: HerSteps;
@@ -49,8 +52,8 @@ const offer = (b: Buyer, name: string, about: string, cost: number | null, get: 
 
 export const places = (b: Pick<Buyer, 'her' | 'hull'>): number => herFrame(b.her, b.hull).places;
 
-export function shipOffer(b: Pick<Buyer, 'fleet' | 'market' | 'her' | 'hull'>, id: ShipId): Offer {
-  const s = SHIPS[id], why = b.fleet.buyRefusal(id, places(b), b.market);
+export function shipOffer(b: Pick<Buyer, 'fleet' | 'market' | 'her' | 'hull' | 'licences'>, id: ShipId): Offer {
+  const s = SHIPS[id], why = b.licences.refusal(id) ?? b.fleet.buyRefusal(id, places(b), b.market);
   return { name: s.name, about: s.about, cost: s.price, why, buy: () => why === null && !!b.fleet.buy(id, places(b), b.market) };
 }
 /** Why a wrecked rented one is not brought back here: it goes back at the dock. */

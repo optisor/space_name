@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { drawLicence, WALL_M } from './roomWall';
+import type { Craft } from './licences';
+import { drawLicences, LICENCES_M, WALL_M } from './roomWall';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/random';
 import { HANGING, CASES, MAPS, RING, ROOMS, STREET, type Face, type RoomData, type Side, type Stand } from '../data/station';
@@ -448,9 +449,10 @@ export class StationModel {
   /** On the wall of your room: what you have done (`roomWall.ts`). */
   readonly wall = document.createElement('canvas');
   readonly wallMap = new THREE.CanvasTexture(this.wall);
-  /** Your pilot's licence, on the wall across from it; hidden until you have one. */
-  readonly licence = new THREE.CanvasTexture(document.createElement('canvas'));
-  private readonly licenceOn = new THREE.Group();
+  /** The board of licences, on the wall across from it, and the ships' pictures on it. */
+  readonly licences = new THREE.CanvasTexture(document.createElement('canvas'));
+  private readonly ships = new Map<Craft, HTMLImageElement>();
+  private hung = '';
   /** A soft round dark, for what stands on a floor. */
   readonly soft: THREE.Texture;
   private readonly mats: Record<Kind, THREE.Material>;
@@ -490,12 +492,10 @@ export class StationModel {
     this.wallMap.anisotropy = 8;
     const own = ROOMS.find((r) => r.id === 'room')!, w = inRoom(own, own.w / 2 - 0.04, 3.3);
     this.plane(this.rooms.get('room')!.g, this.wallMap, WALL_M.w, WALL_M.h, w.x, 1.95, w.z, w.x > own.s ? -Math.PI / 2 : Math.PI / 2, own.s, true);
-    const l = inRoom(own, -own.w / 2 + 0.05, 4.7);
-    this.licence.colorSpace = THREE.SRGBColorSpace;
-    this.licence.anisotropy = 8;
-    this.licenceOn.visible = false;
-    this.rooms.get('room')!.g.add(this.licenceOn);
-    this.plane(this.licenceOn, this.licence, 1.16, 0.8, l.x, 1.85, l.z, Math.PI / 2, own.s);
+    const l = inRoom(own, -own.w / 2 + 0.05, 3.3);
+    this.licences.colorSpace = THREE.SRGBColorSpace;
+    this.licences.anisotropy = 8;
+    this.plane(this.rooms.get('room')!.g, this.licences, LICENCES_M.w, LICENCES_M.h, l.x, 1.98, l.z, Math.PI / 2, own.s, true);
     this.holo.rotation.z = f.a;
     this.rooms.get('workshop')!.g.add(this.holo);
     this.stars();
@@ -734,13 +734,26 @@ export class StationModel {
     this.root.add(this.sky);
   }
 
-  /** The licence on the wall of your room, once you have it. */
-  license(has: boolean): void {
-    if (has && !this.licenceOn.visible) {
-      drawLicence(this.licence.image as HTMLCanvasElement);
-      this.licence.needsUpdate = true;
+  /** The licences on the wall of your room; a ship's picture comes onto hers when it has loaded. */
+  license(has: readonly Craft[], diploma: boolean, picture: (id: Craft) => string): void {
+    const key = `${has} ${diploma}`;
+    if (key === this.hung) return;
+    this.hung = key;
+    const draw = () => {
+      drawLicences(this.licences.image as HTMLCanvasElement, has, diploma, this.ships);
+      this.licences.needsUpdate = true;
+    };
+    for (const id of has) {
+      const src = this.ships.has(id) ? '' : picture(id);
+      if (!src) continue;
+      const img = new Image();
+      img.onload = () => {
+        this.ships.set(id, img);
+        if (this.hung === key) draw();
+      };
+      img.src = src;
     }
-    this.licenceOn.visible = has;
+    draw();
   }
 
   /** What changes in the rooms: whose homes are open, where the tree is, and the colours of the stones you found. */

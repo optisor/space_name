@@ -303,3 +303,19 @@ export { HANGING };
 /** The hour a journey begins at, on the station; a day there has 24. */
 const FIRST_HOUR = 9;
 export const stationHour = (clock: number): number => (((FIRST_HOUR + clock / 3600) % 24) + 24) % 24;
+
+/** Something to be led to on foot: a seat of the simulator, or the door to the ship. */
+export type LeadTo = 'lander' | 'her' | 'gate';
+/** Where the arrow points now, on the way there: out by your room's door, along the street, in by the other. */
+export function wayTo(zone: Pick<Zone, 'id'>, to: LeadTo): Flat {
+  const goal: ZoneId = to === 'gate' ? 'bay' : 'simulator', door = (z: ZoneId) => DOORWAYS.find((d) => d.zone === z)!;
+  if (zone.id === goal) {
+    const seat = SIM_SEATS.find((s) => s.ship === to);
+    return seat ? inRoom(ROOMS.find((r) => r.id === 'simulator')!, seat.u, seat.v) : { x: GATE_AT.x, z: GATE_AT.z };
+  }
+  if (zone.id !== 'street') return { x: door(zone.id).s, z: MID };
+  const d = door(goal);
+  return { x: d.s, z: d.side === 'near' ? HALL.z1 - 1.5 : FAR + RING.wall + 1.5 };
+}
+/** rad to turn an arrow that points up, clockwise, so that it shows the way from `at` for one who looks along `yaw`. */
+export const arrowTurn = (at: Flat, yaw: number, to: Flat): number => yaw - Math.atan2(-wrap(to.x - at.x), at.z - to.z);
