@@ -130,6 +130,7 @@ try {
   space = new SpaceGame(app, {
     voyage: () => session.mothership, cargo: () => session.loads.stores.kg() / 1000, save: () => session.saveNow(), pass: (s) => session.passInOrbit(s),
     shuttle: () => session.fleet.flying,
+    shuttles: () => session.fleet.whole.length,
     arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home' : '')),
     lost, pause: () => {
       space?.hold(true);
@@ -337,7 +338,7 @@ function pictureOfHull(id: HullId): string {
   let src = hullPictures.get(id);
   if (src === undefined) {
     try {
-      src = stage ? herPicture(stage, HULLS[id].size, 120) : '';
+      src = stage ? herPicture(stage, id, 120) : '';
     } catch (err) {
       console.warn(`A mothership could not be drawn: ${errText(err)}`);
       src = '';
@@ -465,9 +466,9 @@ function station(note: string): void {
 
 let bay: Bay | null = null;
 // Also told when a journey is taken up.
-session.onHull = (size) => {
-  space?.view.setHull(size);
-  bay?.setHull(size);
+session.onHull = (hull) => {
+  space?.view.setHull(hull);
+  bay?.setHull(hull);
 };
 /** Closes the list that is open over the station, and you walk on. */
 let walkOn: ((board?: boolean) => void) | null = null;
@@ -617,7 +618,7 @@ async function standUp(why = ''): Promise<void> {
   hudRoot.hidden = true;
   hud.reset();
   await simulator.end().catch((err) => console.warn(`The simulator did not close cleanly: ${errText(err)}`));
-  space?.view.setHull(HULLS[session.hull].size);
+  space?.view.setHull(session.hull);
   session.scene.covered = true;
   if (bay) bay.enter('back', why, !!why);
   else station(why);

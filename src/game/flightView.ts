@@ -3,7 +3,7 @@ import { puffTexture } from '../render/decorView';
 import { jetFade } from '../render/jetFade';
 import type { Verdict } from './flight';
 import type { Flying } from './flying';
-import { hullRadiusAt, SHIPS, type ShipId } from '../data/ships';
+import { hullRadiusAt, SHIPS, type ShipId, type ShipShape } from '../data/ships';
 import { buildWreck } from './landerModel';
 import type { Mark, Wreck } from './shipState';
 
@@ -20,6 +20,8 @@ export function steerJets(s: Readonly<{ f: number; r: number; y: number }>): [nu
   const turn = Math.abs(s.y) / 2;
   return [Math.max(0, -s.f), Math.max(0, s.f), Math.max(s.r, turn), Math.max(-s.r, turn)];
 }
+/** The most engines a ship has. */
+const ENGINES = Math.max(...Object.values(SHIPS).map((s) => (s.shape as ShipShape).bells?.length ?? 1));
 const JET_FADE = 0.4; // s a shuttle jet takes to die away
 /** Points round a level's circle. */
 const AROUND = 72;
@@ -61,13 +63,22 @@ export class FlightView {
   constructor(private readonly add: (o: THREE.Object3D, key: string) => void, private readonly remove: (o: THREE.Object3D) => void, dust: number) {
     const basic = (color: number, opacity: number, o: THREE.MeshBasicMaterialParameters = {}) =>
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, ...o });
-    for (const [r, l, c, a] of [[0.5, 3.6, 0x8fc8ff, 0.45], [0.28, 2.2, 0xf4fbff, 0.9]] as const) {
+    const cones = ([[0.5, 3.6, 0x8fc8ff, 0.45], [0.28, 2.2, 0xf4fbff, 0.9]] as const).map(([r, l, c, a]) => {
       const g = new THREE.ConeGeometry(r, l, 12, 1, true);
       g.rotateX(Math.PI);
       g.translate(0, -l / 2, 0);
-      const m = new THREE.Mesh(g, basic(c, a, { blending: THREE.AdditiveBlending, toneMapped: false }));
-      this.flameParts.push(m);
-      this.flame.add(m);
+      return new THREE.Mesh(g, basic(c, a, { blending: THREE.AdditiveBlending, toneMapped: false }));
+    });
+    // One for each engine a ship may have.
+    for (let i = 0; i < ENGINES; i++) {
+      const one = new THREE.Group();
+      for (const c of cones) {
+        const m = c.clone();
+        this.flameParts.push(m);
+        one.add(m);
+      }
+      one.visible = !i;
+      this.flame.add(one);
     }
     this.flame.position.y = 0.75;
     // The outer flame's look, small. Its base is at the hull and it points out: ahead is -z.
@@ -142,6 +153,11 @@ export class FlightView {
     const s = SHIPS[id], [y, k] = s.shape.flame;
     this.flame.position.y = y + 0.05;
     this.flame.scale.setScalar(k);
+    const bells = (s.shape as ShipShape).bells ?? [[0, 0]];
+    this.flame.children.forEach((o, i) => {
+      o.visible = i < bells.length;
+      if (bells[i]) o.position.set(bells[i][0] / k, 0, bells[i][1] / k);
+    });
     // Just off the skin, where the steering help's thrusters are.
     const high = s.height * 0.8, out = (hullRadiusAt(s.shape, high) ?? 1) + 0.05;
     this.jets.children.forEach((o, i) => o.position.set(JET_OUT[i][0] * out, high, JET_OUT[i][1] * out));
@@ -230,8 +246,7 @@ export class FlightView {
     if (this.flame.visible) {
       // A quick flicker, the same for every run.
       const w = 0.9 + 0.1 * Math.sin(this.clock * 71) * Math.sin(this.clock * 43);
-      this.flameParts[0].scale.set(0.8 + 0.2 * k, k * w, 0.8 + 0.2 * k);
-      this.flameParts[1].scale.set(1, k * (1.9 - w), 1);
+      this.flameParts.forEach((m, i) => (i % 2 ? m.scale.set(1, k * (1.9 - w), 1) : m.scale.set(0.8 + 0.2 * k, k * w, 0.8 + 0.2 * k)));
     }
     this.under.visible = up && v.height < 90 && v.height > 0.15;
     if (this.under.visible) {

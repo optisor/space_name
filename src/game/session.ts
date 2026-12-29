@@ -108,6 +108,7 @@ import { Input, moveInput } from './input';
 import { Lander } from './lander';
 import { boards, equipStores, portGround, portHint, screenHint, whatE } from './loadingPort';
 import { Market } from './market';
+import { setSheen } from '../ships/kit';
 import { buildLander, fitPort, setLegs, shipTurn } from './landerModel';
 import { loadEffect, suitLimitKg, type LoadEffect } from './load';
 import type { ArmInput, ArmPoint, ArmPose } from './machineArm';
@@ -989,7 +990,7 @@ export class GameSession {
     this.planetId = j.planet;
     this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
     this.voyage.load(j.voyage, j.clock, j.planet);
-    this.onHull(HULLS[this.hull].size);
+    this.onHull(this.hull);
     this.office = j.office;
     // The lander is down there: so she is above.
     if (!this.aloft && j.planet && this.voyage.at.id !== j.planet) this.voyage.place(j.planet);
@@ -1392,7 +1393,7 @@ export class GameSession {
   }
 
   /** Which mothership she is may have changed: whoever draws her is told how big she is. */
-  onHull: (size: number) => void = () => {};
+  onHull: (hull: HullId) => void = () => {};
 
   /**
    * Something was bought at the station: the ship that flies may be better now, or the mothership, or she is another.
@@ -1409,7 +1410,7 @@ export class GameSession {
     this.countShips();
     const s = this.fleet.flying;
     if (!s.wrecked) this.refit(this.aloft);
-    this.onHull(HULLS[this.hull].size);
+    this.onHull(this.hull);
     this.saveNow();
     return notes.join(' · ');
   }
@@ -6474,6 +6475,7 @@ export class GameSession {
     this.landerSwitch.look(f.up ? this.sun : day(p.x, p.y + 3, p.z));
     this.lamp?.place(eye, this.dir, out && this.lampSwitch.on);
     if (!m) return;
+    setSheen(m, f.up ? this.sun : day(p.x, p.y + 3, p.z));
     // No lights without shadows through the rock into a mine under it.
     const under = out && eye.y < p.y - 1 && this.scene.lightAt(eye.x, eye.y, eye.z).day < 0.1;
     this.landerLights?.place(m, { on: this.landerSwitch.on && f.mode !== 'away' && !under, seen: m.visible, up: f.mode !== 'ground' });

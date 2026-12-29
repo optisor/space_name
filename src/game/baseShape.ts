@@ -17,6 +17,12 @@ export type ShapeKind = ModuleKind | 'hatch' | 'builder' | 'port' | 'post' | 'be
 
 /** A shape's footprint half extents and height. */
 interface Extent { readonly hx: number; readonly hz: number; readonly height: number }
+export function landerKind(id: ShipId): LanderKind {
+  return id === 'basic' ? 'lander' : `lander-${id}`;
+}
+export function wreckKind(id: ShipId): WreckKind {
+  return id === 'basic' ? 'wreck' : `wreck-${id}`;
+}
 function shipExtent(id: ShipId): Extent {
   const s = SHIPS[id], h = s.footOut + 0.4;
   return { hx: h, hz: h, height: s.height };
@@ -49,8 +55,7 @@ const EXTENTS: Readonly<Record<ShapeKind, Extent>> = Object.freeze({
   belt: { hx: 0.5, hz: 0.5, height: T.belts.height },
   pole: { hx: T.power.poleWidth / 2, hz: T.power.poleWidth / 2, height: T.power.poleHeight },
   // The ships, and ones that broke up (flight design), sunk a little.
-  lander: shipExtent('basic'), 'lander-scout': shipExtent('scout'), 'lander-crew': shipExtent('crew'), 'lander-hauler': shipExtent('hauler'),
-  wreck: shipExtent('basic'), 'wreck-scout': shipExtent('scout'), 'wreck-crew': shipExtent('crew'), 'wreck-hauler': shipExtent('hauler'),
+  ...(Object.fromEntries(SHIP_IDS.flatMap((id) => [[landerKind(id), shipExtent(id)], [wreckKind(id), shipExtent(id)]])) as Record<LanderKind | WreckKind, Extent>),
   tower: { hx: 0.5 + TW.legOut, hz: 0.5 + TW.legOut, height: TW.height + TW.head },
   bigtower: { hx: 1 + TW.legOut, hz: 1 + TW.legOut, height: TW.height + TW.head },
 });
@@ -75,7 +80,7 @@ const OCT = Math.cos(Math.PI / 8);
 interface ShipSolid { body: Float64Array; pods: Float64Array; legs: Float64Array; pads: Float64Array }
 const PAD_R = 0.38, PAD_H = 0.1;
 function solidOf(s: ShipSpec): ShipSolid {
-  const S = s.shape, body = new Float64Array(S.body.flatMap(([y0, y1, r0, r1]) => [y0, y1, r0 * OCT, r1 * OCT])), legs = new Float64Array(8 * CAP), pads = new Float64Array(8);
+  const S = s.shape, flat = S.round ? 1 : OCT, body = new Float64Array(S.body.flatMap(([y0, y1, r0, r1]) => [y0, y1, r0 * flat, r1 * flat])), legs = new Float64Array(8 * CAP), pads = new Float64Array(8);
   for (let i = 0; i < 4; i++) {
     const a = Math.PI / 4 + (i * Math.PI) / 2, c = Math.cos(a), n = Math.sin(a), [out, up, w] = S.leg, [bo, bu] = S.brace;
     const tx = c * out, tz = n * out, fx = c * s.footOut, fz = n * s.footOut, k = 0.35, r = Math.max(THIN / 2, w);
@@ -90,8 +95,6 @@ const SHIP_SOLIDS = Object.fromEntries(SHIP_IDS.map((id) => [id, solidOf(SHIPS[i
 /** The collision shape of a ship, standing or broken up. */
 export type LanderKind = 'lander' | `lander-${Exclude<ShipId, 'basic'>}`;
 export type WreckKind = 'wreck' | `wreck-${Exclude<ShipId, 'basic'>}`;
-export const landerKind = (id: ShipId): LanderKind => (id === 'basic' ? 'lander' : `lander-${id}`);
-export const wreckKind = (id: ShipId): WreckKind => (id === 'basic' ? 'wreck' : `wreck-${id}`);
 const SHIP_OF: Partial<Record<ShapeKind, ShipSolid>> = Object.fromEntries(SHIP_IDS.flatMap((id) => [[landerKind(id), SHIP_SOLIDS[id]], [wreckKind(id), SHIP_SOLIDS[id]]]));
 
 /** Whether a point in a ship's frame (h over its pad point) is solid. Allocates nothing. */

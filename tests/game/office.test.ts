@@ -50,7 +50,7 @@ describe('what a flight costs', () => {
   it('prices each craft on its own once the package is not whole: another hull, its lander yours, or her yours', () => {
     const { o, f } = start();
     expect(o.lines({ ...f, hull: 'freighter' }).map((l) => [l.kind, l.text, l.cr])).toEqual([
-      ['her', 'Freighter, rented for this trip', HULLS.freighter.rent], ['lander', 'Basic lander, rented for this trip', SHIPS.basic.rent],
+      ['her', 'Freighter, rented for this trip', HULLS.freighter.rent], ['lander', 'Pioneer, rented for this trip', SHIPS.basic.rent],
     ]);
     o.goBack(1);
     expect(o.lines(f)).toEqual([{ kind: 'her', text: 'Mothership, rented for this trip', cr: HULLS.standard.rent }]);

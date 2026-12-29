@@ -636,7 +636,7 @@ describe('another mothership', () => {
     s.bought();
     expect(y.frame).toEqual(herFrame(s.her, 'freighter'));
     expect([s.stores.limitKg, y.fuel, y.safe.fuel]).toEqual([herFrame(s.her, 'freighter').hold, 300, 300]);
-    expect(s.onHull).toHaveBeenLastCalledWith(HULLS.freighter.size);
+    expect(s.onHull).toHaveBeenLastCalledWith('freighter');
     expect(s.her).toEqual({ ...NO_STEPS(), tank: 1, hold: 1 });
   });
 

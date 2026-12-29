@@ -7,10 +7,10 @@ import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type
 import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
 import { TUNING as T } from '../data/tuning';
-import { buildMothership, NOSE, sizeHer } from '../space/models';
+import { buildMothership, HER, noseOf, type MothershipModel } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, atHatch, CRATES_AT, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, atHatch, CRATES_AT, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, PLINTH_SCALE, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
 import { officeCounter } from './officeCounter';
 import { shipDoor } from './shipDoor';
@@ -107,8 +107,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
  */
 /** How she lies behind the window: her nose at the gangway's end, the rest of her away to the right and up. */
 export const HER_TURN = new THREE.Euler(-0.11, Math.PI / 2 + 0.72, 0, 'YXZ');
-/** Where her middle is then, at size 1. */
-export const HER_OUT = new THREE.Vector3(0, 0, -NOSE).applyEuler(HER_TURN).add(new THREE.Vector3(GATE_AT.x + 1.6, 1.2, GANGWAY.z1 - 3.4));
+/** Where the middle of the first of her is then. */
+export const HER_OUT = new THREE.Vector3(0, 0, -HER.standard.nose).applyEuler(HER_TURN).add(new THREE.Vector3(GATE_AT.x + 1.6, 1.2, GANGWAY.z1 - 3.4));
 
 export class Bay {
   /** The quick list is asked for, or (`trade`) what the trader buys: you stay where you are, held until `resume`. */
@@ -129,7 +129,8 @@ export class Bay {
   /** The flight office, and the door to the ship with the gangway behind it. */
   private readonly counter = officeCounter();
   private readonly shipDoor = shipDoor();
-  private readonly herModel = buildMothership();
+  private herModel: MothershipModel = buildMothership();
+  private herHull: HullId = 'standard';
   /** What changes when something is bought. */
   private readonly shown = new THREE.Group();
   private readonly dots: { o: THREE.Sprite; t: Target }[] = [];
@@ -217,7 +218,7 @@ export class Bay {
     this.sun.shadow.normalBias = 0.05;
     s.add(this.sun);
     this.hall();
-    this.setHull(HULLS[host.buyer().hull].size);
+    this.setHull(host.buyer().hull);
     this.wares();
     this.benches();
     this.surveyDesk();
@@ -275,11 +276,23 @@ export class Bay {
     this.scene.add(this.herModel.root);
   }
 
-  /** Her behind the window at a hull's size (leasing design), back along her length so her nose stays where it was. */
-  setHull(size: number): void {
+  /** Which of her lies behind the window (leasing design), as far back along her length that her nose stays where it was. */
+  setHull(hull: HullId): void {
+    if (hull !== this.herHull) {
+      this.herHull = hull;
+      const old = this.herModel.root, r = (this.herModel = buildMothership(hull)).root;
+      r.rotation.copy(HER_TURN);
+      this.herModel.flame.visible = false;
+      old.parent?.add(r);
+      old.removeFromParent();
+      old.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      });
+    }
     const r = this.herModel.root;
-    sizeHer(this.herModel, size);
-    r.position.set(0, 0, (size - 1) * -NOSE).applyQuaternion(r.quaternion).add(HER_OUT);
+    r.position.set(0, 0, HER.standard.nose - noseOf(hull)).applyQuaternion(r.quaternion).add(HER_OUT);
   }
 
   /** Puts a model where it fills a box of `size` m, its underside at y. */
@@ -360,10 +373,10 @@ export class Bay {
   /** Her hulls, each a small model of her at its size, lying along its plinth. */
   private plinths(): void {
     for (const id of HULL_IDS) {
-      const x = HULLS_AT[id], m = buildMothership();
+      const x = HULLS_AT[id], m = buildMothership(id);
       this.box(2.4, 1, 1.6, x, 0.5, HULL_Z, 0x3a414c);
       m.flame.removeFromParent();
-      m.root.scale.setScalar(HULLS[id].size * 0.024);
+      m.root.scale.setScalar(PLINTH_SCALE);
       m.root.rotation.y = Math.PI / 2;
       m.root.updateMatrixWorld(true);
       const b = new THREE.Box3().setFromObject(m.root), c = b.getCenter(new THREE.Vector3());
@@ -576,6 +589,7 @@ export class Bay {
     this.sign('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.6, MULE_AT.z, 1.7, g, { yaw: 0.7, hung: true });
     const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her, b.hull).hold) * this.herModel.boxes.length - 1e-6);
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
+    this.herModel.bays.forEach((o, i) => (o.visible = i < b.fleet.whole.length));
     this.shopSigns(g);
     this.priceBoard();
     this.showFlight();

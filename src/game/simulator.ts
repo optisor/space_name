@@ -247,7 +247,7 @@ export class Simulator {
         arrived: (at) => this.arrived(at.id), lost: () => this.crash('fell'), pause: () => this.pause(),
         refuse: (a) => (!this.lesson ? null : a === 'autoFast' || a === 'autoSave' ? 'No autopilot in a lesson: you fly' : a === 'tug' ? 'No tug in a lesson' : null),
       });
-      space.view.setHull(1);
+      space.view.setHull('standard');
       space.view.lines = PICTURE;
     } else placeHer(this.voyage, leg?.from ?? { by: 'station', free: null, target: 'moon-1001' });
     this.her = newHerSeen();

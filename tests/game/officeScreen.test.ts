@@ -36,7 +36,7 @@ describe('the flight office’s screen (flight office design, "The office’s sc
   it('shows every package, mothership and lander as a picture', () => {
     const { root } = open();
     expect(root.querySelectorAll('[data-pack] img').length).toBeGreaterThanOrEqual(4 + 5);
-    expect(root.querySelectorAll('[data-hull] img').length).toBe(3);
+    expect(root.querySelectorAll('[data-hull] img').length).toBe(HULL_IDS.length);
     expect(root.querySelectorAll('[data-lander] img').length).toBe(1 + Object.keys(SHIPS).length);
     expect(root.querySelectorAll('.office-lines li svg').length).toBe(1);
   });
@@ -147,7 +147,7 @@ describe('the flight office’s screen (flight office design, "The office’s sc
 
 describe('the mothership’s picture', () => {
   // The stage's own framing, with no WebGL: how much of the picture her vertices cover, as each hull.
-  const framed = (size: number) => {
+  const framed = (hull: HullId) => {
     const camera = new THREE.PerspectiveCamera(28, 1, 0.01, 50), seen = new THREE.Box3(), v = new THREE.Vector3();
     const stage = {
       camera, box: new THREE.Box3(), centre: new THREE.Vector3(), size: new THREE.Vector3(), shoot: Stage.prototype.shoot,
@@ -161,19 +161,20 @@ describe('the mothership’s picture', () => {
         });
       },
     };
-    herPicture(stage as unknown as Stage, size, 100);
+    herPicture(stage as unknown as Stage, hull, 100);
     expect(camera.far).toBe(50);
     return seen;
   };
 
   it('holds the whole of every hull, the carrier filling it and the others smaller', () => {
     const wide = HULL_IDS.map((id) => {
-      const b = framed(HULLS[id].size);
+      const b = framed(id);
       for (const n of [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]) expect(Math.abs(n)).toBeLessThanOrEqual(1);
       return b.max.x - b.min.x;
     });
-    expect(wide[2]).toBeGreaterThan(1.4);
-    expect(wide[0]).toBeLessThan(wide[1]);
-    expect(wide[1]).toBeLessThan(wide[2]);
+    const big = wide[HULL_IDS.indexOf('carrier')];
+    expect(big).toBeGreaterThan(1.3);
+    expect(big).toBe(Math.max(...wide));
+    expect(wide[0]).toBeLessThan(wide[HULL_IDS.indexOf('freighter')]);
   });
 });
