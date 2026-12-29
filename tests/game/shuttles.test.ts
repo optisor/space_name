@@ -12,7 +12,7 @@ const world = (id: PlanetTypeId, gust: number): FlightWorld => {
 };
 /** Down from the start of a descent and up again. */
 function trip(S: ShipSpec, id: PlanetTypeId, kg: number, gust: number) {
-  const w = world(id, gust), f = new Flight(S), D = T.flight.start, pilot = new TestPilot({ x: 0, z: 0 }), share = (T.flight.wind * S.mass) / (S.mass + kg);
+  const w = world(id, gust), f = new Flight(S), D = T.flight.start, pilot = new TestPilot({ x: 0, z: 0 }, true, kg), share = (T.flight.wind * S.mass) / (S.mass + kg);
   f.landed = false;
   f.x = D.aside;
   f.y = D.up;
@@ -34,7 +34,8 @@ describe('a careful pilot in every shuttle', () => {
       for (const id of PLANET_TYPE_IDS) for (const kg of [0, S.holdKg]) for (const gust of [0, 0.7]) {
         const r = trip(S, id, kg, gust), at = `${ship} ${how} ${id} ${kg} ${gust} ${JSON.stringify(r)}`;
         expect(r.verdict, at).toBe('safe');
-        expect(r.off, at).toBeLessThan(9);
+        // A swinging load takes it a little further off.
+        expect(r.off, at).toBeLessThan(S.habit.sway ? 13 : 9);
         expect(r.away, at).toBe(true);
         expect(r.down, at).toBeLessThan(fuelToLand(S, PLANET_TYPES[id].gravity, kg));
         expect(r.up, at).toBeLessThan(fuelToLeave(S, PLANET_TYPES[id].gravity, kg));

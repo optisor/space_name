@@ -53,7 +53,7 @@ export function tankSeconds(s: ShipSpec, gravity: number): number {
 
 /** Share of the tank it takes to get away, with some to spare. */
 export const fuelToLeave = (s: ShipSpec, gravity: number, cargoKg: number): number =>
-  Math.min(1, (upSeconds(s, gravity, cargoKg) * F.leaveSpare) / tankSeconds(s, gravity));
+  Math.min(1, ((upSeconds(s, gravity, cargoKg) + Math.max(0, s.habit.up + s.habit.down - 2 * F.spool) / 2) * F.leaveSpare) / tankSeconds(s, gravity));
 
 /** Share of the tank a way down must start with: a careful one's, with some to spare. */
 export const fuelToLand = (s: ShipSpec, gravity: number, cargoKg: number): number =>
@@ -99,6 +99,10 @@ export class Flight {
   private readonly probes: Float64Array;
   private readonly p = { x: 0, y: 0, z: 0 };
 
+  /** Where a swinging load hangs off its middle, ahead and right, m, and what it pulls the ship with now, m/s² (Habit.sway). */
+  readonly load = { f: 0, r: 0, pullF: 0, pullR: 0 };
+  private loadF = 0; private loadR = 0;
+
   /** 1/s it rights itself at by the pilot's hand. */
   help = 0;
 
@@ -118,6 +122,7 @@ export class Flight {
   private stop(): void {
     this.vx = this.vy = this.vz = this.spinF = this.spinR = this.spinY = this.throttle = 0;
     this.steer.f = this.steer.r = this.steer.y = 0;
+    this.load.f = this.load.r = this.load.pullF = this.load.pullR = this.loadF = this.loadR = 0;
   }
 
   /** Radians off upright. */
@@ -180,8 +185,8 @@ export class Flight {
   }
 
   private sub(dt: number, input: Readonly<FlightInput>, w: FlightWorld, cargoKg: number): Touch | null {
-    const S = this.spec, want = input.engine && this.fuel > 0 ? 1 : 0;
-    this.throttle += Math.max(-dt / F.spool, Math.min(dt / F.spool, want - this.throttle));
+    const S = this.spec, H = S.habit, want = input.engine && this.fuel > 0 ? 1 : 0;
+    this.throttle += Math.max(-dt / H.down, Math.min(dt / H.up, want - this.throttle));
     if (this.fuel <= 0) this.throttle = 0;
     this.fuel = Math.max(0, this.fuel - (this.throttle * dt) / tankSeconds(S, w.gravity));
     const push = enginePush(S, w.gravity, cargoKg) * this.throttle;
@@ -192,29 +197,43 @@ export class Flight {
     }
     const ease = Math.min(1, dt / S.turnEase);
     // Bought steering help, or a pilot's hand, which is lighter.
-    const steady = Math.max(S.steady ? F.steady : 0, this.help);
+    const steady = Math.max(S.steady ? F.steady : 0, this.help, H.rights ?? 0);
     const right = (key: number, lean: number) => (key || !steady ? key * S.tiltRate : Math.max(-S.tiltRate, Math.min(S.tiltRate, -lean * steady)));
     const toF = right(input.forward, this.tiltF), toR = right(input.right, this.tiltR), toY = input.left * S.turnRate;
-    this.spinF += (toF - this.spinF) * ease;
-    this.spinR += (toR - this.spinR) * ease;
+    if (H.keeps) {
+      this.spinF = this.keep(this.spinF, input.forward, toF, H.keeps, dt, steady > 0);
+      this.spinR = this.keep(this.spinR, input.right, toR, H.keeps, dt, steady > 0);
+    } else {
+      this.spinF += (toF - this.spinF) * ease;
+      this.spinR += (toR - this.spinR) * ease;
+    }
     this.spinY += (toY - this.spinY) * ease;
     const share = (d: number, rate: number) => (this.fuel > 0 ? Math.max(-1, Math.min(1, d / rate)) : 0);
-    this.steer.f = share(toF - this.spinF, S.tiltRate);
-    this.steer.r = share(toR - this.spinR, S.tiltRate);
+    this.steer.f = H.keeps ? share(input.forward, 1) : share(toF - this.spinF, S.tiltRate);
+    this.steer.r = H.keeps ? share(input.right, 1) : share(toR - this.spinR, S.tiltRate);
     this.steer.y = share(toY - this.spinY, S.turnRate);
     this.tiltF += this.spinF * dt;
     this.tiltR += this.spinR * dt;
     this.yaw += this.spinY * dt;
     let a = this.tilt();
-    if (a > F.maxTilt) {
-      this.tiltF *= F.maxTilt / a;
-      this.tiltR *= F.maxTilt / a;
-      a = F.maxTilt;
+    const most = H.most ?? F.maxTilt;
+    if (a > most) {
+      this.tiltF *= most / a;
+      this.tiltR *= most / a;
+      a = most;
+      // Against the stop there is nothing left to go on.
+      if (H.keeps) this.spinF = this.spinR = 0;
     }
     const s = a > 1e-9 ? Math.sin(a) / a : 1, f = this.tiltF * s, r = this.tiltR * s;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), drag = w.air ? F.drag : 0;
     // A loaded ship is pushed about less.
     const k = (F.wind * S.mass) / (S.mass + cargoKg);
+    if (H.sway) {
+      this.swing(dt, push * f, push * r, (H.sway * cargoKg) / S.holdKg);
+      const { pullF, pullR } = this.load;
+      this.vx += (-sy * pullF + cy * pullR) * dt;
+      this.vz += (-cy * pullF - sy * pullR) * dt;
+    }
     this.vx += (push * (-sy * f + cy * r) + w.wind.x * k - this.vx * drag) * dt;
     this.vy += (push * Math.cos(a) - w.gravity - this.vy * drag) * dt;
     this.vz += (push * (-cy * f - sy * r) + w.wind.z * k - this.vz * drag) * dt;
@@ -222,6 +241,25 @@ export class Flight {
     this.y += this.vy * dt;
     this.z += this.vz * dt;
     return this.meet(w);
+  }
+
+  /** A lean that goes on when the key is let go: the key only speeds it up or slows it. With steering help it comes to rest, later than others. */
+  private keep(spin: number, key: number, to: number, s: number, dt: number, helped: boolean): number {
+    const R = this.spec.tiltRate;
+    if (key) return Math.max(-R, Math.min(R, spin + (key * R * dt) / s));
+    return helped ? spin + (to - spin) * Math.min(1, dt / (s * 1.6)) : spin;
+  }
+
+  /** The load hangs back when the ship is pushed (m/s² ahead and right), swings on when it is not, and pulls it along. */
+  private swing(dt: number, aF: number, aR: number, k: number): void {
+    const L = this.load, W = F.sway;
+    if (k <= 0) return;
+    this.loadF += (-aF * W.lag - L.f * W.back - this.loadF * W.still) * dt;
+    this.loadR += (-aR * W.lag - L.r * W.back - this.loadR * W.still) * dt;
+    L.f += this.loadF * dt;
+    L.r += this.loadR * dt;
+    L.pullF = L.f * k;
+    L.pullR = L.r * k;
   }
 
   /** What it runs into: its feet come down on the ground, its hull breaks on anything. */

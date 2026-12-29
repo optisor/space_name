@@ -128,7 +128,7 @@ export const SHIPS = {
     name: 'Hauler', about: 'Three times the load. Slow to turn and to stop', price: 8000, rent: 280, partPrice: 2, seats: 1,
     mass: 110_000, holdKg: 120_000, engine: { min: 6, perG: 2.95 }, tank: 1, legs: 1.1, steady: false,
     tiltRate: 0.42, turnRate: 0.5, turnEase: 0.3, footOut: 3.9, height: 6.4,
-    habit: { line: 'Her load swings and pulls her, the more the fuller she is', up: 0.4, down: 0.3, sway: 3.2 },
+    habit: { line: 'Her load swings and pulls her, the more the fuller she is', up: 0.4, down: 0.3, sway: 2.2 },
     shape: { body: [[0.75, 1.9, 0.5, 0.5], [1.9, 2.3, 2, 2], [2.3, 4.6, 1.7, 1.7], [4.6, 4.95, 2, 2], [4.95, 6.4, 0.95, 0.8]], pods: [...pods(1.8, [2.3, 4.6, 0.95]), ...pods(3.58, [0.75, 2.9, 0.46]), [0, -1.1, 4.95, 6.3, 0.85]], leg: [3.4, 1.85, 0.12], brace: [3, 1.9], pipe: [2, 2], flame: [0.75, 0.75], bells: ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).map(([x, z]) => [x * 3.58 * D, z * 3.58 * D] as const), round: true },
   },
 } satisfies Record<string, ShipSpec>;
