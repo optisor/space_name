@@ -20,7 +20,7 @@ import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, mulePictures, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -107,6 +107,14 @@ if (stage) {
     console.warn(`Ore pictures could not be drawn: ${errText(err)}`);
   }
 }
+let mulePics: ReturnType<typeof mulePictures> | undefined;
+if (stage) {
+  try {
+    mulePics = mulePictures(stage);
+  } catch (err) {
+    console.warn(`The mules' pictures could not be drawn: ${errText(err)}`);
+  }
+}
 const hud = new Hud(hudRoot, icons, buildIcons, blockIcons);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
@@ -141,7 +149,7 @@ try {
 } catch (err) {
   console.warn(`Space could not be drawn: ${errText(err)}`);
 }
-const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage });
+const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage, mules: mulePics });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
 session.onBuilder = (open) => (open ? builderScreen.open() : builderScreen.close());

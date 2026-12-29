@@ -5,6 +5,8 @@ import { TUNING as T } from '../data/tuning';
 import { SLOT_IDS, type Look, type SlotId } from './equipment';
 import { HULL_IDS, type HullId, type Parts, type ShipId } from '../data/ships';
 import { buildMothership, noseOf } from '../space/models';
+import { MULE_KINDS, type MuleKind } from '../data/mules';
+import { buildMule } from './muleModel';
 import { buildFigure, disposeFigure, type Figure } from './figure';
 import { buildLander, buildWreck } from './landerModel';
 import { ModelMaterials, buildItem, buildOreLump, disposeGeometry } from './itemModels';
@@ -242,6 +244,23 @@ export function shipPicture(stage: Stage, id: ShipId, parts: Readonly<Parts>, wr
   });
   disposeGeometry(root);
   return src;
+}
+
+/** The mules, each from its front corner. */
+export function mulePictures(stage: Stage): Record<MuleKind, string> {
+  return Object.fromEntries(MULE_KINDS.map((kind) => {
+    const { root } = buildMule(kind);
+    root.traverse((o) => {
+      if (o.name === 'jet') o.visible = false;
+    });
+    stage.shoot(root, [1, 0.5, -0.8], 192, 128, 28, 0.95);
+    const src = stage.canvas().toDataURL();
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose();
+    });
+    disposeGeometry(root);
+    return [kind, src];
+  })) as Record<MuleKind, string>;
 }
 
 /**

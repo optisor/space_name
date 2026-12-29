@@ -1,3 +1,4 @@
+import type { MuleKind } from '../data/mules';
 import { ITEMS, type ItemId } from '../data/items';
 import { TUNING as T } from '../data/tuning';
 import { sameItem, type Cargo, type Stack } from './cargo';
@@ -33,7 +34,12 @@ export interface EquipContext {
   suitLimitKg: number;
   /** The mule's jets while its tab is open (mule jets design, 7); absent or null otherwise. */
   muleJets?: MuleJetsView | null;
+  /** Which mule it is and what the ship has for it, while its tab is open (mules design). */
+  mules?: MulesView | null;
 }
+
+/** The mule's kind, and those to change it for: `n` in the ship (null: as many as you like), and why not now. */
+export interface MulesView { kind: MuleKind; others: { kind: MuleKind; n: number | null; why: string | null }[] }
 
 /** The mule's jets as its tab shows them: the tier, s of cooldown left, a look or jump under way. */
 export interface MuleJetsView {
@@ -169,7 +175,8 @@ export function contextKey(c: EquipContext): string {
   }).join(',') : 'none');
   return [kit(c.me), kit(c.body), c.aboard, c.gravity, Math.round(c.suitLimitKg), cargo(c.stores.locker), cargo(c.stores.hold),
     cargo(c.stores.storage), cargo(c.stores.backpack), cargo(c.stores.mule), cargo(c.body?.backpack()),
-    c.muleJets ? `${c.muleJets.tier}:${Math.ceil(c.muleJets.wait)}:${c.muleJets.busy ? 1 : 0}` : 'none'].join('|');
+    c.muleJets ? `${c.muleJets.tier}:${Math.ceil(c.muleJets.wait)}:${c.muleJets.busy ? 1 : 0}` : 'none',
+    c.mules ? JSON.stringify(c.mules) : 'none'].join('|');
 }
 
 /** Said of a load dragged onto the Body tab: a body's own load stays with it. */

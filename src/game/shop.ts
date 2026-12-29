@@ -1,4 +1,5 @@
 import { ITEMS, type ItemId } from '../data/items';
+import { MULES, type MuleStock, type SoldMule } from '../data/mules';
 import { BUILD_NAMES, type BuildKind } from '../data/modules';
 import { ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, ITEM_PRICES, JET_PRICES, MACHINE_PRICES, type ArmId, type ArmStep, type ArmSteps, type HerPart, type HerSteps, type Kit } from '../data/prices';
 import { partCost, PARTS, rebuildCost, SHIPS, type HullId, type PartId, type ShipId } from '../data/ships';
@@ -23,6 +24,8 @@ export interface Buyer {
   /** Which mothership she is. */
   hull: HullId;
   jets: number;
+  /** Mules that ride in the ship. */
+  mules: MuleStock;
   /** What was bought for each type of machine's arms. */
   arms: ArmSteps;
   /** Where gear goes, and a number for a new battery pack. */
@@ -79,6 +82,11 @@ export function itemOffer(b: Buyer, id: ItemId): Offer {
 }
 export const jetsOffer = (b: Buyer): Offer =>
   offer(b, b.jets < JET_PRICES.length ? `Mule jets ${b.jets + 1}` : 'Mule jets', 'For all your mules', JET_PRICES[b.jets] ?? null, () => b.jets++);
+/** One mule more, for one base (mules design). */
+export function muleOffer(b: Buyer, id: SoldMule): Offer {
+  const m = MULES[id], n = b.mules[id];
+  return offer(b, m.name, `${m.about}. Carries ${m.kg / 1000} t. ${n ? `${n} in the ship` : 'For one base'}`, m.price, () => b.mules[id]++);
+}
 /** The next step for all the arms of one type of machine (arm upgrades design). */
 export function armOffer(b: Buyer, id: ArmId, what: keyof ArmStep): Offer {
   const had = b.arms[id][what], cost = ARM_PRICES[id][what][had] ?? null, speed = ARM_SPEEDS[had + (cost === null ? 0 : 1)];

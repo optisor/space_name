@@ -1,3 +1,4 @@
+import { MULE_KINDS, MULES, type MuleKind, type MuleSpec } from '../data/mules';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 import { Cargo } from './cargo';
@@ -201,7 +202,9 @@ export class Mule {
   mode: MuleMode = 'follow';
   /** Solid things: what else blocks a move (the arms where they stand, you when you can't be nudged); null for nothing. */
   blockers: ((x: number, y: number, z: number, heading: number) => boolean) | null = null;
-  readonly cargo = new Cargo(G.muleKg);
+  readonly cargo: Cargo;
+  /** What its kind can do (mules design). */
+  private readonly spec: MuleSpec;
   /** Has not closed on the target for muleStuck seconds while following, or is buried with no room above. */
   stuck = false;
   /**
@@ -439,7 +442,10 @@ export class Mule {
   private sweepZ = 0;
   private sweepGen = 0;
 
-  constructor(public x: number, public y: number, public z: number) {}
+  constructor(public x: number, public y: number, public z: number, readonly kind: MuleKind = 'machine') {
+    this.spec = MULES[kind];
+    this.cargo = new Cargo(this.spec.kg);
+  }
 
   /** The id of the big lift it is parked in (edit and big lift, 4), or null. */
   parkedOn: number | null = null;
@@ -685,9 +691,9 @@ export class Mule {
     return v;
   }
 
-  /** m/s on the flat: muleSpeed empty down to muleSpeedLoaded at the cargo limit. */
+  /** m/s on the flat, by its load. */
   speed(): number {
-    return topSpeed(this.load());
+    return topSpeed(this.load(), this.spec);
   }
 
   /** Its load's share of the cargo limit, 0 to 1. */
@@ -695,13 +701,13 @@ export class Mule {
     return Math.min(1, this.cargo.kg() / this.cargo.limitKg);
   }
 
-  /** m/s it may go along the heading it faces (backward when `back`): speed() slowed uphill, to muleUphillMin at most. */
+  /** m/s it may go along the heading it faces (backward when `back`): speed() slowed uphill, to its uphill share at most. */
   private top(back: boolean): number {
     const grade = back ? -this.gA : this.gA;
     // A head wind slows it (day and night design, 7).
     const head = (this.wind.x * Math.sin(this.heading) + this.wind.z * Math.cos(this.heading)) * (back ? -1 : 1);
-    const blown = 1 - W.muleHead * Math.max(0, Math.min(1, head / W.muleHold[0]));
-    return this.speed() * blown * Math.max(G.muleUphillMin, Math.min(1, 1 - grade / MAX_SLOPE));
+    const blown = 1 - this.spec.head * Math.max(0, Math.min(1, head / W.muleHold[0]));
+    return this.speed() * blown * Math.max(this.spec.uphill, Math.min(1, 1 - grade / MAX_SLOPE));
   }
 
   /** The wind on it now, m/s², set by the session before each step (0 under a roof) (day and night design, 7). */
@@ -714,16 +720,16 @@ export class Mule {
   private tipFor = 0;
 
   /**
-   * The wind each step: it stops in gusts past muleHold and goes on once they drop; a gust pushing it down a side slope,
+   * The wind each step: it stops in gusts past muleHold and goes on once they drop (an expedition drives on); a gust pushing it down a side slope,
    * together past muleTip for muleTipFor s, tips it over.
    */
   private stepWind(dt: number, gravity: number): void {
     const w = this.wind, blow = Math.hypot(w.x, w.z);
-    this.gusted = blow > W.muleHold[this.gusted ? 1 : 0];
+    this.gusted = this.spec.waits && blow > W.muleHold[this.gusted ? 1 : 0];
     if (this.tipped !== 0) return;
     const side = (w.x * Math.cos(this.heading) - w.z * Math.sin(this.heading)) / Math.max(0.1, gravity);
     // Toward its right: the gust that way, and the ground falling that way. The slope alone never tips it.
-    const lean = side - this.gR, past = this.onGround && blow > 0 && side * lean > 0 && Math.abs(lean) > W.muleTip;
+    const lean = side - this.gR, past = this.onGround && blow > 0 && side * lean > 0 && Math.abs(lean) > W.muleTip * this.spec.steady;
     this.tipFor = this.tipFor < 0 ? Math.min(0, this.tipFor + dt) : past ? this.tipFor + dt : 0;
     if (this.tipFor < W.muleTipFor) return;
     this.tipped = lean > 0 ? 1 : -1;
@@ -947,7 +953,7 @@ export class Mule {
     const tr = this.tracks, load = this.load(), face = tr.back ? h + Math.PI : h;
     // Its stopping reach at this step's own time, not the time a cut step carried over: a look that moved on with that
     // time would read new ground on every cut step and never finish.
-    const far = Math.min(stopReach(load, this.frame), room);
+    const far = Math.min(stopReach(load, this.frame, this.spec), room);
     // The plane's rise along h where it stands, carried on to the look.
     const d = h - this.heading, grade = this.gA * Math.cos(d) - this.gR * Math.sin(d);
     let way = room;
@@ -955,7 +961,7 @@ export class Mule {
     if (passed && !tr.back && !this.escaping && Math.abs(turn(h - this.heading)) <= ON_LINE) this.keepLook(far);
     if (!passed) {
       if (this.out) return false;
-      const near = Math.min(topSpeed(load) * dt, room);
+      const near = Math.min(topSpeed(load, this.spec) * dt, room);
       // A drop at the rim is judged by the near look alone, as before.
       this.dropSeen = false;
       if (!this.passable(s, this.x - Math.sin(h) * near, this.z - Math.cos(h) * near, face)) return false;
@@ -970,11 +976,11 @@ export class Mule {
     // one (keep 0: a climb's start, an escape spot) is never passed. A near look's way stays hard.
     let to0 = way;
     if (keep > 0 && way === room) {
-      const a = accel(load), v1 = Math.max(0, Math.abs(tr.speed) - a * this.frame);
+      const a = accel(load, this.spec), v1 = Math.max(0, Math.abs(tr.speed) - a * this.frame);
       to0 = Math.max(room, v1 * dt + (v1 * v1) / (2 * a));
     }
     // It turns and changes speed by this step's own time's worth, its move covering dt (more when it makes up cut steps).
-    tr.plan(this.heading, h, this.frame, this.top(tr.back), accel(load), turnRate(load), to0, way < room ? 0 : exit, dt);
+    tr.plan(this.heading, h, this.frame, this.top(tr.back), accel(load, this.spec), turnRate(load), to0, way < room ? 0 : exit, dt);
     const to = tr.turnTo;
     if (tr.spinning) this.spinWay = h;
     // Once a turn was refused where it stands this sweep, only a way it can drive along is taken: turning on the spot
@@ -1105,7 +1111,7 @@ export class Mule {
   private coast(s: Solidity, dt: number): void {
     const tr = this.tracks;
     if (tr.speed === 0) return;
-    tr.brake(this.heading, this.frame, accel(this.load()), dt);
+    tr.brake(this.heading, this.frame, accel(this.load(), this.spec), dt);
     if (!this.place(s, dt, false, 0, 0) && !this.out) tr.halt();
   }
 
@@ -1296,7 +1302,7 @@ export class Mule {
    */
   private backUp(s: Solidity, dt: number): number {
     const tr = this.tracks, load = this.load(), x0 = this.x, z0 = this.z;
-    tr.backStraight(this.heading, this.frame, this.top(true), accel(load), this.backLeft, dt, this.backFwd);
+    tr.backStraight(this.heading, this.frame, this.top(true), accel(load, this.spec), this.backLeft, dt, this.backFwd);
     const ok = this.place(s, dt, false, 0, 0);
     if (this.out) return IDLE;
     const went = Math.hypot(this.x - x0, this.z - z0);
@@ -1805,7 +1811,7 @@ export class Mule {
       if (!edge) return this.atRim(this.drive(s, t, target.x, target.z, G.muleFollow, false), target, ground);
     }
     const p = this.planner ?? this.makePlanner(), old = this.route;
-    if (!p.busy && this.climbStage === 0 && (!this.planned || this.sincePlan >= G.mulePathEvery
+    if (!p.busy && this.climbStage === 0 && (!this.planned || this.sincePlan * this.spec.speed >= G.mulePathEvery * G.muleSpeed
       || Math.hypot(target.x - old.tx, target.z - old.tz) > G.mulePathMoved
       || (this.wp >= old.length && !old.reached && !old.whole))) this.replan = true;
     if (this.replan && !p.busy && this.climbStage === 0) {
@@ -2029,7 +2035,7 @@ export class Mule {
     // A reaching route's last waypoint is not where it stops: its last leg runs on to the target.
     else if (r.reached) return corner;
     // As Tracks.plan: v·dt + (v² − next²)/2a ≤ room.
-    const a = accel(this.load()), ad = a * this.frame;
+    const a = accel(this.load(), this.spec), ad = a * this.frame;
     return Math.min(corner, -ad + Math.sqrt(ad * ad + 2 * a * Math.max(0, room) + next * next));
   }
 
@@ -2483,12 +2489,12 @@ export class Mule {
     return Math.hypot(p.x - this.x, p.y - this.y, p.z - this.z) <= reach;
   }
 
-  toJSON(): { v: 1; x: number; y: number; z: number; heading: number; mode: MuleMode; cargo: unknown; jets: number; jetWait: number; tipped?: number } {
+  toJSON(): { v: 1; x: number; y: number; z: number; heading: number; mode: MuleMode; cargo: unknown; jets: number; jetWait: number; tipped?: number; kind?: MuleKind } {
     // Mid-jump it is saved where it lands, facing the way it jumped (mule jets design, 5).
     const f = this.jets.flight;
     return {
       v: 1, x: f ? f.x1 : this.x, y: f ? f.y1 : this.y, z: f ? f.z1 : this.z, heading: f ? f.h1 : this.heading, mode: this.mode,
-      cargo: this.cargo.toJSON(), jets: this.jets.tier, jetWait: this.jets.wait, ...(this.tipped ? { tipped: this.tipped } : {}),
+      cargo: this.cargo.toJSON(), jets: this.jets.tier, jetWait: this.jets.wait, ...(this.tipped ? { tipped: this.tipped } : {}), ...(this.kind === 'machine' ? {} : { kind: this.kind }),
     };
   }
 
@@ -2508,8 +2514,10 @@ export class Mule {
     const jets = o.jets === undefined ? MULE_JETS_FITTED : o.jets, wait = o.jetWait === undefined ? 0 : o.jetWait;
     if (!num(jets) || !Number.isInteger(jets) || jets < 0 || jets > MAX_MULE_JETS || !num(wait) || wait < 0) throw new Error('Mule is corrupt');
     const cargo = Cargo.fromJSON(o.cargo);
-    if (cargo.limitKg !== G.muleKg) throw new Error('Mule is corrupt');
-    const m = new Mule(o.x, o.y, o.z);
+    // One from before there were others is a machine.
+    const kind = o.kind === undefined ? 'machine' : MULE_KINDS.find((k) => k === o.kind);
+    if (!kind || cargo.limitKg !== MULES[kind].kg) throw new Error('Mule is corrupt');
+    const m = new Mule(o.x, o.y, o.z, kind);
     m.heading = o.heading;
     m.mode = o.mode;
     m.jets.tier = jets;

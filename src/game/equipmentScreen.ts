@@ -1,4 +1,5 @@
 import { ITEMS, type ItemId } from '../data/items';
+import { MULES, type MuleKind } from '../data/mules';
 import { TUNING as T } from '../data/tuning';
 import type { Stack } from './cargo';
 import { el, setTitle } from './dom';
@@ -26,11 +27,13 @@ export interface EquipSource {
   throwOut(from: SpotRef): MoveResult;
   /** Jump on the mule's tab (mule jets design, 1): null when the mule starts looking for a place to land, else why not. */
   muleJump?(): string | null;
+  /** The ship gives another mule for this one (mules design): null when done, else why not. */
+  changeMule?(kind: MuleKind): string | null;
 }
 
 /** The pictures of blocks (by material) and ore lumps (by commodity id) on the store tabs (hold design, 1). */
 /** The pictures of blocks and ore, and of a storage unit for its tab (the build strip's, '' or absent for none). */
-export interface LoadIcons { blocks: BlockIcons; ores: OreIcons; storage?: string }
+export interface LoadIcons { blocks: BlockIcons; ores: OreIcons; storage?: string; mules?: Readonly<Record<MuleKind, string>> }
 export const NO_LOAD_ICONS: LoadIcons = { blocks: {}, ores: {} };
 /** A flame, on the mule's Jump button. */
 const FLAME_SVG = '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 1c1 3 4 4.5 4 8a4 4 0 0 1-8 0c0-2 1-3 2-4 0 1.5.6 2.4 1.4 2.6C7 6 7 3.5 8 1z" fill="#ffa040"/></svg>';
@@ -517,6 +520,7 @@ export class EquipmentScreen {
       const pic = t === 'backpack' ? c.me.slots.backpack?.id : t === 'body' ? c.body?.slots.suit?.id ?? 'suit1' : null;
       if (pic && this.icons[pic]) el('img', '', b).src = this.icons[pic];
       else if (t === 'storage' && this.pics.storage) el('img', '', b).src = this.pics.storage;
+      else if (t === 'mule' && c.mules && this.pics.mules) el('img', 'wide', b).src = this.pics.mules[c.mules.kind];
       else b.textContent = TAB_MARK[t];
       b.onclick = () => {
         this.tab = t;
@@ -607,6 +611,30 @@ export class EquipmentScreen {
         el('span', 'eq-keep', t, lt.keep ? '★' : '☆');
         t.onclick = () => {
           this.source.toggleKeep(tab, i);
+          this.key = '';
+          this.refresh();
+        };
+      }
+    }
+    // Which mule it is, and those the ship could give for it (mules design), as pictures.
+    if (tab === 'mule' && c.mules) {
+      const row = el('div', 'eq-mules', this.grid);
+      const card = (kind: MuleKind, tag: 'div' | 'button', under: string) => {
+        const m = MULES[kind], b = el(tag, tag === 'div' ? 'eq-mule here' : 'eq-mule', row);
+        picture(el('span', 'eq-mule-pic', b), this.pics.mules?.[kind] ?? '', m.name);
+        el('b', '', b, m.name);
+        el('span', '', b, `${m.kg / 1000} t · ${m.speed} m/s`);
+        el('small', '', b, under);
+        b.title = m.about;
+        return b;
+      };
+      card(c.mules.kind, 'div', 'With you now');
+      for (const o of c.mules.others) {
+        const b = card(o.kind, 'button', o.why ?? (o.n === null ? 'Change to it' : `Change to it · ${o.n} in the ship`)) as HTMLButtonElement;
+        b.type = 'button';
+        b.disabled = o.why !== null;
+        b.onclick = () => {
+          this.source.changeMule?.(o.kind);
           this.key = '';
           this.refresh();
         };

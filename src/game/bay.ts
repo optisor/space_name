@@ -6,11 +6,12 @@ import { ARM_IDS, ARM_NAMES, ARM_PRICES, ARM_SPEEDS, HER_PARTS, herFrame, whiteA
 import { HULL_IDS, HULLS, PARTS, SHIPS, shipSpec, type HullId, type PartId, type ShipSpec } from '../data/ships';
 import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
+import { MULES, SOLD_MULES } from '../data/mules';
 import { TUNING as T } from '../data/tuning';
 import { buildMothership, HER, noseOf, type MothershipModel } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
-import { ARMS_AT, atHatch, CRATES_AT, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, PLINTH_SCALE, lookedAt, markOn, MULE_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
+import { ARMS_AT, atHatch, CRATES_AT, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, PLINTH_SCALE, lookedAt, markOn, MULE_AT, MULES_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
 import { officeCounter } from './officeCounter';
 import { shipDoor } from './shipDoor';
@@ -19,7 +20,7 @@ import { RackSuits } from './rackSuits';
 import { buildItem, disposeGeometry, ModelMaterials } from './itemModels';
 import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
-import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, partOffer, rebuildOffer, type Buyer, type Offer } from './shop';
+import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, muleOffer, partOffer, rebuildOffer, type Buyer, type Offer } from './shop';
 import { tradeIn } from './counter';
 import { habitLine, NO_LICENCE, type Craft } from './licences';
 import type { FlightLine } from './office';
@@ -356,6 +357,12 @@ export class Bay {
     this.mule.root.position.set(MULE_AT.x, 0, MULE_AT.z);
     this.mule.root.rotation.y = 0.5;
     this.scene.add(this.mule.root);
+    for (const id of SOLD_MULES) {
+      const { root } = buildMule(id);
+      root.position.set(MULES_AT[id].x, 0, MULES_AT[id].z);
+      root.rotation.y = -2.5;
+      this.scene.add(root);
+    }
     // What makes her better, each as the thing it is.
     for (const part of Object.keys(HER_AT) as (keyof typeof HER_AT)[]) {
       this.box(1.9, 0.5, 1.9, HER_AT[part], 0.25, HER_Z, 0x3a414c, { cast: true });
@@ -590,6 +597,7 @@ export class Bay {
     });
     const j = jetsOffer(b);
     this.sign('Mule jets', j.cost === null ? 'The best' : credits(j.cost), MULE_AT.x, 2.6, MULE_AT.z, 1.7, g, { yaw: 0.7, hung: true });
+    for (const id of SOLD_MULES) this.sign(`${MULES[id].name} · ${MULES[id].kg / 1000} t`, credits(MULES[id].price), MULES_AT[id].x, 2.6, MULES_AT[id].z, 1.7, g, { yaw: 0.7, hung: true });
     const full = Math.ceil(Math.min(1, this.host.cargoKg() / herFrame(b.her, b.hull).hold) * this.herModel.boxes.length - 1e-6);
     this.herModel.boxes.forEach((o, i) => (o.visible = i < full));
     this.herModel.bays.forEach((o, i) => (o.visible = i < b.fleet.whole.length));
@@ -1054,6 +1062,7 @@ export class Bay {
       case 'item': return itemOffer(b, t.id);
       case 'machine': return machineOffer(b, t.id);
       case 'jets': return jetsOffer(b);
+      case 'mule': return muleOffer(b, t.id);
       case 'arm': return armOffer(b, t.id, t.what);
       case 'her': return herOffer(b, t.part);
       case 'part': return partOffer(b, this.bench().n, t.part);

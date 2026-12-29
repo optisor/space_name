@@ -178,6 +178,7 @@
 .eq-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
 .eq-tab { width: 44px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; font-size: 18px; color: inherit; background: #1d242c; border: 1px solid #33404c; border-radius: 7px; cursor: pointer; }
 .eq-tab img { width: 30px; height: 30px; }
+.eq-tab img.wide { width: 40px; object-fit: contain; }
 .eq-tab.on { background: #2c4a63; border-color: #4d7ca3; }
 .eq-grid { display: flex; flex-wrap: wrap; gap: 7px; }
 .eq-tile { position: relative; width: 72px; height: 72px; border: 1px solid #33404c; border-radius: 10px; background: #1a2028; cursor: grab; }
@@ -219,6 +220,16 @@
 .eq-jump { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid #ffa04088; border-radius: 6px; background: #2a1d10; color: #ffd9a8; font: 600 13px system-ui, sans-serif; cursor: pointer; }
 .eq-jump:disabled { border-color: #3a4152; background: #1a1f2a; color: #7f889c; cursor: default; }
 .eq-jump-pic { display: inline-flex; }
+.eq-mules { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.eq-mule { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 116px; padding: 4px 6px 6px; border: 1px solid #3a4360; border-radius: 6px; background: #161b28; color: #c9d1dc; font: 12px system-ui, sans-serif; text-align: center; }
+.eq-mule b { color: #e6edf3; font-size: 13px; }
+.eq-mule small { color: #9aa5b5; font-size: 11px; line-height: 1.2; }
+.eq-mule.here { border-color: #4fd27a; }
+button.eq-mule { cursor: pointer; }
+button.eq-mule:hover:not(:disabled) { border-color: #7ff3ff; }
+button.eq-mule:disabled { opacity: 0.55; cursor: default; }
+.eq-mule-pic { position: relative; width: 96px; height: 64px; }
+.eq-mule-pic img { width: 100%; height: 100%; object-fit: contain; }
 .eq-slot img[hidden] { display: none; }
 
 #debug { position: absolute; top: 40px; right: 16px; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; pointer-events: auto; font-family: 'Work Sans', system-ui, sans-serif; font-size: 13px; text-shadow: none; background: rgba(16, 19, 29, 0.9); border: 1px solid #262c3d; border-radius: 6px; }

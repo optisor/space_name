@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NO_MULES } from '../../src/data/mules';
 import { herFrame, NO_ARMS, NO_KIT, NO_STEPS } from '../../src/data/prices';
 import { HULLS, NO_PARTS, rebuildCost, SHIPS, shipSpec, tankKg } from '../../src/data/ships';
 import { TUNING as T } from '../../src/data/tuning';
@@ -477,7 +478,7 @@ describe('the shuttles you have bought', () => {
 function renting() {
   const t = hauling(0);
   Object.assign(t.s, {
-    flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, outside: false, awayAgain: () => {} }, flyGround: () => 0, groundWork: { thrownOut: () => {} },
+    mules: NO_MULES(), flying: { flight: { x: 0, y: 0, z: 0, yaw: 0 }, outside: false, awayAgain: () => {} }, flyGround: () => 0, groundWork: { thrownOut: () => {} },
     base: { setWrecks: () => {}, setLander: () => {}, setPort: () => {} }, crew: { left: 2, die: () => 'next' }, drawBodies: () => {}, refreshKit: () => {}, showAboard: () => {}, standShip: () => {}, followShape: () => {}, end: vi.fn(),
   });
   const x = t.s as unknown as { crash(): void; landed(touch: { verdict: string }, onMark: boolean, bends: boolean): void };

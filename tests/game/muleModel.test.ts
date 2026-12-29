@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TUNING as T } from '../../src/data/tuning';
 import { ARM_FOLD, armReach } from '../../src/game/muleClimb';
-import { DRESS_TOP, dressMule, MULE_KINDS } from '../../src/game/muleLooks';
+import { MULE_KINDS } from '../../src/data/mules';
+import { DRESS_TOP, dressMule } from '../../src/game/muleLooks';
 import { beltAt, buildMule, loadBoxes } from '../../src/game/muleModel';
 
 describe('mule model load', () => {

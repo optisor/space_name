@@ -1,9 +1,6 @@
 import * as THREE from 'three';
+import type { MuleKind } from '../data/mules';
 import { Kit, paintsOf, V, type Paints } from '../ships/kit';
-
-/** The mules there are: each its own model, all alike in what they can do and where they fit. */
-export const MULE_KINDS = ['machine', 'expedition', 'pearl'] as const;
-export type MuleKind = (typeof MULE_KINDS)[number];
 
 /** What of a mule does not move: her hull, bed and head. Forward is −z; the bed's floor is at 0.65 m and its middle at z 0.2, as the load needs it. */
 export interface MuleDress { still: THREE.Group; paints: Paints }
@@ -76,8 +73,8 @@ const DRESS: Readonly<Record<MuleKind, (k: Kit, P: Paints) => void>> = {
     k.box(0.68, 0.26, 1.8, P.second, [0, 0.44, 0], null, 0.1);
     k.box(1.34, 0.07, 1.5, P.second, [0, 0.615, -0.2], null, 0.03);
     k.box(1.34, 0.3, 0.07, P.hull, [0, 0.79, -0.95], [0.12, 0, 0], 0.034);
-    k.ball(0.5, P.hull, [0, 0.74, 0.64], [1.32, 0.62, 0.64]);
-    k.ball(0.44, P.glass, [0, 0.78, 0.76], [1.2, 0.42, 0.52]);
+    k.ball(0.5, P.hull, [0, 0.74, 0.64], [1.32, 0.62, 0.64], 72);
+    k.ball(0.44, P.glass, [0, 0.78, 0.76], [1.2, 0.42, 0.52], 72);
     k.box(0.34, 0.022, 0.03, P.lamp, [0, 0.8, 0.985], null, 0.01);
     k.rod(V(0.42, 0.95, 0.5), V(0.48, 1.25, 0.42), 0.012, P.steel);
     k.ball(0.028, P.lamp, [0.48, 1.26, 0.42], undefined, 12);

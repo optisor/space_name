@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { ARM_FOLD } from './muleClimb';
-import { dressMule, type MuleKind } from './muleLooks';
+import type { MuleKind } from '../data/mules';
+import { dressMule } from './muleLooks';
 
 const G = T.gear;
 

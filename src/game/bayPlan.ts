@@ -1,5 +1,6 @@
 import type { ItemId } from '../data/items';
 import { BUILD_KINDS, type BuildKind } from '../data/modules';
+import { SOLD_MULES, type SoldMule } from '../data/mules';
 import { ARM_IDS, type ArmId, type ArmStep, type HerPart } from '../data/prices';
 import { noseOf } from '../space/models';
 import { AUTO_AT, HULL_IDS, hullRadiusAt, SHIP_IDS, SHIPS, type HullId, type PartId, type ShipId, type ShipShape } from '../data/ships';
@@ -8,7 +9,7 @@ import type { Shuttle } from './fleet';
 /** Something in the bay to walk up to and look at; a part of a shuttle of yours, or (`part` null) all of it. */
 export type Thing =
   | { kind: 'sale'; id: ShipId } | { kind: 'mine'; n: number; part: PartId | null } | { kind: 'item'; id: ItemId } | { kind: 'machine'; id: BuildKind }
-  | { kind: 'jets' } | { kind: 'arm'; id: ArmId; what: keyof ArmStep } | { kind: 'her'; part: HerPart }
+  | { kind: 'jets' } | { kind: 'mule'; id: SoldMule } | { kind: 'arm'; id: ArmId; what: keyof ArmStep } | { kind: 'her'; part: HerPart }
   /** Another mothership, on its plinth at the window (leasing design). */
   | { kind: 'hull'; id: HullId }
   /** The scales in the trading post, where ore is sold. */
@@ -56,6 +57,8 @@ export const HULL_Z = HER_Z + 1.6;
 /** How small they are there. */
 export const PLINTH_SCALE = 0.0175;
 export const MULE_AT = { x: -25, z: -13.5 } as const;
+/** The mules there are to buy, beside it (mules design). */
+export const MULES_AT: Readonly<Record<SoldMule, { x: number; z: number }>> = { expedition: { x: -28.3, z: -13.5 }, pearl: { x: -28.3, z: -17.9 } };
 /** The arms on their shelf along the left wall, behind the mule (arm upgrades design): a column for each type, its two upgrades under it. */
 export const ARMS_AT = { x: -HALL.x + 0.75, z: -9.9, step: 1.5, shelf: 1.55, y: { next: 1.27, speed: 0.8 } } as const;
 const SALE_Z = -9.5, MINE_Z = 5, STEP = 9.5;
@@ -100,7 +103,7 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     { x0: -HALL.x, x1: RACK_AT.x + 0.45, z0: RACK_AT.z - 1, z1: RACK_AT.z + 7 * RACK_AT.step + 1 },
     { x0: CRATES_AT.x - 1.1, x1: HALL.x, z0: CRATES_AT.z - 1.4, z1: CRATES_AT.z + (Math.ceil(BUILD_KINDS.length / 2) - 1) * CRATES_AT.step + 1.4 },
     { x0: -HALL.x, x1: ARMS_AT.x + 0.5, z0: ARMS_AT.z - 0.8, z1: ARMS_AT.z + (ARM_IDS.length - 1) * ARMS_AT.step + 0.8 },
-    { x0: MULE_AT.x - 1.1, x1: MULE_AT.x + 1.1, z0: MULE_AT.z - 1.7, z1: MULE_AT.z + 1.7 },
+    ...[MULE_AT, ...SOLD_MULES.map((id) => MULES_AT[id])].map((m) => ({ x0: m.x - 1.1, x1: m.x + 1.1, z0: m.z - 1.7, z1: m.z + 1.7 })),
   ];
   const row = (n: number, i: number) => (i - (n - 1) / 2) * Math.min(STEP, 50 / Math.max(1, n - 1));
   SHIP_IDS.forEach((id, i) => ships.push({ id, n: null, x: row(SHIP_IDS.length, i), z: SALE_Z }));
@@ -147,6 +150,7 @@ export function planBay(mine: readonly Shuttle[], flies?: number): BayPlan {
     targets.push({ thing: { kind: 'arm', id, what: 'speed' }, lo: [ARMS_AT.x - 0.45, 0.55, z - half], hi: [ARMS_AT.x + 0.47, 1.03, z + half], reach: 5 });
   });
   targets.push({ thing: { kind: 'jets' }, ...box(MULE_AT.x, 0.8, MULE_AT.z, 1, 0.9, 1.6), reach: 6 });
+  for (const id of SOLD_MULES) targets.push({ thing: { kind: 'mule', id }, ...box(MULES_AT[id].x, 0.8, MULES_AT[id].z, 1, 0.9, 1.6), reach: 6 });
   targets.push({ thing: { kind: 'office' }, ...box(OFFICE_AT.x, 1.1, OFFICE_AT.z, 1.3, 1.1, 0.5), reach: 6 });
   rects.push({ x0: OFFICE_AT.x - 1.35, x1: OFFICE_AT.x + 1.35, z0: OFFICE_AT.z - 0.5, z1: OFFICE_AT.z + 0.5 });
   // Its side walls: nobody but the clerk gets behind the counter.
