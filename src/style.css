@@ -551,3 +551,44 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sim-key kbd.tried { border-color: #4fd27a; }
 .sim-key kbd.down { color: #06131a; background: #59d8ff; border-bottom-width: 1px; transform: translateY(3px); }
 .sim-keys p { margin: 8px 0 0; font-size: 13px; color: #a9c3cf; }
+
+/* Scenes in space, and the radio (special contracts design). */
+.enc { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; color: #e6edf3; font: 600 15px/1.45 'Work Sans', system-ui, sans-serif; user-select: none; }
+.enc[hidden], .enc-sheet[hidden], .radio[hidden], .radio img[hidden] { display: none; }
+.enc-black { position: absolute; inset: 0; background: #000; opacity: 0; }
+.enc-cross { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.enc-cross.none { display: none; }
+.enc-cross.ring { width: 15vh; height: 15vh; border: 2px dashed rgba(127, 243, 255, 0.75); border-radius: 50%; }
+.enc-cross.ring::after, .enc-cross.dot { content: ''; width: 5px; height: 5px; background: #fff; border-radius: 50%; }
+.enc-cross.ring::after { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.enc-side { position: absolute; left: 18px; top: 18px; width: 300px; padding: 12px 16px; background: rgba(13, 16, 26, 0.82); border: 1px solid #3a4360; border-radius: 12px; }
+.enc-side > b { font-size: 18px; }
+.enc-bars > div { margin-top: 8px; color: #a9b0c2; font-size: 13px; }
+.enc-bars i { display: block; height: 9px; margin-top: 3px; overflow: hidden; background: #2a3346; border-radius: 5px; }
+.enc-bars u { display: block; height: 100%; background: #7ff3ff; border-radius: 5px; }
+.enc-bars .good u { background: #4fd27a; }
+.enc-bars .bad u { background: #ff6a5a; }
+.enc-lines { margin-top: 10px; }
+.enc-lines .good { color: #8df0ae; }
+.enc-lines .bad { color: #ffb36a; }
+.enc-say { position: absolute; left: 50%; top: 24px; width: max-content; max-width: min(620px, calc(100% - 700px)); padding: 9px 20px; font-size: 18px; text-align: center; background: rgba(0, 0, 0, 0.7); border-radius: 9px; transform: translateX(-50%); }
+.enc-say:empty, .enc-prompt:empty { display: none; }
+.enc-prompt { position: absolute; left: 50%; top: 58%; padding: 7px 18px; color: #06131a; background: #7ff3ff; border-radius: 8px; transform: translateX(-50%); }
+.enc-keys { position: absolute; left: 0; right: 0; bottom: 16px; color: #b8c4d6; font-size: 13px; text-align: center; text-shadow: 0 1px 3px #000; }
+.enc-sheet { position: absolute; left: 50%; top: 50%; width: min(600px, 92%); max-height: 84%; box-sizing: border-box; padding: 20px 28px; overflow: auto; font-size: 17px; background: #10151f; border: 1px solid #4a5778; border-radius: 14px; box-shadow: 0 16px 60px #000; transform: translate(-50%, -50%); pointer-events: auto; }
+.enc-sheet h3 { margin: 0 0 8px; color: #7ff3ff; font-size: 22px; }
+.enc-sheet p { margin: 0 0 10px; font-weight: 500; }
+.enc-sheet button, .radio button { display: flex; gap: 10px; align-items: baseline; width: 100%; margin-top: 8px; padding: 9px 14px; color: #dff9ff; font: inherit; text-align: left; background: #1d2536; border: 1px solid #34405c; border-radius: 8px; cursor: pointer; }
+.enc-sheet button:hover, .radio button:hover { background: #24405a; border-color: #7ff3ff; }
+.enc kbd, .radio kbd { color: #7ff3ff; font: 700 15px 'Work Sans', system-ui, sans-serif; }
+.enc-sheet small { color: #a9b0c2; }
+.radio { position: absolute; left: 50%; top: 132px; z-index: 3; display: flex; gap: 18px; width: min(600px, 92%); box-sizing: border-box; overflow: hidden; color: #e6edf3; font: 600 16px/1.4 'Work Sans', system-ui, sans-serif; background: rgba(13, 16, 26, 0.94); border: 2px solid var(--who); border-radius: 14px; transform: translateX(-50%); }
+.radio img { width: 170px; align-self: end; }
+.radio > div { flex: 1; padding: 14px 18px 18px 0; }
+.radio img[hidden] + div { padding-left: 18px; }
+.radio b { color: var(--who); font-size: 18px; }
+.radio p { margin: 4px 0; font-size: 18px; }
+.radio em { color: #ffd27a; font-style: normal; }
+.radio-keys { display: flex; gap: 10px; }
+.radio > u { position: absolute; left: 0; bottom: 0; height: 5px; background: var(--who); }
+@media (max-width: 900px) { .enc-side { width: 210px; font-size: 13px; } .enc-say { top: auto; bottom: 50px; max-width: 92%; font-size: 15px; } .radio img { width: 110px; } }

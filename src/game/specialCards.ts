@@ -1,7 +1,7 @@
 import { CLIENT_IDS, CLIENTS, type ClientId } from '../data/clients';
 import { SPECIAL } from '../data/special';
 import { timeText } from './contracts';
-import { MOST_TRUST, type Settled, type SpecialJob, type SpecialOffer } from './special';
+import { MOST_TRUST, type SpecialJob, type SpecialOffer } from './special';
 import { drawSpecial, specialPicture } from './specialArt';
 import { credits } from './trade';
 import { CARD_PX, worldName, type JobCard } from './workCards';
@@ -13,7 +13,7 @@ export interface SpecialDesk {
   jobs: { job: SpecialJob; left: number | null; line: string }[];
   take(o: SpecialOffer): SpecialJob | null;
   /** The pay for work that is done. */
-  collect(id: string): Settled | null;
+  collect(id: string): { cr: number; level: number | null; star: boolean; gift: string } | null;
   drop(id: string): boolean;
 }
 export type SpecialFace = { kind: 'offer'; offer: SpecialOffer; why: string | null } | { kind: 'job'; job: SpecialJob; left: number | null; line: string };

@@ -280,13 +280,16 @@ export class Contracts {
     const cr = given ? 0 : Math.round(j.cr * payShare(j, clock));
     to.buyer.market.money += cr;
     this.jobs.splice(this.jobs.indexOf(j), 1);
-    let star = false;
-    if (!late && this.stars < MOST_STARS && ++this.parts >= partsOf(this.stars)) {
-      this.stars++;
-      this.parts = 0;
-      star = true;
-    }
+    const star = !late && this.credit();
     return { cr, thing: given ? thing : null, late, star };
+  }
+
+  /** Other work that counts as one on time: a part of the next star; true when it filled it. */
+  credit(): boolean {
+    if (this.stars >= MOST_STARS || ++this.parts < partsOf(this.stars)) return false;
+    this.stars++;
+    this.parts = 0;
+    return true;
   }
 
   /** A story's work, while it is yours. */

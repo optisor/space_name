@@ -22,7 +22,7 @@ export interface SpecialJob extends SpecialOffer {
 export interface Settled { cr: number; late: boolean; level: number | null }
 
 /** The kinds a journey can be offered: each joins the list when it can be played to its end. */
-export const PLAYABLE: SpecialKind[] = [];
+export const PLAYABLE: SpecialKind[] = ['spin', 'derelict'];
 
 const mix = (...n: number[]): number => n.reduce((h, v) => Math.imul(h ^ (v + 0x9e3779b9), 0x85ebca6b) ^ (h >>> 13), 0x3c6ef372) >>> 0;
 

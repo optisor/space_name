@@ -6,7 +6,7 @@ import { buildLander, setLegs } from '../game/landerModel';
 import { berthOf, buildMothership, buildStation, HER, noseOf, rock, rockField, STATION_SCALE, type MothershipModel } from './models';
 import { AIR_OUT, ballTexture, ballTurn, RING_LEAN, RINGS } from './ballPaint';
 import { jetPower, NOZZLES } from './jets';
-import { posAt, SUN, type Body } from './system';
+import { posAt, STATION_ID, SUN, type Body } from './system';
 import type { Voyage } from './voyage';
 
 /** Scene units in a km, and in a metre of the ship. The station's model is drawn `BIG` times its measures. */
@@ -21,6 +21,7 @@ const SEAT_RING = -100, SEAT_RETRO = -104, SEAT_JET = 1 / 3;
 const ease = (t: number) => t * t * (3 - 2 * t);
 /** The shuttle's feet when its top is at her nose: as far out as it is tall (`setShuttle`). */
 const HOME = new THREE.Vector3(), WAIT = new THREE.Vector3(), FROM = new THREE.Vector3(-46, -120, 0);
+const AXIS = new THREE.Vector3(0, 0, 1);
 const sun = new THREE.Vector3(SUN.x, SUN.y, SUN.z);
 
 const AIR_VS = /* glsl */ `
@@ -57,6 +58,10 @@ export class SpaceView {
   readonly canvas: HTMLCanvasElement;
   /** Drawn over the finished picture, before the page shows it. */
   overlay: ((r: THREE.WebGLRenderer) => void) | null = null;
+  /** What a body that is neither a world nor the station looks like, in metres (special contracts design). */
+  modelOf: ((b: Body) => THREE.Object3D) | null = null;
+  /** Another scene shown in place of space, on the same canvas. */
+  other: { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null = null;
   /** Lines of picture, fewer than the window has, as on the simulator's old screen; 0: sharp. */
   lines = 0;
   readonly camera = new THREE.PerspectiveCamera(46, 1, 0.02, 200000);
@@ -216,12 +221,13 @@ export class SpaceView {
 
   /** The worlds of this journey. Their pictures are painted bit by bit after this, a little at a time. */
   setBodies(bodies: readonly Body[]): void {
-    if (this.bodies.length === bodies.length && bodies.every((b, i) => b.id === this.bodies[i].id)) return;
-    this.bodies = bodies;
+    if (this.bodies.length === bodies.length && bodies.every((b, i) => b === this.bodies[i])) return;
+    // The list itself changes as meetings come and go.
+    this.bodies = [...bodies];
     
     for (const s of this.shown.splice(0)) {
       s.root.removeFromParent();
-      if (!s.body.R) continue;
+      if (s.body.id === STATION_ID) continue;
       s.root.traverse((o) => {
         const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material & { map?: THREE.Texture | null }>;
         m.geometry?.dispose();
@@ -232,7 +238,13 @@ export class SpaceView {
     for (const body of bodies) {
       const root = new THREE.Group();
       let ball: THREE.Object3D | null = null;
-      if (!body.type) root.add(this.station.root);
+      if (body.id === STATION_ID) root.add(this.station.root);
+      else if (!body.type) {
+        const m = this.modelOf?.(body);
+        // Drawn larger than life, as the station is, or it could not be found.
+        m?.scale.setScalar(M * 2);
+        if (m) root.add(m);
+      }
       else {
         const R = body.R * K, small = body.type === 'asteroid', mat = new THREE.MeshLambertMaterial({ map: ballTexture(body) });
         ball = new THREE.Mesh(small ? rock(R, 3, 24) : new THREE.SphereGeometry(R, 96, 64), mat);
@@ -292,16 +304,25 @@ export class SpaceView {
   draw(dt: number, y: Voyage, cargoT: number, seat: boolean): void {
     this.time += dt;
     this.size();
+    if (this.other) {
+      const c = this.other.camera, k = this.width / this.height;
+      if (c.aspect !== k) {
+        c.aspect = k;
+        c.updateProjectionMatrix();
+      }
+      return this.renderer.render(this.other.scene, c);
+    }
     const cam = this.camera, ship = this.ship, t = y.time;
     for (const s of this.shown) {
       posAt(s.body, t, this.a).sub(y.p).multiplyScalar(K);
       s.root.position.copy(this.a);
-      if (!s.body.type) {
+      if (s.body.id === STATION_ID) {
         // Its arm points outwards, and its port is where a docked ship is.
         s.root.rotation.y = Math.PI / 2 - (s.body.a0 + s.body.w * t);
         s.root.position.sub(berthOf(this.hull, this.berth).multiplyScalar(M).applyQuaternion(s.root.quaternion));
         this.station.ring.rotation.y = this.time * 0.08;
-      } else if (s.ball) s.ball.rotation.y = ballTurn(s.body, t);
+      } else if (!s.body.type) s.root.children[0]?.children[0]?.rotateOnWorldAxis(AXIS, dt * ((s.root.children[0].userData.spin as number | undefined) ?? 0));
+      else if (s.ball) s.ball.rotation.y = ballTurn(s.body, t);
     }
     ship.root.quaternion.copy(y.q);
     ship.spin.rotation.z = this.time * 0.22;

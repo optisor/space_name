@@ -56,7 +56,7 @@ describe('each mothership is a model of her own (ship looks design)', () => {
   describe('in space', () => {
     // No picture: only what `setHull` and `draw` move. The shuttle's places are the module's, so the first of her is put back.
     const lander = new THREE.Group(), station = { root: new THREE.Group(), ring: new THREE.Group() }, scene = new THREE.Scene();
-    const body = { type: null, r: 0, a0: 0.4, w: 0, parent: null } as Body, camera = new THREE.PerspectiveCamera();
+    const body = { id: 'station', type: null, r: 0, a0: 0.4, w: 0, parent: null } as Body, camera = new THREE.PerspectiveCamera();
     const view = Object.assign(Object.create(SpaceView.prototype), {
       ship: buildMothership(), lander, station, camera, flame: new THREE.Mesh(), hull: 'standard', aboard: 0, shuttleId: 'basic', time: 0, docking: null,
       shown: [{ body, root: station.root, ball: null }], a: V0(), b: V0(), c: V0(), berth: V0(),

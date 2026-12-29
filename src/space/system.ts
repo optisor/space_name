@@ -83,6 +83,21 @@ export function makeBodies(extra: readonly string[] = []): Body[] {
   return make(rows);
 }
 
+/** Something in space that work is done at (special contracts design): it is met, not docked at, and is gone when the work is. */
+export interface Meeting { id: string; name: string; r: number; a0: number }
+export const MEET = 'job-';
+export const isMeeting = (b: Pick<Body, 'id'>): boolean => b.id.startsWith(MEET);
+/** Puts these meetings, and no others, among the bodies; true when that changed something. */
+export function setMeetings(bodies: Body[], list: readonly Meeting[]): boolean {
+  const had = bodies.filter(isMeeting), main = bodies.find((b) => b.id === MAIN_ID)!;
+  if (had.length === list.length && list.every((m) => had.some((b) => b.id === m.id))) return false;
+  for (const b of had) if (!list.some((m) => m.id === b.id)) bodies.splice(bodies.indexOf(b), 1);
+  for (const m of list) if (!bodies.some((b) => b.id === m.id)) {
+    bodies.push({ id: m.id, name: m.name, type: null, R: 0, mu: 0, parent: main, r: m.r, a0: m.a0, w: Math.sqrt(main.mu / m.r ** 3), lean: 0.02, cap: 14, capV: 0.1, ring: false, air: 0, locked: false });
+  }
+  return true;
+}
+
 export const bodyOf = (bodies: readonly Body[], id: string | null): Body | null => bodies.find((b) => b.id === id) ?? null;
 
 /** Where a body is at `t` s of the journey's clock. Writes and returns `out`. */

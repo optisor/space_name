@@ -45,7 +45,12 @@ import { ContractScreen } from './game/contractScreen';
 import { jobCards, type CardFace, type WorkPictures } from './game/workCards';
 import { specialJobCards, SpecialScreen, type SpecialFace } from './game/specialCards';
 import { SpaceGame } from './space/spaceGame';
-import { bodyOf } from './space/system';
+import { bodyOf, type Body } from './space/system';
+import { CLIENTS } from './data/clients';
+import { SPECIAL } from './data/special';
+import { credits } from './game/trade';
+import { callerLooks } from './data/callers';
+import { bodyModel } from './encounter/bodies';
 import { loadKit, type Kit } from './people/kit';
 import { kitNow, onKit, setKit } from './people/kitNow';
 import { bustPictures } from './people/bust';
@@ -142,6 +147,18 @@ try {
     shuttle: () => session.fleet.flying,
     shuttles: () => session.fleet.whole.length,
     arrived: (at, how) => (at.R ? void mothership(at.type === 'asteroid' ? 'She lies still beside the asteroid' : `She circles ${at.name}`) : station(how === 'tug' ? 'The tug brought her home' : '')),
+    met: (at) => void meet(at),
+    radio: (dt) => {
+      const c = session.run.radio(dt);
+      if (!c) return null;
+      const o = c.offer, who = CLIENTS[o.client];
+      return { who: who.name, colour: who.colour, face: faceOf(`caller-${o.seed}`, callerLooks(o.seed))?.say ?? '', says: SPECIAL[o.kind].says, pay: `${SPECIAL[o.kind].name} · ${credits(o.cr)}`, left: c.left, of: T.special.callFor };
+    },
+    answer: (yes) => {
+      const say = session.run.answer(yes);
+      space?.prepare();
+      return say;
+    },
     lost, pause: () => {
       space?.hold(true);
       pauseMenu.open();
@@ -150,6 +167,7 @@ try {
 } catch (err) {
   console.warn(`Space could not be drawn: ${errText(err)}`);
 }
+if (space) space.view.modelOf = (b) => bodyModel(session.run.jobAt(b.id));
 const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage, mules: mulePics });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
@@ -750,6 +768,7 @@ function openOffice(back: () => void): void {
 
 /** The keys fly her, from the dock, out of orbit, or on from where she was. */
 async function flyOff(): Promise<void> {
+  space?.prepare();
   if (!space) return ask('Space could not be drawn', 'This browser gave the game no second picture, and the mothership cannot be flown without it. Reload the page to try again.', [['Back', '', () => void title()]]);
   const token = ++loadToken;
   pauseMenu.close();
@@ -766,6 +785,16 @@ async function flyOff(): Promise<void> {
   menu.classList.remove('clear');
   session.scene.covered = true;
   space.fly();
+}
+
+/** She lies beside a place in space where there is work: it is played, and she flies on. */
+async function meet(at: Body): Promise<void> {
+  const scene = space && !space.isPlaying && session.run.scene(at.id);
+  if (!space || !scene) return;
+  const e = await space.play(scene, at), say = session.run.over(at.id, e);
+  if (session.isOver) return;
+  if (session.mothership.meet(session.run.meetings())) space.prepare();
+  space.cockpit.tell(say, 12);
 }
 
 /** She fell onto a world: the journey is over (ships and money design, "Losing"). */

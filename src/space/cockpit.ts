@@ -3,14 +3,14 @@ import { TUNING as T } from '../data/tuning';
 import { el, setText } from '../game/dom';
 import { cruiseOf, need, ON_COURSE, type Need } from './guide';
 import { crossArm, Given, markArm, markReach, MATCHED_S, turnArrow } from './mark';
-import { posAt, velAt, type Body, type P3 } from './system';
+import { isMeeting, posAt, STATION_ID, velAt, type Body, type P3 } from './system';
 import type { Seen, SpaceView } from './spaceView';
 import type { Voyage } from './voyage';
 
 const NS = 'http://www.w3.org/2000/svg';
 const far = (d: number) => `${d < 10 ? d.toFixed(1) : Math.round(d)} km`;
 export const clock = (s: number): string => (Number.isFinite(s) ? `${s < 0 ? '-' : ''}${Math.floor(Math.abs(s) / 60)}:${String(Math.floor(Math.abs(s) % 60)).padStart(2, '0')}` : '–');
-export const called = (b: Body): string => (b.R ? b.name : 'the station');
+export const called = (b: Body): string => (b.id === STATION_ID ? 'the station' : b.name);
 
 /** Every key of hers and what it does, as the card shows them. */
 export const KEY_CARD: readonly { keys: string[]; what: string }[] = [
@@ -185,7 +185,7 @@ export class Cockpit {
     this.root.classList.toggle('film', film);
     this.advice(y);
     this.backButton.hidden = !y.canGoBack;
-    if (!this.backButton.hidden) setText(this.backButton, y.at.R ? 'Back into orbit' : 'Dock again');
+    if (!this.backButton.hidden) setText(this.backButton, isMeeting(y.home!) ? 'Over to her' : y.at.R ? 'Back into orbit' : 'Dock again');
     // No key card over the film.
     if (film) {
       this.forget();
@@ -340,7 +340,7 @@ export class Cockpit {
       else if (y.home === y.target) {
         // No mark leads back to where she just was.
         warn = false;
-        text = y.canGoBack ? `R: ${y.at.R ? 'back into orbit' : 'dock again'}` : `To go back, brake under ${Math.round(y.at.capV * 1000)} m/s`;
+        text = y.canGoBack ? `R: ${isMeeting(y.home) ? 'over to her' : y.at.R ? 'back into orbit' : 'dock again'}` : `To go back, brake under ${Math.round(y.home.capV * 1000)} m/s`;
       }
       else if (this.auto) {
         text = AUTO_NAME[this.auto];

@@ -843,7 +843,7 @@ export class Bay {
         const p = this.host.special().collect(o.id);
         if (!p) return 'Not yet';
         this.host.bought();
-        return `Paid: ${credits(p.cr)}${p.level === null ? '' : `. ${CLIENTS[o.client].name}: they trust you more`}`;
+        return [`Paid: ${credits(p.cr)}`, p.level === null ? '' : `${CLIENTS[o.client].name}: they trust you more`, p.gift, p.star ? 'And another star of yours is full' : ''].filter(Boolean).join('. ');
       },
       drop: () => {
         this.host.special().drop(o.id);

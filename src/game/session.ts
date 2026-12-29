@@ -77,6 +77,8 @@ import { SPECIAL } from '../data/special';
 import { landingBy, markPlaces } from './contractSites';
 import type { DescentPlaces, WorkPlace } from './descentMap';
 import { GroundWork, type GroundHost } from './groundWork';
+import { SpecialRun } from './specialRun';
+import { giveGift } from './gifts';
 import { WorkMarks } from './workMarks';
 import { WORLDS } from '../data/worlds';
 import { Cargo } from './cargo';
@@ -1002,7 +1004,9 @@ export class GameSession {
     this.aboard = j.aboard;
     this.time = j.clock;
     this.planetId = j.planet;
+    this.worldIds = planets;
     this.voyage = new Voyage([...planets, ...(j.planet ? [j.planet] : [])], () => this.stores.kg() / 1000, j.clock, herFrame(this.her, this.hull));
+    this.voyage.meet(this.run.meetings());
     this.voyage.load(j.voyage, j.clock, j.planet);
     this.onHull(this.hull);
     this.office = j.office;
@@ -1096,6 +1100,7 @@ export class GameSession {
     if (this.mothership.mode !== 'dock' || !this.fleet.whole.length || this.toEarn) return false;
     if (!o.paid && (this.flightDue() > 0 || !o.pay(this.market, this.flightNow()))) return false;
     o.undock();
+    this.run.undocked();
     if (this.memory.get(FIRST)) this.memory.set(FIRST, 0, this.time);
     // Tanks bought with the flight go into the shuttle before the trip.
     this.topUp();
@@ -1422,16 +1427,21 @@ export class GameSession {
       clients: clientRows((c) => s.level(c), (c) => s.next(c), stars),
       cards: s.board(this.market.start, now, stars, there).map((offer) => offer && { offer, why: s.refusal(offer) }),
       jobs: s.jobs.map((job) => ({ job, left: job.due === null ? null : job.due - now, line: this.specialLine(job.id) })),
-      take: (o) => s.take(o, now),
+      take: (o) => {
+        const j = s.take(o, now);
+        this.voyage.meet(this.run.meetings());
+        return j;
+      },
       collect: (id) => {
-        const j = s.job(id), paid = s.settle(id, j?.facts.share ?? 1);
-        if (!j || !paid) return null;
-        this.market.money += paid.cr;
-        this.memory.add('did.special', 1, now);
-        this.memory.add(`did.${j.kind}`, 1, now);
+        const paid = this.run.collect(id);
+        if (paid) this.saveNow();
         return paid;
       },
-      drop: (id) => s.drop(id),
+      drop: (id) => {
+        const gone = s.drop(id);
+        this.voyage.meet(this.run.meetings());
+        return gone;
+      },
     };
   }
   /** How far a piece of special work is, in a few words. */
@@ -1441,11 +1451,34 @@ export class GameSession {
   }
   /** Special work whose time ran out is lost; says so ('' when there is none). */
   specialNews(): string {
-    this.special.tick(this.mothership.time);
-    const lost = this.special.jobs.filter((j) => j.end === 'lost');
-    for (const j of lost) this.special.settle(j.id);
-    return lost.map((j) => `Lost: ${SPECIAL[j.kind].name.toLowerCase()}`).join(' · ');
+    const said = this.run.news();
+    this.voyage.meet(this.run.meetings());
+    return said;
   }
+  /** What special work does in the journey. */
+  readonly run: SpecialRun = new SpecialRun(this.makeRunHost());
+  private makeRunHost(): ConstructorParameters<typeof SpecialRun>[0] {
+    const self = this;
+    return {
+      get special() { return self.special; }, get contracts() { return self.contracts; }, get memory() { return self.memory; }, get market() { return self.market; }, get voyage() { return self.voyage; },
+      time: () => this.time, worlds: () => WORLDS.filter((w) => this.worldIds.includes(w.id)), save: () => this.saveNow(),
+      loseYou: () => {
+        const name = nameOf(this.crew.you?.id ?? '');
+        this.lose({ x: 0, y: -1e5, z: 0 });
+        // Nobody finds them on a world.
+        this.crew.bodies.pop();
+        this.kitChanged();
+        if (!this.crew.left) {
+          this.over = true;
+          this.saveNow();
+          this.onRunOver();
+        }
+        return name;
+      },
+      gift: (c, level) => giveGift(c, level, { market: this.market, memory: this.memory, surveys: this.surveys, worlds: this.worldIds, time: this.time, her: this.her, refit: () => this.bought() }),
+    };
+  }
+  private worldIds: readonly string[] = [];
 
   /** Which mothership she is may have changed: whoever draws her is told how big she is. */
   onHull: (hull: HullId) => void = () => {};
