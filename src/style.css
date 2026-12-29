@@ -177,10 +177,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 /* The mothership's cockpit (space flight design, part 2). */
 .space { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; color: #e6edf3; font: 600 13px 'Work Sans', system-ui, sans-serif; user-select: none; }
 .space[hidden] { display: none; }
-.sp-frame { position: absolute; inset: 0; box-shadow: inset 0 0 0 14px #1a1f28, inset 0 0 60px 20px rgba(0, 0, 0, 0.65); }
-.sp-post { position: absolute; top: 0; bottom: 0; width: 16px; background: linear-gradient(90deg, #11151c, #2a313d 45%, #11151c); }
-.sp-post.left { left: 22%; transform: skewX(9deg); }
-.sp-post.right { right: 22%; transform: skewX(-9deg); }
 .sp-glass { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
 .sp-glass path { fill: none; stroke-width: 2.5; }
 .sp-nose { stroke: #e6edf3; }
@@ -212,23 +208,7 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 .sp-key { display: grid; grid-template-columns: 8em 1fr; align-items: center; gap: 12px; padding: 2px 0; }
 .sp-key kbd { display: inline-block; min-width: 2em; box-sizing: border-box; margin-right: 4px; padding: 1px 6px; color: #e6edf3; font: inherit; text-align: center; background: #262d38; border: 1px solid #4a5565; border-bottom: 3px solid #0a0d12; border-radius: 5px; }
 .sp-card p { margin: 8px 0 0; color: #6f9c86; text-align: center; }
-.sp-deck { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 14px; height: 34%; box-sizing: border-box; padding: 16px 28px 18px; background: linear-gradient(#262d38, #12161d); border-top: 3px solid #39424f; }
-#app .sp-deck .sp-map, .sp-screen { position: static; width: 100%; height: 100%; min-height: 0; box-sizing: border-box; background: #04100c; border: 2px solid #0a0d12; border-radius: 8px; box-shadow: 0 0 0 2px #39424f; }
-#app .sp-deck .sp-map { object-fit: contain; }
-.sp-screen { padding: 8px 14px; overflow: hidden; color: #bfe8cf; font-size: clamp(11px, 1.9vh, 16px); }
-.sp-screen h4 { margin: 0 0 3px; color: #7ff3ff; font-size: 1.05em; }
-.sp-line { display: flex; justify-content: space-between; line-height: 1.55; }
-.sp-line span { color: #6f9c86; }
-.sp-line .good { color: #4fd27a; }
-.sp-line .off { color: #ffb36a; }
-.sp-line.hot b { color: #ff8a6a; }
-.sp-bar { height: 7px; margin: 3px 0; overflow: hidden; background: #12382a; border-radius: 4px; }
-.sp-bar i { display: block; height: 100%; background: #4fd27a; }
-.sp-bar i.low { background: #ff8a6a; }
-.space.out .sp-frame, .space.film .sp-frame, .space.film .sp-glass, .space.film .sp-marks, .space.film .sp-deck, .space.film .sp-keys { display: none; }
-.space.out .sp-deck { background: none; border: 0; }
-.space.out .sp-deck .sp-map { visibility: hidden; }
-.space.out .sp-screen { background: rgba(4, 16, 12, 0.62); box-shadow: none; }
+.space.film .sp-glass, .space.film .sp-marks, .space.film .sp-keys { display: none; }
 
 /* Work for others (contracts design). */
 #menu .job-card { display: grid; grid-template-columns: 46px 1fr; column-gap: 9px; align-items: center; margin: 6px 0; padding: 5px 8px; text-align: left; background: rgba(215, 155, 255, 0.09); border: 1px solid #5b4a75; border-radius: 8px; }

@@ -94,6 +94,7 @@ export interface HerSeen {
   warp: number;
   /** The push she needs: which way, and km/s; none when she is on course. */
   need: { x: number; y: number; z: number; size: number };
-  /** Her shuttles: which, and whether each is aboard. */
-  shuttles: { id: string; name: string; home: boolean }[];
+  /** Places for shuttles, and how many whole ones stand in them. */
+  places: number;
+  shuttles: number;
 }

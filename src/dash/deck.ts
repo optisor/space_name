@@ -192,12 +192,36 @@ export class Deck<S extends { t: number }> {
     return q;
   }
 
+  /** One line of words. `w`: m wide. */
+  say(get: (s: S) => string, p: P3, w = 0.7, color = '#ffffff', r: R3 = null, to?: THREE.Object3D): THREE.Mesh {
+    const c = canvasOf(512, 64);
+    let old = '';
+    if (c) this.on((s) => {
+      const text = get(s);
+      if (text === old) return;
+      old = text;
+      const g = c.g;
+      g.clearRect(0, 0, 512, 64);
+      g.shadowColor = 'rgba(0,4,10,.9)';
+      g.shadowBlur = 14;
+      g.textAlign = 'center';
+      g.font = `600 40px ${FACE}`;
+      g.fillStyle = color;
+      for (let k = 0; k < 2; k++) g.fillText(text, 256, 46, 500);
+      c.map.needsUpdate = true;
+    });
+    const q = this.mesh(new THREE.PlaneGeometry(w, w / 8), writing(c?.map ?? null), p, r, to);
+    q.renderOrder = 5;
+    q.visible = !!c;
+    return q;
+  }
+
   /** Something living in a glass vessel, as high as it is full. */
   flask(get: (s: S) => number, r: number, h: number, p: P3, color = this.c2, rot: R3 = null, o: { mark?: (s: S) => number; grade?: (s: S) => Grade; to?: THREE.Object3D } = {}): THREE.Group {
     const g = this.add(new THREE.Group(), p, rot, o.to), full = h / 2 + r * 0.86;
     this.mesh(new THREE.CapsuleGeometry(r, h, 10, 28), holo('#dfeaff', 0.4, 0.01), undefined, null, g);
     const u = { c: { value: new THREE.Color(color) }, y: { value: 0 } }, own = new THREE.Color(color), warn = [own, new THREE.Color('#ffb02e'), new THREE.Color('#ff3b2f')];
-    const frag = `${NOISE}uniform vec3 c;uniform float y;varying vec3 n,v,p,l;void main(){float s=y+sin(l.x*40.+time*3.)*.006;if(l.y>s)discard;float q=fbm(l*22.-vec3(0.,time*.7,0.));float e=smoothstep(.03,0.,s-l.y);gl_FragColor=vec4(c*(q*q*1.7+.14)+vec3(1.)*e*.4,1.);`;
+    const frag = `${NOISE}uniform vec3 c;uniform float y;varying vec3 n,v,p,l;void main(){float s=y+sin(l.x*40.+time*3.)*.006;if(l.y>s)discard;float q=fbm(l*22.-vec3(0.,time*.7,0.));float e=smoothstep(.03,0.,s-l.y);gl_FragColor=vec4((c*(q*q*1.7+.14)+vec3(1.)*e*.4)*mix(.42,1.,bold),1.);`;
     this.mesh(new THREE.CapsuleGeometry(r * 0.86, h, 10, 28), lightMat(u, AT_NV, frag, { side: THREE.FrontSide }), undefined, null, g);
     this.on((s) => {
       u.y.value = (clamp(get(s), 0, 1) * 2 - 1) * full - (get(s) <= 0.001 ? 0.02 : 0);

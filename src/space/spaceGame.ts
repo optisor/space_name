@@ -5,6 +5,7 @@ import { TUNING as T } from '../data/tuning';
 import { EngineSound } from '../game/engineSound';
 import { credits } from '../game/trade';
 import { AUTO_NAME, called, Cockpit } from './cockpit';
+import { HerDash } from './herDash';
 import { Autopilot, OUT_OF_FUEL, OUT_OF_FUEL_TUG_COMING } from './guide';
 import { SpaceView } from './spaceView';
 import type { Body } from './system';
@@ -44,6 +45,7 @@ export interface SpaceHost {
 export class SpaceGame {
   readonly view: SpaceView;
   readonly cockpit: Cockpit;
+  private readonly dash = new HerDash();
   private readonly sound = new EngineSound();
   private readonly held = new Set<SpaceAction>();
   private readonly hands: Hands = { engine: false, pitch: 0, yaw: 0, roll: 0, side: 0, up: 0, back: false };
@@ -282,9 +284,15 @@ export class SpaceGame {
     this.view.aboard = this.game.shuttles?.() ?? 0;
     if (this.flying && !this.paused) this.step(dt, y);
     else if (!this.flying) this.wait(dt);
+    const dash = this.flying && y.mode === 'fly' && !this.view.docks;
+    if (dash) {
+      this.dash.setHull(this.view.which);
+      this.dash.update(this.paused ? 0 : dt, y, cargo, this.view.aboard, this.cockpit.auto, this.outside);
+    }
+    this.view.overlay = dash ? (r) => this.dash.draw(r, this.view.width, this.view.height, dt) : null;
     this.view.draw(dt, y, cargo, !this.outside);
     if (!this.flying) return;
-    this.cockpit.update(this.paused ? 0 : dt, y, this.view, cargo, this.outside);
+    this.cockpit.update(this.paused ? 0 : dt, y, this.view, this.outside);
   }
 
   /** She circles: time goes on, and is kept now and then. */

@@ -55,6 +55,8 @@ export interface Seen { x: number; y: number; back: boolean }
  */
 export class SpaceView {
   readonly canvas: HTMLCanvasElement;
+  /** Drawn over the finished picture, before the page shows it. */
+  overlay: ((r: THREE.WebGLRenderer) => void) | null = null;
   /** Lines of picture, fewer than the window has, as on the simulator's old screen; 0: sharp. */
   lines = 0;
   readonly camera = new THREE.PerspectiveCamera(46, 1, 0.02, 200000);
@@ -142,6 +144,11 @@ export class SpaceView {
     this.moor();
   }
   private flameK = 1;
+
+  /** Which of them she is. */
+  get which(): HullId {
+    return this.hull;
+  }
 
   /** She is another: her jets, the shuttle's place on her nose, the station's berth and the seat follow. */
   setHull(hull: HullId): void {
@@ -330,6 +337,7 @@ export class SpaceView {
     else cam.clearViewOffset();
     cam.updateMatrixWorld();
     this.renderer.render(this.scene, cam);
+    if (this.docking === null) this.overlay?.(this.renderer);
     if (this.docking !== null && this.docking >= DOCK_S) this.finish();
   }
 

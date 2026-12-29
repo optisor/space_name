@@ -122,7 +122,7 @@ describe('the mark in the window', () => {
       y.q.setFromUnitVectors(new THREE.Vector3(0, 0, -1), want().dir);
       y.q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...about), THREE.MathUtils.degToRad(deg)));
     };
-    const update = (dt = 0.05) => c.update(dt, y, view, 0, false);
+    const update = (dt = 0.05) => c.update(dt, y, view, false);
     const path = (sel: string) => q(`${sel} path`).getAttribute('d')!;
     return { y, c, view, q, shown, want, point, update, path };
   };
@@ -323,24 +323,6 @@ describe('the mark in the window', () => {
     update();
     expect(shown('.sp-push')).toBe(false);
     expect(q('.sp-nose').classList.contains('matched')).toBe(false);
-  });
-
-  it('draws the push from her on the map, and nothing there on course', () => {
-    const { y, c, want, update } = setup();
-    const drawn: string[] = [];
-    const ctx: Record<string, unknown> = new Proxy({}, {
-      get: (t: Record<string, unknown>, k: string) => (k in t ? t[k] : () => k === 'stroke' && drawn.push(ctx.strokeStyle as string)),
-    });
-    (c as unknown as { map: unknown }).map = ctx;
-    const arrows = () => {
-      drawn.length = 0;
-      update();
-      return drawn.filter((s) => s === '#7ff3ff').length;
-    };
-    expect(arrows()).toBe(1);
-    const n = want();
-    y.v.addScaledVector(n.dir, n.size);
-    expect(arrows()).toBe(0);
   });
 
   it('shows the plain crosshair alone on course', () => {

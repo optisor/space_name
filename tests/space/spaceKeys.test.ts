@@ -12,6 +12,7 @@ import { bodyOf, velAt } from '../../src/space/system';
 
 const sound = vi.hoisted(() => vi.fn());
 vi.mock('../../src/game/engineSound', () => ({ EngineSound: class { set = sound; } }));
+vi.mock('../../src/space/herDash', () => ({ HerDash: class { setHull() {} update() {} draw() {} } }));
 vi.mock('../../src/space/spaceView', () => ({
   SpaceView: class {
     canvas = document.createElement('canvas');

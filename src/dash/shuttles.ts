@@ -224,7 +224,7 @@ function crew(): D {
   // A glass ball half full: the water in it stays level while the ship leans.
   const r = 0.27, u = { c: { value: new THREE.Color(d.c1) }, d: { value: new THREE.Color(d.c2) }, up: { value: V(0, 1, 0) }, r: { value: r } }, orb = d.add(new THREE.Group(), [0, -0.36, -1.5]);
   d.mesh(new THREE.SphereGeometry(r, 40, 28), holo('#e8f2ff', 0.45, 0.01), undefined, null, orb);
-  d.mesh(new THREE.SphereGeometry(r * 0.93, 40, 28), lightMat(u, AT_NV, `${NOISE}uniform vec3 c,d,up;uniform float r;varying vec3 l,n,v,p;void main(){float h=dot(l,up)/r+sin(l.x/r*7.+time*2.)*.02;float e=smoothstep(.05,0.,abs(h));float w=step(h,0.);gl_FragColor=vec4(c*w*(.1+fbm(l/r*3.+time*.2)*.3)+d*e*.7,1.);`, { side: THREE.FrontSide }), undefined, null, orb);
+  d.mesh(new THREE.SphereGeometry(r * 0.93, 40, 28), lightMat(u, AT_NV, `${NOISE}uniform vec3 c,d,up;uniform float r;varying vec3 l,n,v,p;void main(){float h=dot(l,up)/r+sin(l.x/r*7.+time*2.)*.02;float e=smoothstep(.05,0.,abs(h));float w=step(h,0.);gl_FragColor=vec4((c*w*(.1+fbm(l/r*3.+time*.2)*.3)+d*e*.7)*mix(.5,1.,bold),1.);`, { side: THREE.FrontSide }), undefined, null, orb);
   d.ring(r * 1.12, r * 0.02, d.c1, undefined, null, orb);
   d.on((s) => (s.dead ? u.up.value.set(0, 1, 0) : u.up.value.set(Math.sin(s.tiltR), 1, -Math.sin(s.tiltF)).normalize()));
   land(d, 0.42, [-0.86, -0.64, -1.45], { ship: mini(d, 'crew', 0.12), up: 0.34 });
