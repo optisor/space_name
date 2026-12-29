@@ -1,0 +1,79 @@
+{
+  "board": "contracts-2",
+  "answers": [
+    {
+      "question": "How do clients remember you?",
+      "pick": "B",
+      "choice": "B: Trust for each client",
+      "note": ""
+    },
+    {
+      "question": "Where does the special work come from?",
+      "pick": "C",
+      "choice": "C: Also by radio, while you fly (my pick)",
+      "note": ""
+    },
+    {
+      "question": "How often does a job turn out different from what the paper said?",
+      "pick": "B",
+      "choice": "B: Now and then (my pick)",
+      "note": ""
+    },
+    {
+      "question": "The spinning ship: how do you get the people out?",
+      "pick": "A",
+      "choice": "A: Dock with her (my pick)",
+      "note": ""
+    },
+    {
+      "question": "The derelict: how do you move inside?",
+      "pick": "B",
+      "choice": "B: Float (my pick)",
+      "note": ""
+    },
+    {
+      "question": "The derelict: what is aboard?",
+      "pick": "C",
+      "choice": "C: Something alive",
+      "note": "what ever , all of them , anything else that you wont tell me about\n"
+    },
+    {
+      "question": "The asteroid: what if you fail?",
+      "pick": "B",
+      "choice": "B: The station is hit (my pick)",
+      "note": ""
+    },
+    {
+      "question": "The signal from below: what is sending it?",
+      "pick": "C",
+      "choice": "C: Do not tell me (my pick)",
+      "note": "and i want many scenarios"
+    },
+    {
+      "question": "Passengers: how do you know how they feel?",
+      "pick": "B",
+      "choice": "B: Their face, live (my pick)",
+      "note": ""
+    },
+    {
+      "question": "Races: who are you racing?",
+      "pick": "B",
+      "choice": "B: The pilots, beside you (my pick)",
+      "note": ""
+    },
+    {
+      "question": "The sealed box: what if the watch catches you?",
+      "pick": "C",
+      "choice": "C: As B, with a way out (my pick)",
+      "note": "i dont know surprise me"
+    },
+    {
+      "question": "The town: who builds it?",
+      "pick": "B",
+      "choice": "B: You start it, they go on (my pick)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-29T18:28:43.546Z"
+}
