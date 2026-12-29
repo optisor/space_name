@@ -507,7 +507,6 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .sim-won { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px; background: #171b28; border-radius: 8px; }
 #menu .sim-won b { display: block; }
 #menu .sim-scored .sim-won svg { width: 44px; height: 48px; margin: 0; border-radius: 0; }
-.flight.dead .flight-dial { opacity: 0.45; }
 #menu .sim-free { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 #menu .sim-free p { margin: 0; }
 #menu .sim-free > div { flex: 1; min-width: 0; }

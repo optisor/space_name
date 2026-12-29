@@ -18,10 +18,9 @@ import { Bay, type CardDeeds, type ListKind } from './game/bay';
 import { BuilderScreen } from './game/builderScreen';
 import { GameSaves } from './game/saving';
 import type { DescentPlaces } from './game/descentMap';
-import { FlightHud } from './game/flightHud';
 import { EquipmentScreen } from './game/equipmentScreen';
 import { Hud } from './game/hud';
-import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, iconImages, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
+import { NO_BLOCK_ICONS, NO_ICONS, NO_BUILD_ICONS, Stage, makeBlockIcons, makeIcons, makeBuildIcons, makeOreIcons, minerPicture, padPicture, redrawSuitIcons, shipPicture, herPicture, NO_ORE_ICONS, type BlockIcons, type Icons, type BuildIcons, type OreIcons } from './game/itemIcons';
 import { GameSession } from './game/session';
 import { LiftPanel } from './game/liftPanel';
 import { PieceScreen } from './game/pieceScreen';
@@ -106,7 +105,6 @@ if (stage) {
   }
 }
 const hud = new Hud(hudRoot, icons, buildIcons, blockIcons);
-const flightHud = new FlightHud(hudRoot);
 hudRoot.insertAdjacentHTML('beforeend', `
   <div id="debug" hidden>
     <b>Debug</b>
@@ -140,7 +138,6 @@ try {
 } catch (err) {
   console.warn(`Space could not be drawn: ${errText(err)}`);
 }
-void iconImages(icons).then((images) => session.setIcons(images));
 const screen = new EquipmentScreen(hudRoot, stage, icons, session.equipSource(), { blocks: blockIcons, ores: oreIcons, storage: buildIcons.storage });
 const builderScreen = new BuilderScreen(hudRoot, blockIcons, session.builderSource());
 builderScreen.onClose = () => session.builderClosed();
@@ -394,7 +391,6 @@ onKit(() => {
   if (!stage) return;
   try {
     redrawSuitIcons(stage, icons);
-    iconImages(icons).then((images) => session.setIcons(images)).catch((err) => console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`));
   } catch (err) {
     console.warn(`The suits' pictures could not be drawn again: ${errText(err)}`);
   }
@@ -542,8 +538,6 @@ const simulator: Simulator = new Simulator({
     s.onHud = (h) => hud.update(h);
     s.onFade = (v) => hud.fade(v);
     s.onSway = (x, y) => hud.sway(x, y);
-    s.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
-    void iconImages(icons).then((images) => s.setIcons(images));
   },
   loading: (text) => {
     if (text === null) return noMenu();
@@ -861,7 +855,6 @@ session.onPanelClose = () => screen.close();
 screen.onClose = () => session.equipClosed();
 session.onFade = (v) => hud.fade(v);
 session.onSway = (x, y) => hud.sway(x, y);
-session.onFlight = (v, look, seat) => flightHud.update(v, look, seat);
 hud.onChoosePiece = (i) => session.choosePiece(i);
 hud.onChooseGroup = (g) => session.chooseGroup(g);
 

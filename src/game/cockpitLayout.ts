@@ -1,74 +1,43 @@
+import type { ShipId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import type { Vec3 } from '../voxel/solidity';
 
 /**
- * The cockpit's pure geometry (cockpit design, 1 to 3): where the screens sit in the cabin, which screen a ray meets,
- * the pose that looks at a screen, and the limits of the seated head. Cabin space has its origin at the seated eye,
- * +x to the right, +y up and −z straight ahead, as the camera at yaw 0; the cabin is turned by the lander's yaw.
+ * The cockpit's pure geometry (cockpit design, 1 to 3; ship looks design): where the seven things stand in each ship's
+ * cabin, which one a ray meets, the pose that looks at one, and the limits of the seated head. Cabin space has its origin
+ * at the seated eye, +x to the right, +y up and −z straight ahead, as the camera at yaw 0; the cabin is turned by the
+ * lander's yaw.
  */
 
 export type ScreenId = 'hold' | 'stores' | 'life' | 'power' | 'equip' | 'planet' | 'forecast';
 export const SCREEN_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power', 'equip', 'planet', 'forecast'];
-/** The dashboard's screens, left to right (capsule ordering, 9); the others are on the side walls. */
-export const DASH_IDS: readonly ScreenId[] = ['hold', 'stores', 'life', 'power'];
 
 const C = T.cockpit;
 const DEG = Math.PI / 180;
 
-/** Half the cabin's width, m: the side walls stand this far either side of the eye. */
-export const CABIN_HALF_WIDTH = 1.2;
-/** m from a focused screen to the eye. */
-export const FOCUS_DIST = 0.55;
+/** Where a thing stands: rad round the seat, right of straight ahead positive, and m over the eye. */
+export interface Spot { turn: number; y: number }
+const at = (turn: number, y: number): Spot => ({ turn: turn * DEG, y });
+/** m from the seated eye to every thing on the level, and round one that a look at it counts. */
+export const THING_OUT = 1.05;
+export const THING_R = 0.15;
+/** m from a thing you look at closely to the eye, and how far its figures' middle is to the right of it. */
+export const FOCUS_DIST = 0.62;
+export const FIGURES_AT = 0.3;
 
-/**
- * A screen's rectangle in cabin space: its centre, its right, up and facing (toward the viewer) unit axes, its size in
- * m, and the turn that gives those axes to a plane facing +z (rotation (rx, ry, 0) in YXZ order).
- */
-export interface ScreenRect {
-  id: ScreenId;
-  c: Vec3;
-  r: Vec3;
-  u: Vec3;
-  n: Vec3;
-  w: number;
-  h: number;
-  rx: number;
-  ry: number;
-}
-
-/** Height over width of a screen: the canvas's. */
-const ASPECT = C.screenPx[1] / C.screenPx[0];
-/** Dashboard screens: on an arc this far ahead of the eye, this far below it, leaning back by `tilt`, `spread` apart. */
-const DASH = { radius: 0.85, y: -0.5, tilt: 0.55, width: 0.44, spread: 34 * DEG };
-/** Wall screens: on each side wall, a little ahead of the eye and just under it; a second one `next` m behind the first. */
-const WALL = { y: -0.05, z: -0.11, width: 0.5, off: 0.03, next: 0.53 };
-
-function rect(id: ScreenId, c: Vec3, rx: number, ry: number, w: number): ScreenRect {
-  const sx = Math.sin(rx), cx = Math.cos(rx), sy = Math.sin(ry), cy = Math.cos(ry);
-  return {
-    id, c, rx, ry, w, h: w * ASPECT,
-    r: { x: cy, y: 0, z: -sy },
-    u: { x: sx * sy, y: cx, z: sx * cy },
-    n: { x: cx * sy, y: -sx, z: cx * cy },
-  };
-}
-
-/**
- * The seven screens: hold, base stores, life support and power on the dashboard from left to right, evenly spread about
- * straight ahead; equipment on the left wall, planet and the forecast on the right.
- */
-export function screenRects(): ScreenRect[] {
-  const dash = (id: ScreenId, k: number) => {
-    const a = (k - (DASH_IDS.length - 1) / 2) * DASH.spread;
-    return rect(id, { x: DASH.radius * Math.sin(a), y: DASH.y, z: -DASH.radius * Math.cos(a) }, -DASH.tilt, -a, DASH.width);
-  };
-  const wx = CABIN_HALF_WIDTH - WALL.off;
-  return [
-    ...DASH_IDS.map(dash),
-    rect('equip', { x: -wx, y: WALL.y, z: WALL.z }, 0, Math.PI / 2, WALL.width),
-    rect('planet', { x: wx, y: WALL.y, z: WALL.z }, 0, -Math.PI / 2, WALL.width),
-    rect('forecast', { x: wx, y: WALL.y, z: WALL.z + WALL.next }, 0, -Math.PI / 2, WALL.width),
-  ];
+/** Each shuttle has them in places of her own. */
+export const PLACES: Readonly<Record<ShipId, Readonly<Record<ScreenId, Spot>>>> = {
+  basic: { hold: at(-54, -0.42), stores: at(-73, -0.42), equip: at(-92, -0.42), life: at(54, -0.42), power: at(73, -0.42), planet: at(92, -0.42), forecast: at(73, 0.2) },
+  scout: { planet: at(-55, -0.4), forecast: at(-74, -0.4), power: at(-93, -0.4), hold: at(55, -0.4), stores: at(74, -0.4), equip: at(93, -0.4), life: at(-74, 0.22) },
+  needle: { power: at(-54, -0.34), life: at(-72, -0.4), equip: at(-90, -0.46), planet: at(54, -0.34), forecast: at(72, -0.4), hold: at(90, -0.46), stores: at(108, -0.46) },
+  crew: { life: at(-56, -0.4), stores: at(-75, -0.4), hold: at(-94, -0.4), planet: at(56, -0.4), power: at(75, -0.4), equip: at(94, -0.4), forecast: at(-75, 0.24) },
+  bulldog: { hold: at(-57, -0.46), power: at(-76, -0.46), life: at(-95, -0.46), stores: at(57, -0.46), equip: at(76, -0.46), forecast: at(95, -0.46), planet: at(76, 0.18) },
+  hauler: { stores: at(-54, -0.44), hold: at(-73, -0.44), power: at(-92, -0.44), equip: at(54, -0.44), life: at(73, -0.44), planet: at(92, -0.44), forecast: at(-73, 0.2) },
+};
+/** Its middle in cabin space. */
+export function thingAt(ship: ShipId, id: ScreenId): Vec3 {
+  const s = PLACES[ship][id];
+  return { x: Math.sin(s.turn) * THING_OUT, y: s.y, z: -Math.cos(s.turn) * THING_OUT };
 }
 
 /** The camera's view direction at a yaw and pitch (radians, YXZ order, yaw 0 looking down −z). */
@@ -90,27 +59,27 @@ export function toCabin(p: Vec3, at: Vec3, yaw: number): Vec3 {
   return { x: x * c - z * s, y: p.y - at.y, z: x * s + z * c };
 }
 
-/** The nearest screen a ray (cabin space) meets on its face, or null. */
-export function pickScreen(rects: readonly ScreenRect[], o: Vec3, d: Vec3): ScreenId | null {
-  let best: ScreenId | null = null, bestT = Infinity;
-  for (const s of rects) {
-    const dn = d.x * s.n.x + d.y * s.n.y + d.z * s.n.z;
-    if (!(dn < -1e-9)) continue; // parallel, or the screen's back
-    const t = ((s.c.x - o.x) * s.n.x + (s.c.y - o.y) * s.n.y + (s.c.z - o.z) * s.n.z) / dn;
-    if (!(t > 0) || t >= bestT) continue;
-    const px = o.x + d.x * t - s.c.x, py = o.y + d.y * t - s.c.y, pz = o.z + d.z * t - s.c.z;
-    if (Math.abs(px * s.r.x + py * s.r.y + pz * s.r.z) > s.w / 2) continue;
-    if (Math.abs(px * s.u.x + py * s.u.y + pz * s.u.z) > s.h / 2) continue;
-    best = s.id;
-    bestT = t;
+/** The nearest thing a ray (cabin space, `d` a unit vector) meets, or null. */
+export function pickThing(ship: ShipId, o: Vec3, d: Vec3): ScreenId | null {
+  let best: ScreenId | null = null, bestOff = THING_R;
+  for (const id of SCREEN_IDS) {
+    const c = thingAt(ship, id), x = c.x - o.x, y = c.y - o.y, z = c.z - o.z, t = x * d.x + y * d.y + z * d.z;
+    if (!(t > 0)) continue;
+    const off = Math.hypot(x - d.x * t, y - d.y * t, z - d.z * t);
+    if (off < bestOff) {
+      best = id;
+      bestOff = off;
+    }
   }
   return best;
 }
 
-/** The world eye, yaw and pitch that look square at a screen from `FOCUS_DIST` in front of it. */
-export function focusPose(s: ScreenRect, at: Vec3, yaw: number): { eye: Vec3; yaw: number; pitch: number } {
-  const eye = { x: s.c.x + s.n.x * FOCUS_DIST, y: s.c.y + s.n.y * FOCUS_DIST, z: s.c.z + s.n.z * FOCUS_DIST };
-  return { eye: fromCabin(eye, at, yaw), yaw: yaw + s.ry, pitch: s.rx };
+/** The world eye, yaw and pitch that look at a thing and its figures from close by, a little from above. */
+export function focusPose(ship: ShipId, id: ScreenId, at: Vec3, yaw: number): { eye: Vec3; yaw: number; pitch: number } {
+  const p = thingAt(ship, id), a = PLACES[ship][id].turn, s = Math.sin(a), c = Math.cos(a), side = FIGURES_AT * 0.55, up = 0.08;
+  // In front of the middle between the two, on the seat's side.
+  const eye = { x: p.x + c * side - s * FOCUS_DIST, y: p.y + up, z: p.z + s * side + c * FOCUS_DIST };
+  return { eye: fromCabin(eye, at, yaw), yaw: yaw - a, pitch: -Math.atan2(up, FOCUS_DIST) };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));

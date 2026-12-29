@@ -482,23 +482,5 @@ export class Flying {
     if (near >= 0) put(this.zones[near].name, 'zone', this.zones[near].x, this.zones[near].z);
     v.places.length = n;
   }
-
-  /** The instruments as the cockpit's two middle screens show them. */
-  screens(): [{ text: string; bar?: number; warn?: boolean }[], { text: string; bar?: number; warn?: boolean }[]] {
-    const v = this.view, down = Math.max(0, -v.climb), p = v.places[0], k = v.legs;
-    return [v.dead ? [{ text: 'FLIGHT' }, { text: `Height ${v.height.toFixed(v.height < 100 ? 1 : 0)} m` }, { text: 'Down --' }, { text: 'Sideways --' }, { text: 'Tilt --' }] : [
-      { text: 'FLIGHT' },
-      { text: `Height ${v.height.toFixed(v.height < 100 ? 1 : 0)} m` },
-      { text: v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`, bar: down / (L.hardDown * k), warn: down > L.maxDown * k },
-      { text: `Sideways ${v.side.toFixed(1)} m/s`, bar: v.side / (L.hardSide * k), warn: v.side > L.maxSide * k },
-      { text: `Tilt ${v.tilt.toFixed(0)}°`, bar: v.tilt / (L.hardTilt * k), warn: v.tilt > L.maxTilt * k },
-    ], [
-      { text: 'FUEL AND GROUND' },
-      { text: `Fuel ${Math.round(v.fuel * 100)}%`, bar: v.fuel, warn: v.fuel < v.leave },
-      { text: `To get away ${Math.round(v.leave * 100)}%` },
-      { text: `Ground slopes ${v.slope.toFixed(0)}°`, bar: v.slope / 45, warn: v.slope > L.maxSlope * k },
-      ...(p ? [{ text: `${p.name} ${Math.round(p.dist)} m` }] : []),
-    ]];
-  }
 }
 const IDLE: Readonly<FlightInput> = { engine: false, forward: 0, right: 0, left: 0 };

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TUNING as T } from '../data/tuning';
 import { buildArm, type ArmModel } from './armModel';
 import { hatchYaw, wirePoint, type Base } from './base';
-import { makeCanvas, paintScreen, paintWorldScreen } from './cockpit';
+import { makeCanvas, paintScreen, paintWorldScreen } from './screenPaint';
 import { disposeGeometry, type ModelMaterials } from './itemModels';
 import { writeCable } from './solarRows';
 import { liftTop, type StopOpening } from './lift';
@@ -69,7 +69,7 @@ export function writeWire(arr: Float32Array, k: number, a: Vec3, b: Vec3): numbe
 /** A lift as drawn: its rails, its power tower, its cage, and its call buttons with what they were built from. */
 interface LiftShown { run: THREE.Group; tower: THREE.Group; cage: THREE.Group; buttons: THREE.Group | null; key: string }
 
-/** A hatch screen's canvas, texture and unlit material, as the cockpit's (no canvas in node tests). */
+/** A hatch screen's canvas, texture and unlit material (no canvas in node tests). */
 function makeScreen(): Screen {
   const [w, h] = B.screenPx;
   const canvas = makeCanvas(w, h);

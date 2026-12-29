@@ -138,22 +138,6 @@ export class Stage {
   }
 }
 
-/**
- * The pictures as images for drawing onto canvases (the cockpit's Equip screen), once every one is decoded. An item
- * with no picture (no WebGL) gets no image at all.
- */
-export async function iconImages(icons: Icons): Promise<Partial<Record<ItemId, HTMLImageElement>>> {
-  const out: Partial<Record<ItemId, HTMLImageElement>> = {};
-  await Promise.all(ITEM_IDS.map(async (id) => {
-    if (!icons[id]) return;
-    const img = new Image();
-    img.src = icons[id];
-    out[id] = img;
-    await img.decode().catch(() => undefined);
-  }));
-  return out;
-}
-
 /** An item's picture (a suit as a figure wearing only it), as a data URL. */
 function itemPicture(stage: Stage, id: ItemId): string {
   const px = T.equip.iconPx, suit = ITEMS[id].slot === 'suit';

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { dotAt } from '../../src/game/flightHud';
 import { placeAt, steepest } from '../../src/game/descentMap';
 import { MAP_PX } from '../../src/game/zoneMap';
 import { HeightField } from '../../src/planetgen/heightField';
@@ -16,12 +15,6 @@ const hills = (): HeightField => {
 };
 
 describe('the flight screens', () => {
-  it('keep the dot inside its dial, in its own direction', () => {
-    expect(dotAt(0, 0, 5)).toEqual({ x: 0, y: 0 });
-    const p = dotAt(30, 40, 5);
-    expect(Math.hypot(p.x, p.y)).toBeCloseTo(44, 6);
-    expect(p.x / p.y).toBeCloseTo(0.75, 6);
-  });
   it('turn a click into a place inside the surveyed land', () => {
     expect(placeAt(MAP_PX / 2, MAP_PX / 4, 4000)).toEqual({ x: 2000, z: 1000 });
     expect(placeAt(-5, MAP_PX + 9, 4000)).toEqual({ x: 40, z: 3960 });
