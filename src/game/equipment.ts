@@ -28,8 +28,8 @@ export interface Stats {
   backpackKg: number; stepUp: number; speed: number; toolTier: number;
 }
 
-/** What a figure wears and holds, by slot. */
-export type Look = Readonly<Partial<Record<SlotId, ItemId>>>;
+/** What a figure wears and holds, by slot; and the simulator's badge on its suit, 1 to 4 (simulator levels design). */
+export type Look = Readonly<Partial<Record<SlotId, ItemId>> & { badge?: number }>;
 
 /** Where a dragged item comes from or goes to: a slot of a kit (yours or a body's), or a stack of a store. */
 export type Spot =
@@ -340,13 +340,16 @@ export class Equipment {
   }
 
   look(): Look {
-    const out: Partial<Record<SlotId, ItemId>> = {};
+    const out: Partial<Record<SlotId, ItemId>> & { badge?: number } = {};
     for (const s of SLOT_IDS) {
       const it = this.slots[s];
       if (it) out[s] = it.id;
     }
+    if (this.badge) out.badge = this.badge;
     return out;
   }
+  /** The badge its wearer has now, 0 for none: the journey's, told by the session and not kept here. */
+  badge = 0;
 
   /** The suit's load (equipment design, 3): the hands, the belt and the backpack's contents; worn items do not count. */
   carriedKg(): number {

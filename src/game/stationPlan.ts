@@ -85,6 +85,10 @@ export const cardSpot = (kind: 'card' | 'job', n: number): { u: number; v: numbe
 };
 export const CARDS = { card: TUNING.contracts.needs.length, job: TUNING.contracts.most } as const;
 
+/** The simulator's seats, and the figure of light between them (simulator design). */
+export const SIM_SEATS = [{ ship: 'lander', u: -3.6, v: 5.2 }, { ship: 'her', u: 3.6, v: 5.2 }] as const;
+export const SIM_FIGURE = { u: 0, v: 6.6 } as const;
+
 function solidsOf(things: readonly Stand[], at: (t: Stand) => Flat): { rects: Rect[]; posts: Post[] } {
   const rects: Rect[] = [], posts: Post[] = [];
   for (const t of things) {
@@ -157,6 +161,15 @@ function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
     for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
       const c = cardSpot(kind, n);
       seen(kind === 'card' ? { kind, slot: n } : { kind, n }, c.u, c.v, 0.06, BOARD.w / 2, c.y - BOARD.h / 2, c.y + BOARD.h / 2, 7);
+    }
+  }
+  if (r.id === 'simulator') {
+    posts.push({ ...inRoom(r, SIM_FIGURE.u, SIM_FIGURE.v), r: 0.55 });
+    for (const s of SIM_SEATS) {
+      seen({ kind: 'seat', ship: s.ship }, s.u, s.v, 0.75, 0.75, 0.1, 2, 5);
+      posts.push({ ...inRoom(r, s.u, s.v), r: 0.7 });
+      // The screen round it.
+      for (let a = -0.9; a <= 0.91; a += 0.3) posts.push({ ...inRoom(r, s.u + Math.sin(a) * 2.4, s.v + Math.cos(a) * 2.4), r: 0.3 });
     }
   }
   if (r.id === 'workshop') {

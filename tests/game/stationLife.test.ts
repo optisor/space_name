@@ -180,8 +180,9 @@ describe('homes, class and library', () => {
     expect(c.people.some((p) => p.who?.role === 'In the class' && p.out)).toBe(false);
     expect(c.people.filter((p) => p.spot?.zone === 'theatre').length).toBeGreaterThan(1);
   });
+  // In the simulator that is its instructor, a figure of light.
   it('has somebody to meet in most rooms', () => {
-    for (const r of ROOMS) if (!r.homes && r.id !== 'room') expect(SPOTS.some((s) => s.zone === r.id), r.id).toBe(true);
+    for (const r of ROOMS) if (!r.homes && r.id !== 'room' && r.id !== 'simulator') expect(SPOTS.some((s) => s.zone === r.id), r.id).toBe(true);
   });
   it('knows which ores a rock speaks for', () => {
     for (const s of Object.values(SIGNS)) for (const [m] of s.rocks) expect(cluesOf(m).length).toBeGreaterThan(0);

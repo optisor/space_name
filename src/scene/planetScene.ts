@@ -219,6 +219,8 @@ const DROP_SCRATCH = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), at: ne
  */
 export class PlanetScene {
   readonly camera = new THREE.PerspectiveCamera(65, 1, 0.2, 9000);
+  /** Lines of picture, fewer than the window has, as on the simulator's old screen; 0: as sharp as the quality says. */
+  lines = 0;
   /** The digging logic; null when closed or look-only. */
   dig: DigSession | null = null;
   /** Runs before the scene steps each frame: the owner moves the camera here. */
@@ -2386,6 +2388,7 @@ export class PlanetScene {
     if (!this.renderer) return;
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
+    if (this.lines) this.renderer.setPixelRatio(Math.min(1, this.lines / h));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

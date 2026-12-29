@@ -24,6 +24,8 @@ import { realSky, shiftForParent } from '../sky/realSky';
 import type { StarSystem } from '../sky/system';
 import { Voyage } from '../space/voyage';
 import { forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
+import { coughAt } from '../data/levels';
+import { badgeOf } from './levelScore';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
 import { eruptionOf, frostOf, geyserAt, type SpaceKind } from '../weather/space';
 import type { Frost, Plume } from '../render/spaceView';
@@ -219,6 +221,8 @@ export interface HudState {
   /** The fuel the mothership sent, until it is taken; and what is said aboard about too little of it. */
   pod?: { dist: number; bearing: number } | null;
   call?: string | null;
+  /** Flown in the simulator, seen from outside or from the seat: nobody and nothing else is here. */
+  sim?: 'out' | 'in' | null;
   /** Beside the mule lying on its side (day and night design, 7); left out: no. */
   muleTipped?: boolean;
   /** Looking at a dusty solar row to wipe (day and night design, 7); left out: no. */
@@ -324,6 +328,24 @@ const SCREENS: Record<ScreenId, (s: ScreenState) => ScreenLine[]> = {
 /** F's route for an aimed drop, and what it is worked out from: one each, reused (the HUD asks every frame). */
 const DROP_CHECK: DropCheck = { kg: 0, beltFree: false, muleNear: false, muleFreeKg: 0, muleLimitKg: 0 };
 const DROP_ROUTE: { route: DropRoute; metre: number } = { route: 'stays', metre: -1 };
+
+/** The flight simulator's hold of a session of its own (simulator design). */
+export interface SimHooks {
+  /** kg the lander carries, and how well its pilot steadies it (`FlyingHost.help`). */
+  cargoKg: number;
+  help: number;
+  /** The ship stays where it is: it broke up, or got away. */
+  still: boolean;
+  /** The keys that do anything besides flying. */
+  keys: ReadonlySet<Action>;
+  /** In a level: its own wind (m/s² on an empty Basic lander at the strongest; `steady`: hardly a gust), dead dials, and an engine that cuts out. */
+  wind: { push: number; steady: boolean } | null;
+  dead: boolean;
+  coughs: boolean;
+  crashed(t: Touch): void;
+  landed(t: Touch): void;
+  away(): void;
+}
 
 /**
  * One visit on foot (on-foot design, section 4; gear design): the player beside the lander on a pad, walking, digging,
@@ -1446,6 +1468,51 @@ export class GameSession {
   get noLander(): boolean {
     return !this.fleet.whole.length;
   }
+  /** How well whoever flies next steadies the lander: 0 for one who is no pilot. */
+  get pilotHelp(): number {
+    return tradeOf(this.crew.you?.id, 'pilot', 0);
+  }
+  /** Set for a session that is only flown in the simulator: what happens to the lander is told to it, and does nothing else. */
+  sim: SimHooks | null = null;
+  /** In the simulator: the lander's legs straight (−1), or this one bent. */
+  simLegs(bent: number): void {
+    this.ship.bent = bent;
+    if (this.landerModel) setLegs(this.landerModel, bent);
+  }
+  /** In the simulator: another flight begins, whole, over or on a place (simulator design). */
+  simPut(o: { x: number; z: number; yaw: number; up: number | null; fuel: number; mark: { x: number; z: number } | null; sky?: { hour: number; weather: WeatherId | null } }): void {
+    this.autoOff();
+    if (o.sky) {
+      this.debugSkyHour(o.sky.hour);
+      this.debugWeather(o.sky.weather);
+    }
+    this.choosing = false;
+    this.aboard = true;
+    this.muleAboard = true;
+    this.mule.y = -1e5;
+    this.simLegs(-1);
+    this.flying.put(o.x, o.z, o.yaw, o.up, o.fuel);
+    if (o.mark) this.ship.leg = { kind: 'descent', ...o.mark };
+    this.chase.yaw = 0;
+    this.chase.pitch = -0.25;
+    this.seatLook = { yaw: 0, pitch: 0 };
+    this.peek = this.flying.outside;
+    this.lander.moveTo(o.x, this.flying.flight.y, o.z, o.yaw);
+    this.lander.here = o.up === null;
+    this.base.setPort(null);
+    this.base.setLander(null);
+    this.followShape();
+    this.followShip();
+    this.showAboard(true);
+    this.placeShip(1);
+  }
+
+  /** In the simulator: the circle to land in, on the ground, and where the arrow points; null: none. */
+  simCircle(c: { x: number; z: number; r: number } | null): void {
+    this.flightScene?.setCircle(c, this.heightNow);
+    if (c) this.ship.leg = { kind: 'descent', x: c.x, z: c.z };
+  }
+
   /** The planet open now. */
   get openPlanet(): string | null {
     return this.planet?.meta.id ?? null;
@@ -2679,6 +2746,7 @@ export class GameSession {
   }
 
   private press(a: Action): void {
+    if (this.sim && !this.sim.keys.has(a)) return;
     // A hatch crossing holds you still: no key acts until it is done.
     if (this.over || this.crossing || this.menuHeld || this.choosing) return;
     if (this.cargoOpen && !this.cargoKey(a)) return;
@@ -2780,6 +2848,7 @@ export class GameSession {
   /** After any change of kit: the walker's numbers, the tank's size, the load and the tool in hand follow it. */
   private refreshKit(): void {
     moveKit(this.kit, this.walkKit);
+    this.kit.badge = badgeOf(this.memory);
     this.oxygen.setCapacity(this.kit.stats().airSeconds);
     this.loadKg = -1;
     this.packsStale = true;
@@ -4683,7 +4752,8 @@ export class GameSession {
     if (this.weather) this.weather.at(this.skyClock, w);
     else Object.assign(w, NO_WEATHER);
     // A world without weather keeps its steady breath of wind.
-    const g = type.wind * (this.weather ? w.wind : 1) * gustAt(this.clock);
+    const own = this.sim?.wind, gust = gustAt(this.clock);
+    const g = own ? (own.push / T.flight.wind) * (own.steady ? 0.85 + 0.15 * gust : gust) : type.wind * (this.weather ? w.wind : 1) * gust;
     this.blow.x = type.windDir[0] * g;
     this.blow.z = type.windDir[1] * g;
     const D = T.weather.devils, at = this.player;
@@ -4939,7 +5009,8 @@ export class GameSession {
       },
       solid: (x, y, z) => this.flySolid(x, y, z),
       ground: (x, z, y) => this.flyGround(x, z, y),
-      cargoKg: () => this.lander.hold.kg(), help: () => tradeOf(this.crew.you?.id, 'pilot', 0),
+      cargoKg: () => this.sim?.cargoKg ?? this.lander.hold.kg(), help: () => this.sim?.help ?? tradeOf(this.crew.you?.id, 'pilot', 0),
+      dead: () => !!this.sim?.dead,
       clear: (x, z) => !this.shape.covers(x, z, this.ship.spec.footOut + 2) && (this.aboard || Math.hypot(this.player.x - x, this.player.z - z) > 9) && Math.hypot(this.mule.x - x, this.mule.z - z) > 6,
       say: (text, warn) => this.onMessage(text, warn),
       tookOff: () => this.tookOff(),
@@ -4947,10 +5018,12 @@ export class GameSession {
       // Away or lost, its autopilot's work is done: a new way down begins in your hands.
       wrecked: (t) => {
         this.autoOff();
+        if (this.sim) return this.sim.crashed(t);
         this.crash(t);
       },
       away: () => {
         this.autoOff();
+        if (this.sim) return this.sim.away();
         this.leavePlanet();
       },
       arrived: () => {
@@ -5021,6 +5094,7 @@ export class GameSession {
   private autoHeld = false;
 
   private stepFlight(dt: number): void {
+    if (this.sim?.still) return;
     const f = this.flying, k = this.flyKeys, held = this.input?.frameHeld() ?? NO_KEYS, pl = this.player;
     const seated = this.aboard && !this.fade.busy() && !this.focusOn;
     k.engine = held.has('jump');
@@ -5028,7 +5102,8 @@ export class GameSession {
     k.right = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
     k.left = (held.has('hands') ? 1 : 0) - (held.has('board') ? 1 : 0);
     if (f.up) this.windAt(f.flight.x, f.flight.z, this.flyHost.wind);
-    f.step(dt, this.autoKeys(k), seated || (this.auto !== null && this.aboard));
+    const keys = this.autoKeys(k), cut = this.sim?.coughs && f.up && coughAt(this.clock);
+    f.step(dt, cut ? { ...keys, engine: false } : keys, seated || (this.auto !== null && this.aboard));
     this.lander.here = f.here;
     if (f.up) this.followShip();
     if (this.aboard || !held.has('board') || !f.atLeg(pl)) return;
@@ -5062,6 +5137,7 @@ export class GameSession {
   }
 
   private tookOff(): void {
+    if (this.sim) return this.showAboard(true);
     const at = this.ship.at, R = T.base.range, b = this.base, marks = this.site!.marks;
     // The place a base's first lander stood is marked: something is built within reach of here and of no other mark.
     const mine = (o: { x: number; z: number }) => Math.hypot(o.x - at.x, o.z - at.z) <= R && !marks.some((m) => Math.hypot(o.x - m.x, o.z - m.z) <= R);
@@ -5091,6 +5167,12 @@ export class GameSession {
 
   /** Down on its feet; `bends`: a leg that was whole is bent now. */
   private landed(t: Touch, onMark: boolean, bends: boolean): void {
+    if (this.sim) {
+      this.peek = this.flying.outside;
+      this.simLegs(this.ship.bent);
+      this.showAboard(true);
+      return this.sim.landed(t);
+    }
     // The view stays as it was in the air.
     this.peek = this.flying.outside;
     this.standShip();
@@ -6479,7 +6561,7 @@ export class GameSession {
 
   /** One marker per body: lying where they fell (the chest point stored, less the chest height), with its beacon. */
   private drawBodies(): void {
-    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: b.kit.look(), onMule: b.onMule })), this.muleModel?.bed ?? null);
+    this.bodies?.set(this.crew.bodies.map((b) => ({ x: b.x, y: b.y - CHEST, z: b.z, look: { ...b.kit.look(), badge: badgeOf(this.memory) }, onMule: b.onMule })), this.muleModel?.bed ?? null);
   }
 
   /**
@@ -6606,7 +6688,7 @@ export class GameSession {
       miner: this.minerPrompt(this.screenAimed, !!this.base.hatchNear(this.chest)),
       work: this.groundWork.lines().map((l) => ({ text: l.text, late: l.late, to: l.at && this.bearingTo(l.at.x, l.at.z, l.at.y) })),
       pod: this.ship.pod && this.bearingTo(this.ship.pod.x, this.ship.pod.z, this.player.y),
-      call: this.callLine(),
+      call: this.callLine(), sim: this.sim ? (this.peek ? 'out' : 'in') : null,
       mend: this.mendLine(),
       canBoard: !this.aboard && this.boardsLander(),
       heap: !this.aboard && this.heaps.length > 0 && this.heapAimed(this.scene.camera.getWorldDirection(this.ray)) !== null,

@@ -96,14 +96,20 @@ export class FlightHud {
     if (this.root.hidden !== !v) this.root.hidden = !v;
     this.root.classList.toggle('seat', seat);
     if (!v) return;
+    this.root.classList.toggle('dead', v.dead);
     // Against the table's limits, which stronger legs stretch.
     const down = Math.max(0, -v.climb), k = 1 / v.legs;
     setText(this.height, `${v.height < 20 ? v.height.toFixed(1) : Math.round(v.height)} m`);
-    setText(this.down.text, v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`);
-    this.down.fill.style.width = `${Math.min(100, ((down * k) / (L.hardDown * 1.6)) * 100).toFixed(0)}%`;
+    setText(this.down.text, v.dead ? 'Down --' : v.climb > 0.05 ? `Up ${v.climb.toFixed(1)} m/s` : `Down ${down.toFixed(1)} m/s`);
+    this.down.fill.style.width = v.dead ? '0' : `${Math.min(100, ((down * k) / (L.hardDown * 1.6)) * 100).toFixed(0)}%`;
     this.grade(this.down.root, gradeOf(down * k, L.maxDown, L.hardDown));
-    this.setDial(this.drift, v.right * k, v.ahead * k, L.hardSide * 1.6, gradeOf(v.side * k, L.maxSide, L.hardSide), `${v.side.toFixed(1)} m/s`);
-    this.setDial(this.tilt, v.tiltR * k, v.tiltF * k, L.hardTilt * 1.6, gradeOf(v.tilt * k, L.maxTilt, L.hardTilt), `${v.tilt.toFixed(0)}°`);
+    if (v.dead) {
+      this.setDial(this.drift, 0, 0, 1, 'dead', '--');
+      this.setDial(this.tilt, 0, 0, 1, 'dead', '--');
+    } else {
+      this.setDial(this.drift, v.right * k, v.ahead * k, L.hardSide * 1.6, gradeOf(v.side * k, L.maxSide, L.hardSide), `${v.side.toFixed(1)} m/s`);
+      this.setDial(this.tilt, v.tiltR * k, v.tiltF * k, L.hardTilt * 1.6, gradeOf(v.tilt * k, L.maxTilt, L.hardTilt), `${v.tilt.toFixed(0)}°`);
+    }
     setText(this.fuel.text, `Fuel ${Math.round(v.fuel * 100)}%`);
     this.fuel.fill.style.width = `${(v.fuel * 100).toFixed(1)}%`;
     this.fuel.mark.style.left = `${(v.leave * 100).toFixed(0)}%`;
