@@ -34,10 +34,13 @@ import type { Kit } from '../people/kit';
 import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
 import { SimulatorRoom } from './simulatorRoom';
-import { BOARD, CARDS, cardSpot, DESK_AT, frameAt, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone, arrowTurn, wayTo, type LeadTo } from './stationPlan';
+import { BOARD, CARDS, cardSpot, DESK_AT, duskAt, frameAt, groundAt, headroom, nightAt, untilHour, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone, arrowTurn, wayTo, type LeadTo } from './stationPlan';
 import { goodName, partsOf, thingName, timeText, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
 import { HOMES } from '../data/homes';
+import { WALL_WORLDS, type WallWorld } from '../data/walls';
+import { Hop } from './hop';
+import { StationWalls } from './stationWalls';
 import type { Did, StationLife } from './stationLife';
 import { lawName, type Laws } from './laws';
 import { rentText } from './mothership';
@@ -143,7 +146,13 @@ export class Bay {
   private plan: BayPlan;
   private station: StationPlan;
   private readonly model = new StationModel();
-  private readonly hemi = new THREE.HemisphereLight(0xdfe8f5, 0x8a8278, 1.7);
+  private readonly walls = new StationWalls(this.model);
+  /** The world its walls should show, looked up once a second; and what changed it. */
+  private world: WallWorld = 'reef';
+  private lookUp = 0;
+  private allWorlds = false;
+  private readonly hop = new Hop();
+  private readonly hemi = new THREE.HemisphereLight(HEMI, 0x8a8278, 1.7);
   private zone: Zone;
   readonly crowd: Crowd;
   /** The crowd as figures, until the real people have loaded; then null. */
@@ -199,12 +208,12 @@ export class Bay {
     this.hud = document.createElement('div');
     this.hud.className = 'bay';
     this.hud.hidden = true;
-    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><b class="bay-bill"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-next" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L20 20L12 15.5L4 20Z" fill="currentColor"/></svg><span></span></p><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
+    this.hud.innerHTML = '<i class="bay-cross"></i><b class="bay-money"></b><b class="bay-bill"></b><button type="button" class="bay-back">Quick list <small>Tab</small></button><p class="bay-help">W S A D: walk · Shift: run · Space: jump · mouse: look · E: use · Tab: quick list</p><b class="bay-place"></b><p class="bay-next" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L20 20L12 15.5L4 20Z" fill="currentColor"/></svg><span></span></p><p class="bay-note" hidden></p><div class="bay-plate" hidden></div><div class="bay-dark"></div>';
     parent.append(this.canvas, this.hud);
     this.hud.querySelector<HTMLButtonElement>('.bay-back')!.onclick = () => this.list('all');
     const s = this.scene;
     s.background = new THREE.Color(0x02030a);
-    s.add(this.hemi, this.model.root, this.crowdModel.root);
+    s.add(this.hemi, this.model.root, this.walls.root, this.crowdModel.root);
     // Here already: they are drawn from the first frame. Come later: their shaders are made ready first, the figures drawn meanwhile.
     let now = true;
     onKit((k) => {
@@ -213,7 +222,7 @@ export class Bay {
       if (!now) this.realSuits();
     });
     now = false;
-    this.sun = new THREE.DirectionalLight(0xfff2dd, 1.7);
+    this.sun = new THREE.DirectionalLight(SUN, 1.7);
     this.sun.position.set(12, 30, 18);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -369,7 +378,7 @@ export class Bay {
       this.fit(herPartModel(part, this.mats), 1.6, HER_AT[part], 0.55, HER_Z);
     }
     const street = new Set<THREE.Object3D>();
-    this.model.root.traverse((o) => street.add(o));
+    for (const r of [this.model.root, this.walls.root]) r.traverse((o) => street.add(o));
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh && !street.has(o) && o.parent !== this.scene && !(o.material as THREE.Material).transparent) o.castShadow = o.receiveShadow = true;
     });
@@ -876,6 +885,8 @@ export class Bay {
       this.v.x = this.v.z = 0;
       this.refresh();
       this.crowd.settle(stationHour(this.host.clock()));
+      this.hop.stand();
+      this.paint(null);
       this.canvas.style.display = 'block';
       this.shownNow = true;
       this.last = performance.now();
@@ -993,20 +1004,24 @@ export class Bay {
     this.time += dt;
     const hour = stationHour(this.host.clock());
     this.crowd.step(dt, hour, this.at);
+    if ((this.lookUp -= dt) <= 0) this.paint('dawn');
+    let jump = false;
     if (input) {
       const m = moveInput(input.frameHeld(), this.yaw), l = Math.hypot(m.forward, m.strafe) || 1, speed = m.run ? O.run : O.walk, c = Math.cos(this.yaw), s = Math.sin(this.yaw), k = 1 - Math.exp(-O.accel * dt);
+      jump = m.jump;
       this.v.x += (((m.strafe * c - m.forward * s) / l) * speed - this.v.x) * k;
       this.v.z += (((-m.strafe * s - m.forward * c) / l) * speed - this.v.z) * k;
       const x0 = this.at.x, z0 = this.at.z;
-      walkIn(this.station, this.at, this.v.x * dt, this.v.z * dt, O.radius, true, this.crowd.inWay(this.at, dt, this.inWay));
+      walkIn(this.station, this.at, this.v.x * dt, this.v.z * dt, O.radius, true, this.hop.feet > 0.4 ? [] : this.crowd.inWay(this.at, dt, this.inWay), this.hop.feet);
       input.endFrame();
       this.stepped += Math.min(1, Math.hypot(this.at.x - x0, this.at.z - z0));
       if (atHatch(this.at)) return this.aboard();
     }
+    this.hop.step(dt, jump, groundAt(this.station, this.at, this.hop.feet), headroom(this.station, this.at));
     // In the gangway the door stays open behind you.
     this.shipDoor.step(dt, Math.hypot(this.at.x - GATE_AT.x, Math.max(0, this.at.z - GATE_AT.z)));
     if (this.panel && this.crowd.with) this.face(this.crowd.with, dt);
-    const zone = (this.zone = zoneAt(this.station, this.at)), f = frameAt(this.station, this.at, this.here), eye = O.eye + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
+    const zone = (this.zone = zoneAt(this.station, this.at)), f = frameAt(this.station, this.at, this.here), eye = O.eye + this.hop.feet + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
     // Up is towards the ring's middle; the light comes with you round it, as every floor has its own above.
     up.set(-Math.sin(f.a), Math.cos(f.a), 0);
     cam.position.set(f.x + up.x * eye, f.y + up.y * eye, this.at.z);
@@ -1028,10 +1043,12 @@ export class Bay {
     const look = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
     if (this.crowdPeople) this.crowdPeople.update(this.crowd.people, this.station, this.at, look, this.time, dt);
     else this.crowdModel?.update(this.crowd.people, this.station, this.at, look, this.time);
-    // The lamps are turned down for the station's night.
-    const light = lampsAt(hour);
-    this.hemi.intensity = 1.7 * light;
-    this.sun.intensity = 1.7 * light;
+    // The lamps are turned down for the station's night, and take the colour of what is on its walls.
+    const lit = this.walls.update(dt, this.time, nightAt(hour), duskAt(hour), zone.id, zone.s ?? this.at.x);
+    this.walls.sight(zone.id);
+    this.hemi.intensity = this.sun.intensity = 1.7 * (1 - 0.45 * lit.dark);
+    this.hemi.color.setHex(HEMI).lerp(lit.tone, 0.55 * lit.dark);
+    this.sun.color.setHex(SUN).lerp(lit.tone, 0.55 * lit.dark);
     this.model.sky.rotation.z += dt * 0.012;
     this.model.holo.children[0]?.rotateY(dt * 0.5);
     if ((this.simulator.root.visible = zone.id === 'simulator' || Math.abs(wrap(this.at.x + 1)) < 24)) this.simulator.update(this.at.x, this.at.z, this.time);
@@ -1103,6 +1120,10 @@ export class Bay {
       case 'class': return this.did(this.host.life().tell(stationHour(this.host.clock())));
       case 'stage': return this.did(this.host.life().show(stationHour(this.host.clock())), true);
       case 'pool': return this.did(this.host.life().bathe(), true);
+      case 'world': {
+        this.did(this.host.life().paint(t.id));
+        return this.paint('paid');
+      }
     }
     if (t.kind === 'card' || t.kind === 'job') {
       // As it stands now: time went by, and goods came or went, since the wall was drawn.
@@ -1126,10 +1147,19 @@ export class Bay {
     this.refresh();
   }
 
+  /** Has the walls show the day's world; all of them are made, one after the other, while you are here. */
+  private paint(how: 'dawn' | 'paid' | null): void {
+    this.lookUp = 1;
+    this.world = this.host.life().world();
+    this.walls.show(this.world, how, this.renderer, this.camera, this.scene);
+    if (how) this.allWorlds ||= this.walls.prepare(this.renderer, this.camera, this.scene);
+  }
+
   /** Something was done in a room; `long`: hours went by, and people are elsewhere now. */
   private did(d: Did, long = false): void {
     if (d.no) return this.say(d.text, true);
     if (long) {
+      this.paint(null);
       this.dark();
       this.crowd.settle(stationHour(this.host.clock()));
     }
@@ -1194,21 +1224,23 @@ export class Bay {
     this.say(`“The ${SHIPS[next.id].name}, then. Its parts are on the left.”`, false);
   }
 
-  /** Eight hours go by in your bed; work that would run out in them is asked about first. */
+  /** You sleep until the morning, and at least eight hours go by for your bases; work that would run out in them is asked about first. */
   private sleep(): void {
-    const late = this.work.jobs.filter((j) => j.left >= 0 && j.left < SLEEP);
+    const long = untilHour(this.host.clock(), WALLS.wake, SLEEP) + 1, late = this.work.jobs.filter((j) => j.left >= 0 && j.left < long);
     if (late.length && !this.sure) {
       this.say(`Your work “${workName(late[0].job.work)}” ends in ${timeText(late[0].left)}. E again: sleep anyway`, true);
       this.sure = true;
       return;
     }
     this.sure = false;
-    const why = this.host.rest(SLEEP);
+    const why = this.host.rest(long);
     if (why) return this.say(why, true);
     this.dark();
+    this.paint(null);
+    this.hop.stand();
     this.crowd.settle(stationHour(this.host.clock()));
     this.refresh();
-    this.say(`You slept eight hours. It is ${hourText(stationHour(this.host.clock()))}`, false);
+    this.say(`Good morning. It is ${hourText(stationHour(this.host.clock()))}, and your bases worked on for eight hours`, false);
   }
 
   private drawPlate(): void {
@@ -1222,7 +1254,7 @@ export class Bay {
       m.position.set(f.x - Math.sin(f.a) * y, f.y + Math.cos(f.a) * y, (t.lo[2] + t.hi[2]) / 2);
       m.rotation.z = f.a;
     }
-    const key = this.host.flight().text + (t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`);
+    const key = this.host.flight().text + (t ? `${JSON.stringify(t.thing)}${Math.floor(b.market.money)}${t.thing.kind === 'wants' || t.thing.kind === 'laws' ? Math.floor(this.time / 10) : ''}${this.benchOf}${t.thing.kind === 'world' ? this.world : ''}${t.thing.kind === 'counter' || t.thing.kind === 'smith' ? this.crowd.isAt('mara', 'trade-counter') || this.crowd.isAt('tomas', 'shop-counter') : ''}` : `none${b.market.money}`);
     if (key === this.plate) return;
     this.plate = key;
     this.hud.querySelector('.bay-money')!.textContent = credits(b.market.money);
@@ -1247,7 +1279,7 @@ export class Bay {
         return p.who ? `<b>${esc(p.who.name)}</b><p>${esc(p.who.role)}</p><u>E: ${p.who.id === CLERK.id ? 'the flight office' : 'talk'}</u>` : '<b>Somebody of the station</b><u>E: greet</u>';
       }
       case 'smith': return `<b>${this.crowd.isAt('tomas', 'shop-counter') ? 'Tomas Okoro, mechanic' : 'The workshop\'s counter'}</b><p>The benches hold the parts of the ${esc(SHIPS[this.bench().id].name)}</p><u>E: ${this.crowd.isAt('tomas', 'shop-counter') ? 'talk' : b.fleet.list.filter((s) => !s.wrecked).length > 1 ? 'another of your shuttles' : 'look'}</u>`;
-      case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on while you sleep, and work you took on does not wait</p><u>E: sleep eight hours</u>`;
+      case 'bed': return `<b>Your bed</b><p>It is ${hourText(stationHour(this.host.clock()))}. Bases work on for eight hours while you sleep, and work you took on does not wait</p><u>E: sleep until the morning</u>`;
       case 'seat': return `<b>Flight simulator: ${t.ship === 'lander' ? 'the lander' : 'the mothership'}</b><p>Licences, lessons and free flight. A crash in here does nothing</p><u>E: sit down</u>`;
       case 'map': return '<b>The station</b><p>One street, all the way round: 290 m</p>';
       case 'door': {
@@ -1277,6 +1309,10 @@ export class Bay {
         return `<b>The council’s board</b><p>${laws.inForce(clock).length} in force${b ? `. Voted on in ${timeText(laws.left(clock))}: ${esc(lawName(b.law))}` : ''}</p><u>E: read</u>`;
       }
       case 'stage': return `<b>The theatre</b><p>Every evening from ${LIFE.shows[0]}. It takes two hours, and people talk</p><u>E: a seat for ${credits(LIFE.ticket)}</u>`;
+      case 'world': {
+        const w = WALL_WORLDS[t.id], on = this.world === t.id;
+        return `<b>${w.name}</b><p>${w.about}</p><u class="${!on && b.market.money < WALLS.price ? 'no' : ''}">${on ? 'On the walls until dawn' : `E: put it on every wall until dawn, for ${credits(WALLS.price)}`}</u>`;
+      }
       case 'pool': return `<b>The warm pool</b><p>An hour. It does the hurt good</p><u>E: go in for ${credits(LIFE.bath)}</u>`;
     }
     const f = this.faceOf(t);
@@ -1301,15 +1337,12 @@ export class Bay {
   }
 }
 
-/** How bright the lamps are: full by day, lower between ten in the evening and six. */
-export function lampsAt(hour: number): number {
-  const night = hour >= 22 || hour < 5 ? 1 : hour >= 21 ? hour - 21 : hour < 6 ? 6 - hour : 0;
-  return 1 - 0.38 * night;
-}
-const LIFE = T.stationLife;
+/** The lamps' two lights by day. */
+const HEMI = 0xdfe8f5, SUN = 0xfff2dd;
+const LIFE = T.stationLife, WALLS = T.stationWalls;
 const AXIS = new THREE.Vector3(0, 0, 1), EULER = new THREE.Euler(0, 0, 0, 'YXZ');
 /** What is looked at without a frame round it. */
-const PLAIN = new Set<Thing['kind']>(['desk', 'office', 'gate', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'seat', 'stage', 'pool', 'door', 'keep']);
+const PLAIN = new Set<Thing['kind']>(['desk', 'office', 'gate', 'survey', 'counter', 'smith', 'aboard', 'map', 'person', 'shelves', 'basket', 'class', 'wants', 'laws', 'cases', 'books', 'seat', 'stage', 'pool', 'door', 'keep', 'world']);
 const pips = (have: number, of: number): string => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</span>`;
 /** A ship's four strengths as bars, against the most any has as bought. */
 function bars(s: ShipSpec): string {

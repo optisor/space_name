@@ -7,6 +7,8 @@ import type { Surveys } from './groundSurvey';
 import type { Memory } from './memory';
 import { newsNow } from './news';
 import { STORE_ORES } from './oreNames';
+import { stationDay, worldOn } from './stationPlan';
+import { WALL_WORLDS, WORLD_IDS, type WallWorld } from '../data/walls';
 import type { TalkGame } from './talkHost';
 import { credits, raise } from './trade';
 import { theWorld } from './workCards';
@@ -146,6 +148,23 @@ export class StationLife {
     g.memory.add('did.bath', 1, g.clock());
     if (hurt.length) g.crewChanged();
     return { text: hurt.length ? (g.crew.hurt().length ? 'An hour in warm water. The hurt are better for it, but not well yet' : 'An hour in warm water. Nobody is hurt any more') : 'An hour in warm water, and the stars go by. Nobody asks you for anything' };
+  }
+
+  // ---------- the pub's pictures ----------
+
+  /** The world on the station's walls now (station walls design). */
+  world(): WallWorld {
+    const m = this.g.memory, paid = m.get('walls.world');
+    return worldOn(stationDay(this.g.clock()), paid ? { day: m.get('walls.day'), world: WORLD_IDS[paid - 1] ?? WORLD_IDS[0] } : undefined);
+  }
+  /** Another world on all of them until the next dawn; from there the order goes on. */
+  paint(id: WallWorld): Did {
+    const { memory: m, market } = this.g, clock = this.g.clock(), price = T.stationWalls.price;
+    if (this.world() === id) return no(`${WALL_WORLDS[id].name} is on the walls already`);
+    if (!market.pay(price)) return no(`It costs ${credits(price)}, and you have ${credits(market.money)}`);
+    m.set('walls.world', WORLD_IDS.indexOf(id) + 1, clock);
+    m.set('walls.day', stationDay(clock), clock);
+    return { text: `${WALL_WORLDS[id].name}, on every wall of the station until dawn` };
   }
 
   // ---------- the library and the homes ----------

@@ -3,6 +3,7 @@ import { HALLWAY, homeAt, HOMES } from '../data/homes';
 import { HER_PARTS, type HerPart } from '../data/prices';
 import { PART_IDS } from '../data/ships';
 import { TUNING } from '../data/tuning';
+import { PICTURES, WORLD_IDS, type WallWorld } from '../data/walls';
 import { DOOR_WALL, GANGWAY, GATE_AT, HALL, type BayPlan, type Post, type Rect, type Target, type Thing } from './bayPlan';
 
 /**
@@ -89,13 +90,42 @@ export const CARDS = { card: TUNING.contracts.needs.length, job: TUNING.contract
 export const SIM_SEATS = [{ ship: 'lander', u: -3.6, v: 5.2 }, { ship: 'her', u: 3.6, v: 5.2 }] as const;
 export const SIM_FIGURE = { u: 0, v: 6.6 } as const;
 
+/**
+ * How high a thing is to stand on (station walls design), or undefined for one that always stops you: it is higher than
+ * a jump, something grows or swims on it, or there is a board over it at the height of your body.
+ */
+export function topOf(t: Stand, things: readonly Stand[]): number | undefined {
+  const y = t.y ?? 0;
+  switch (t.kind) {
+    case 'counter': return (t.h ?? 1) + 0.08;
+    case 'table': return (t.h ?? 0.78) + 0.03;
+    case 'stool': return 0.79;
+    case 'chair': case 'bench': return 0.475;
+    case 'sofa': return 0.44;
+    case 'bed': return 0.63;
+    case 'crate': return y + 0.92;
+    case 'box': {
+      const top = y + t.h;
+      if (top > 1.3) return undefined;
+      const over = things.some((o) => {
+        if (o === t || Math.abs(o.u - t.u) > t.w / 2 || Math.abs(o.v - t.v) > t.d / 2) return false;
+        const from = (o.y ?? 0) - top;
+        return o.kind === 'crop' || (o.kind === 'box' && ((o.glow && from > -0.1 && from < 0.1 && o.w > 1.5) || (from > 0.3 && from < 1.8 && o.w > t.w / 2)));
+      });
+      return over ? undefined : top;
+    }
+    default: return undefined;
+  }
+}
+
 function solidsOf(things: readonly Stand[], at: (t: Stand) => Flat): { rects: Rect[]; posts: Post[] } {
   const rects: Rect[] = [], posts: Post[] = [];
   for (const t of things) {
-    const f = footOf(t), p = at(t);
+    // A crate on another is solid too, for who stands on the lower one.
+    const f = footOf(t) ?? (t.kind === 'crate' ? { hx: 0.47, hz: 0.47 } : null), p = at(t), top = topOf(t, things), high = top === undefined ? {} : { top };
     if (!f) continue;
-    if ('r' in f) posts.push({ ...p, r: f.r });
-    else rects.push(rectOf(p.x, p.z, f.hx, f.hz));
+    if ('r' in f) posts.push({ ...p, r: f.r, ...high });
+    else rects.push({ ...rectOf(p.x, p.z, f.hx, f.hz), ...high });
   }
   return { rects, posts };
 }
@@ -140,6 +170,7 @@ function roomZone(r: RoomData, open: ReadonlySet<string>): Zone {
       seen({ kind: 'door', n: HOMES.indexOf(home) }, u, v, 0.12, HALLWAY.door / 2, 0, 2.3, 3);
     }
   }
+  if (r.id === PICTURES.room) PICTURES.v.forEach((v, i) => seen({ kind: 'world', id: WORLD_IDS[i] }, r.w / 2 - 0.06, v, 0.08, PICTURES.w / 2, PICTURES.y0, PICTURES.y1, 5));
   if (r.id === 'gardens') seen({ kind: 'basket' }, 0, 9.3, 1.1, 0.45, 0.6, 1.3, 4);
   if (r.id === 'store') seen({ kind: 'shelves' }, -4.6, 4, 1.8, 0.5, 0.6, 1.7, 4.5);
   if (r.id === 'school') seen({ kind: 'class' }, 1.8, 10.8, 3.8, 0.2, 1, 2.9, 5);
@@ -219,10 +250,13 @@ export function zoneAt(plan: StationPlan, at: Flat): Zone {
   return plan.zones.street;
 }
 
-/** Pushes a round thing out of what it stands in, once over; whether it stood in anything. */
-export function pushOut(at: Flat, r: number, rects: readonly Rect[], posts: readonly Post[]): boolean {
+/** Whether one whose feet are so high is over a thing. */
+const over = (o: { top?: number }, feet: number): boolean => o.top !== undefined && feet >= o.top - 0.02;
+/** Pushes a round thing out of what it stands in, once over; whether it stood in anything. `feet`: how high it is. */
+export function pushOut(at: Flat, r: number, rects: readonly Rect[], posts: readonly Post[], feet = 0): boolean {
   let hit = false;
   for (const p of posts) {
+    if (over(p, feet)) continue;
     const x = at.x - p.x, z = at.z - p.z, d = Math.hypot(x, z), m = p.r + r;
     if (d >= m) continue;
     hit = true;
@@ -230,6 +264,7 @@ export function pushOut(at: Flat, r: number, rects: readonly Rect[], posts: read
     at.z = p.z + (d > 1e-6 ? z / d : 0) * m;
   }
   for (const q of rects) {
+    if (over(q, feet)) continue;
     if (at.x <= q.x0 - r || at.x >= q.x1 + r || at.z <= q.z0 - r || at.z >= q.z1 + r) continue;
     hit = true;
     const a = at.x - q.x0 + r, b = q.x1 + r - at.x, c = at.z - q.z0 + r, d = q.z1 + r - at.z, m = Math.min(a, b, c, d);
@@ -241,8 +276,27 @@ export function pushOut(at: Flat, r: number, rects: readonly Rect[], posts: read
   return hit;
 }
 
-/** A step along the floor, sliding along whatever is in the way; the ring closes on itself. `extra`: round things that are there for now. */
-export function walkIn(plan: StationPlan, at: Flat, dx: number, dz: number, r = 0.35, you = true, extra: readonly Post[] = []): void {
+/** Whether the street's things and walls are near a place that is in `z`. */
+const byStreet = (z: Zone, street: Zone, at: Flat, r: number): boolean => z === street || (at.z > NEAR - RING.wall - r - 1 && at.z < FAR + RING.wall + r + 1);
+/** What one stands on there, m over the floor: the highest thing under the feet that is not over them. */
+export function groundAt(plan: StationPlan, at: Flat, feet: number, r = 0.2): number {
+  const z = zoneAt(plan, at), street = plan.zones.street;
+  let high = 0;
+  for (const k of z !== street && byStreet(z, street, at, r) ? [z, street] : [z]) {
+    for (const p of k.posts) if (over(p, feet) && Math.hypot(at.x - p.x, at.z - p.z) < p.r + r) high = Math.max(high, p.top!);
+    for (const q of k.rects) if (over(q, feet) && at.x > q.x0 - r && at.x < q.x1 + r && at.z > q.z0 - r && at.z < q.z1 + r) high = Math.max(high, q.top!);
+  }
+  return high;
+}
+/** How high it is there up to what is overhead, m. */
+export function headroom(plan: StationPlan, at: Flat): number {
+  if ((at.z > HALL.z1 - 0.4 && at.z < NEAR + 0.4) || (at.z > FAR - 0.4 && at.z < FAR + RING.wall + 0.4)) return RING.doorHigh;
+  const z = zoneAt(plan, at);
+  return z.id === 'street' ? RING.high - 0.25 : z.id === 'bay' ? (at.z < HALL.z0 ? 2.6 : HALL.height - 1) : ROOMS.find((r) => r.id === z.id)!.h - 0.1;
+}
+
+/** A step along the floor, sliding along whatever is in the way; the ring closes on itself. `extra`: round things that are there for now; `feet`: how high you are. */
+export function walkIn(plan: StationPlan, at: Flat, dx: number, dz: number, r = 0.35, you = true, extra: readonly Post[] = [], feet = 0): void {
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (r / 2))), street = plan.zones.street;
   for (let i = 0; i < n; i++) {
     at.x += dx / n;
@@ -252,8 +306,8 @@ export function walkIn(plan: StationPlan, at: Flat, dx: number, dz: number, r = 
     for (let k = 0; k < 3; k++) {
       let hit = extra.length > 0 && pushOut(at, r, [], extra);
       // The street's walls are the rooms' front walls too.
-      if (z === street || at.z > NEAR - RING.wall - r - 1 && at.z < FAR + RING.wall + r + 1) hit = pushOut(at, r, street.rects, street.posts) || hit;
-      if (z !== street) hit = pushOut(at, r, z.rects, z.posts) || hit;
+      if (byStreet(z, street, at, r)) hit = pushOut(at, r, street.rects, street.posts, feet) || hit;
+      if (z !== street) hit = pushOut(at, r, z.rects, z.posts, feet) || hit;
       if (you && z.gates.length) hit = pushOut(at, r, z.gates, []) || hit;
       if (!hit) break;
     }
@@ -302,7 +356,29 @@ export { HANGING };
 
 /** The hour a journey begins at, on the station; a day there has 24. */
 const FIRST_HOUR = 9;
-export const stationHour = (clock: number): number => (((FIRST_HOUR + clock / 3600) % 24) + 24) % 24;
+const W = TUNING.stationWalls;
+/** The station's hours since the midnight before the journey began, and back to s of its clock. */
+const hoursAt = (clock: number): number => FIRST_HOUR + (clock * 24) / W.daySeconds;
+export const stationHour = (clock: number): number => ((hoursAt(clock) % 24) + 24) % 24;
+/** The station's day, counted from the first; one begins at dawn, when its walls change. */
+export const stationDay = (clock: number): number => Math.floor((hoursAt(clock) - W.dawn) / 24);
+/** s from now until it is this hour, once `least` s have gone by. */
+export function untilHour(clock: number, hour: number, least = 0): number {
+  const h = stationHour(clock + least);
+  return least + (((hour - h + 24) % 24) * W.daySeconds) / 24;
+}
+const ease = (h: number, a: number, b: number): number => {
+  const k = Math.min(1, Math.max(0, (h - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+/** How much of the night there is at an hour, 0 to 1; and how much of the red of dawn or dusk. */
+export const nightAt = (h: number): number => 1 - ease(h, 5, 7.5) + ease(h, 18.5, 21);
+export const duskAt = (h: number): number => Math.min(1, Math.max(0, 1 - Math.abs(h - 6.4) / 1.5) + Math.max(0, 1 - Math.abs(h - 19.2) / 1.7));
+/** The world on the walls on a day: one after the other, from the one that was paid for last. */
+export function worldOn(day: number, paid?: { day: number; world: WallWorld }): WallWorld {
+  const n = WORLD_IDS.length, k = paid && day >= paid.day ? WORLD_IDS.indexOf(paid.world) + day - paid.day : day;
+  return WORLD_IDS[((k % n) + n) % n];
+}
 
 /** Something to be led to on foot: a seat of the simulator, or the door to the ship. */
 export type LeadTo = 'lander' | 'her' | 'gate';

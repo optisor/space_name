@@ -11,6 +11,7 @@ import { Crowd } from '../../src/game/crowd';
 import { cluesOf } from '../../src/game/libraryScreen';
 import { STORE_ORES } from '../../src/game/oreNames';
 import { eat, isFed, StationLife } from '../../src/game/stationLife';
+import { Memory } from '../../src/game/memory';
 import { guestsNow } from '../../src/game/talkHost';
 import { plan } from './crowdWorld';
 import { gameOf, type Game } from './talkWorld';
@@ -151,6 +152,22 @@ describe('what the rooms do for you', () => {
     expect(g.crew.people[0].hurt).toBeCloseTo(0.15);
     life.bathe();
     expect(g.crew.people[0].hurt).toBe(0);
+  });
+  it('puts a world on the walls for money until the next dawn, and goes on from it', () => {
+    const { g, life } = lifeOf(gameOf(undefined, 0)), W = T.stationWalls, had = g.market.money;
+    expect(life.world()).toBe('reef');
+    expect(life.paint('reef').no).toBe(true);
+    expect(life.paint('sky').no).toBeUndefined();
+    expect(had - g.market.money).toBe(W.price);
+    expect(life.world()).toBe('sky');
+    g.market.money = W.price - 1;
+    expect(life.paint('forest').no).toBe(true);
+    expect(life.world()).toBe('sky');
+    // It is kept with the journey, and the day after shows the one that follows it.
+    const kept = new StationLife({ ...g, clock: () => g.at, memory: Memory.fromJSON(JSON.parse(JSON.stringify(g.memory.toJSON()))) }, g.j.surveys, () => {});
+    expect(kept.world()).toBe('sky');
+    g.at += W.daySeconds;
+    expect([life.world(), kept.world()]).toEqual(['reef', 'reef']);
   });
   it('opens a home after some talks, or at the end of a story', () => {
     const { g, life } = lifeOf();
