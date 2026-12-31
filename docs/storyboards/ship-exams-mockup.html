@@ -1,0 +1,312 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Exams that teach you the ship</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}.bar button{font-size:13px;padding:6px 12px;background:#243246}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage.pic{height:auto}.pic img,.mini.pic img{display:block;width:100%}.mini.pic{height:auto;aspect-ratio:1120/640;overflow:hidden}.mini.far img{transform:scale(2.7);transform-origin:47% 49%}
+.stage.live{height:auto;padding:26px;background:linear-gradient(#8a6410,#6a4c0c)}.stage.live canvas{position:static;display:block;width:min(100%,900px);height:auto;margin:auto;border:12px solid #2c2f36;border-radius:6px;cursor:pointer}
+.say{padding:0 16px 14px;color:#ffd27a;min-height:36px}.icons{display:flex;gap:6px;align-items:center;justify-content:center;height:100%;font:600 15px system-ui;color:#8fe9ff}.icons img{width:64px;height:64px}.icons b{font-size:30px}
+
+.types{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px 18px}.types div{width:150px;background:#0f141c;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center;font-weight:600;font-size:13.5px}.types img{width:110px;height:110px;object-fit:contain}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}.lane{background:#0f141c;border:1px solid var(--line);border-radius:10px;overflow:hidden}.lane h3{margin:0;padding:10px 14px 0;font-size:15px}.lane canvas{display:block;width:100%}
+.mini.film{height:auto;aspect-ratio:880/496;overflow:hidden}.film img,.film canvas{position:static;display:block;width:100%;height:auto}.shot{position:relative;aspect-ratio:880/496;overflow:hidden;border-radius:6px;background:#000}.shot img{display:block;width:100%;height:100%;object-fit:cover}.shot span{position:absolute;left:10px;top:8px;background:#000b;border-radius:6px;padding:2px 9px;font:600 13px system-ui}
+.key{position:absolute;right:16px;bottom:14px;width:54px;height:54px;border-radius:10px;background:#e6edf3;color:#0d1117;display:grid;place-items:center;font:800 26px system-ui;box-shadow:0 6px 0 #8b97a6;transition:transform .08s,box-shadow .08s}.key.hit{transform:translateY(5px);box-shadow:0 1px 0 #8b97a6;background:#7ff3ff}
+.col{display:grid;gap:8px;padding:4px 12px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px 16px}
+.icon{position:absolute;right:8px;bottom:6px;font:600 12px system-ui;background:#000b;border-radius:6px;padding:2px 8px}
+.shot img:not(.holo):not([data-face]){object-fit:cover}.win{display:flex;gap:12px;align-items:center;background:#0b131dee;border:1px solid #7ff3ff88;border-radius:10px;padding:8px 14px 8px 8px;box-shadow:0 0 18px #7ff3ff33}
+.win img{width:84px!important;height:84px!important;border-radius:8px;background:linear-gradient(#1d3a4c,#0f2230)}.win b{display:block;color:#7ff3ff;font-size:13px}.win span{all:unset;font-size:16px;color:#fff}
+.win.corner{position:absolute;left:10px;top:10px;max-width:75%}.win.corner img{width:64px!important;height:64px!important}.computer img{filter:sepia(1) hue-rotate(150deg) saturate(4) brightness(1.05);opacity:.9}
+.shot .holo{position:absolute;right:0;bottom:0;width:46%;height:auto;object-fit:contain;filter:sepia(1) hue-rotate(150deg) saturate(3);opacity:.72;mix-blend-mode:screen}
+.shot .cap{position:absolute;left:12px;top:12px;font:600 15px system-ui;background:#000c;padding:6px 12px;border-radius:6px}.shot .cap.low{left:50%;transform:translateX(-50%);top:14%;white-space:nowrap}
+.who{height:200px;display:grid;place-items:end center;background:linear-gradient(#1d3a4c,#0f2230);margin:0 12px;border-radius:8px;overflow:hidden}.who img{height:190px}
+.flow{display:flex;gap:8px;align-items:center;justify-content:center;height:90px}.flow b{background:#1b2a3a;border-radius:8px;padding:10px 12px;font-size:13.5px}.flow b+b:before{content:"→";margin-right:8px;color:#7ff3ff}.big{height:90px;display:grid;place-items:center;font-size:34px;font-weight:700}
+#sim{display:block;width:100%;outline:none;cursor:pointer}#sim:focus{box-shadow:inset 0 0 0 2px #7ff3ff}.simbox{position:relative}.simbox .win{position:absolute;left:18px;top:18px;max-width:62%}.bar button.on{background:#7ff3ff;color:#0d1117}
+.doorway{position:absolute;left:37%;top:25%;width:26%;height:53%;background:linear-gradient(#0f2230,#16384a);border:7px solid #2f6f8a;border-bottom:0;border-radius:6px 6px 0 0;overflow:hidden}.doorway img{opacity:.95}.sign{position:absolute;left:37%;width:26%;top:16%;text-align:center;font:700 clamp(12px,1.6vw,22px) system-ui;background:#2f6f8a;border-radius:6px;padding:4px 0}
+ol{margin:0;padding:4px 16px 16px 40px}ol li{margin:5px 0}ol small{color:var(--dim)}
+
+.tier{margin:4px 16px 8px;color:var(--c);font-size:18px}.tier small{color:var(--dim);font-weight:400}.lcards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:0 16px 18px}
+.lc{all:unset;box-sizing:border-box;cursor:pointer;background:#0f141c;border:1px solid var(--line);border-top:3px solid var(--c);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}.lc:hover,.lc:focus-visible{border-color:var(--c)}.lc.on{box-shadow:0 0 0 3px var(--c)}
+.lc img{width:100%;aspect-ratio:16/9;object-fit:cover}.lc b{padding:8px 10px 2px;font-size:14.5px}.lc span{padding:0 10px;color:var(--dim);font-size:13px;flex:1}.lc em{padding:6px 10px 10px;font-style:normal;font-size:12.5px}
+#fly{display:block;width:100%;outline:none;cursor:pointer}#fly:focus{box-shadow:inset 0 0 0 2px #7ff3ff}
+.lgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:6px 12px}.lgrid i{position:relative;border:2px solid var(--c);border-radius:5px;overflow:hidden;aspect-ratio:16/9;font-style:normal}.lgrid img{width:100%;height:100%;object-fit:cover}.lgrid b{position:absolute;left:3px;top:2px;background:#000b;border-radius:4px;padding:0 5px;font-size:12px}
+.shut{opacity:.38;filter:grayscale(.7)}.lgrid .now,.lpath .now{box-shadow:0 0 0 3px #fff}
+.lpath{position:relative;aspect-ratio:16/10;margin:6px 12px;border-radius:6px;background:linear-gradient(#03050c 0 45%,#23283a 80%,#6d6255 92%)}.lpath svg{position:absolute;inset:0;width:100%;height:100%}.lpath i{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:var(--c);color:#0d1117;display:grid;place-items:center;font:700 13px system-ui}
+.unl{display:flex;gap:5px;justify-content:center;align-items:center;height:90px;padding:0 10px}.unl i{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;font-style:normal;font-weight:700;background:#243246}.unl .ok{background:#1f7a4a}.unl .now{background:var(--cy);color:#0d1117}
+.badge{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:50% 50% 50% 10%;background:var(--c);color:#0d1117;margin:0 5px;font-size:22px}
+.opt .big{display:flex;justify-content:center;align-items:center;text-align:center;padding:0 8px;font-size:28px}@media(max-width:1000px){.lcards{grid-template-columns:repeat(2,1fr)}.opts{grid-template-columns:1fr!important}}
+.ex .opt{overflow:hidden}.ex .opt canvas{display:block;width:100%;aspect-ratio:1280/520}.ex .opt h3{padding-right:12px}.ex .opt .tick{top:auto;bottom:12px;background:#ff5a4f;color:#fff}.ex h3 small{display:block;color:#ffd27a;font-weight:500;font-size:13px}
+.ex ol{padding:4px 12px 6px 32px;font-size:13.5px}.ex .dr{padding:2px 12px 10px;font-size:12.5px;color:var(--dim)}.ex .dr i{display:inline-block;font-style:normal;background:#243246;color:#dfe9f5;border-radius:8px;padding:2px 8px;margin:3px 4px 0 0}.ex .opt button{margin:0 12px 12px;font-size:13px;padding:6px 14px}
+#rep{padding:0 16px 14px;min-height:78px}#rep .f{display:flex;gap:10px;align-items:center;margin:6px 0}#rep .f b{background:#ff5a4f;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;font-size:13px}#rep .f button{font-size:12.5px;padding:5px 11px;background:#243246}#rep .f em{color:var(--dim);font-style:normal}
+.now6{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;padding:0 16px 16px}.now6 div{font-size:12.5px;text-align:center;color:var(--dim)}.now6 canvas{display:block;width:100%;border-radius:6px}
+.m{height:150px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 10px}.m svg{height:140px;max-width:100%}@media(max-width:1000px){.ex .opts{grid-template-columns:1fr 1fr!important}}
+#fly{touch-action:none}
+</style></head><body><header><h1>Exams that teach you the ship</h1><p>You are right: the exams are copies. Every shuttle has the same one, and so does every mothership. Below, each of the eleven ships gets its own job, made so that you can only do it if you know how that ship flies.</p></header><main>
+<section class="step wide"><h2>Today: one exam, six times</h2><p>The same moon, the same circle, from 200 m. The lessons differ a little, but they all end with the same landing on the same moon. The five motherships also share one exam.</p><div class="now6"></div></section>
+<section class="step wide"><h2><span id="which"></span><span class="try">try it</span></h2><p id="how"></p><canvas id="fly" width="1280" height="520" tabindex="0"></canvas><div class="bar" style="padding-top:12px" id="jobs"></div><div id="rep"></div><p>These are small flat drawings to show what each exam asks. In the game you fly the real ship, in 3D, on the real worlds.</p></section>
+</main><script>
+const BOARD = 'ship-exams', main = document.querySelector('main');
+// The small drawing of the eleven exams: shuttles from the side, motherships from above. Logic first, so it runs in node too.
+const W = 1280, H = 520, K = 8;
+const JOBS = [
+  { id: 'basic', ship: 'Pioneer', name: 'First delivery', habit: 'Does what you ask', world: 'Calm moon', col: '#c8a040', g: 1.6, p: 4.6, up: .15, down: .15, turn: 1.1, start: [22, 0], stages: [{ land: 112, w: 8 }, { climb: 1 }],
+    does: ['Take off', 'Land in the circle', 'Climb home'], drills: ['Hold a height', 'Fly to a light and stop', 'Land softly'] },
+  { id: 'scout', ship: 'Scout', name: 'Three gates', habit: 'Leans on after you let go', world: 'Ice moon', col: '#7ff3ff', g: 1.2, p: 5.4, up: .1, down: .1, turn: 1.3, coast: .3, start: [14, 30], time: 65, stages: [{ gate: 46, y: 42, r: 6 }, { gate: 84, y: 22, r: 6 }, { gate: 118, y: 44, r: 6 }, { land: 142, w: 7 }],
+    does: ['Fly through three gates', 'Land before the time is up'], drills: ['Let go early', 'Stop from full speed', 'Through one gate, then two'] },
+  { id: 'needle', ship: 'Needle', name: 'Down the canyon', habit: 'Engine wakes late and burns on', world: 'Storm world', col: '#c79aff', g: 3.0, p: 8.4, up: .7, down: 1.1, turn: 1.1, start: [70, 52], canyon: 1, stages: [{ land: 84, w: 7 }, { climb: 1 }],
+    does: ['Go down between the walls', 'Land', 'Climb out again'], drills: ['Press before you need it', 'Let go before it is enough', 'Hover between two walls'] },
+  { id: 'crew', ship: 'Crew ship', name: 'Four passengers', habit: 'Never leans far, needs long to stop', world: 'Storm world, wind', col: '#4f9dff', g: 1.8, p: 4.8, up: .25, down: .25, turn: 1, most: .3, wind: .35, soft: 2, start: [20, 44], stages: [{ land: 116, w: 8 }],
+    does: ['Cross in the wind', 'Stop early', 'Touch down so softly that nobody falls'], drills: ['Hold the key, let go, watch', 'Begin to stop early', 'Lean into the wind'] },
+  { id: 'bulldog', ship: 'Bulldog', name: 'The rough slope', habit: 'All push or none, slow to lean', world: 'Giant', col: '#4fd27a', g: 5, p: 12, up: .01, down: .01, turn: .7, slope: 1, legs: 1.6, start: [34, 50], stages: [{ land: 108, w: 6 }],
+    does: ['Come down on short taps', 'Land on a small ledge on a slope'], drills: ['Fall slowly with taps', 'Lean early, level early', 'Pick a place on a slope'] },
+  { id: 'hauler', ship: 'Hauler', name: 'Pick up and deliver', habit: 'A full load swings', world: 'Calm moon', col: '#e5705a', g: 1.6, p: 4.4, up: .3, down: .25, turn: .7, sway: 1, start: [24, 36], stages: [{ land: 52, w: 9, load: 1 }, { land: 124, w: 9 }],
+    does: ['Land empty and load 120 t', 'Fly on with a load that swings', 'Land when it hangs still'], drills: ['Fly the ship empty', 'The same way, full', 'Stop a swinging load'] },
+  { id: 'standard', ship: 'Mothership', name: 'First round trip', habit: 'Slow to turn, slow to stop', her: 1, col: '#dfe5ec', a: 14, w: .8, start: [150, 300, 0], bodies: [['Station', 150, 380, 0], ['Calm moon', 720, 150, 44], ['Ice moon', 1120, 390, 34]], stages: [{ to: 1, cap: 45 }, { to: 2, cap: 45 }],
+    does: ['Leave the station', 'Orbit the moon', 'Go on to the ice moon'], drills: ['Turn, push, let go', 'Turn round and brake in time', 'Choose the next target'] },
+  { id: 'ox', ship: 'Ox', name: 'Too fast with a full hold', habit: 'Brakes without turning round', her: 1, col: '#ff9a3c', a: 8, w: .55, back: 1, start: [90, 130, .1], v: [92, 9], bodies: [['Station', 1130, 380, 0], ['Calm moon', 760, 200, 44]], stages: [{ to: 1, cap: 45 }, { to: 0, cap: 28 }],
+    does: ['You come in too fast', 'Brake with your nose to the moon', 'Then dock at the station'], drills: ['Brake with S', 'Judge how long it takes', 'Dock without a tug'] },
+  { id: 'clipper', ship: 'Clipper', name: 'The urgent call', habit: 'The engine overheats', her: 1, col: '#ffb060', a: 34, w: 1.1, heat: 1, time: 26, start: [110, 400, 0], bodies: [['Station', 110, 460, 0], ['Asteroid', 1130, 120, 26]], stages: [{ to: 1, cap: 45 }],
+    does: ['Reach the asteroid in time', 'Never let the engine shut off', 'Keep it cool for the braking'], drills: ['Push in short bursts', 'Cool down while you turn', 'Brake with a cool engine'] },
+  { id: 'freighter', ship: 'Freighter', name: '800 t to the station', habit: 'The tail swings and pulls the nose', her: 1, col: '#4fd27a', a: 11, w: .7, tail: 1, start: [130, 130, 1.2], bodies: [['Calm moon', 130, 60, 40], ['Station', 1060, 370, 0]], stages: [{ to: 1, cap: 28 }],
+    does: ['Turn, and wait for the tail', 'Push only when it is still', 'Dock slowly with a full hold'], drills: ['Turn a little, wait', 'Push with a still tail', 'Dock with a full hold'] },
+  { id: 'carrier', ship: 'Carrier', name: 'The shuttle round', habit: 'Slides sideways as it turns', her: 1, col: '#ff6aa8', a: 13, w: .65, slide: 1, start: [120, 420, -.3], bodies: [['Station', 120, 480, 0], ['Ice moon', 600, 170, 36], ['Calm moon', 1120, 330, 44]], stages: [{ to: 1, cap: 45 }, { to: 2, cap: 45 }],
+    does: ['Bring a shuttle to the ice moon', 'Bring one to the calm moon', 'Arrive without a slide'], drills: ['Turn, then stop the slide', 'Push with no slide left', 'Two stops in one trip'] },
+];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** A try at a job. `shift`: where its targets lie this time, m or px. */
+function newRun(j, shift = []) {
+  const st = j.stages.map((s, i) => ({ ...s, ...(s.land ? { land: s.land + (shift[i] ?? 0) } : {}), ...(s.gate ? { y: s.y + (shift[i] ?? 0) * .5 } : {}) }));
+  const bodies = (j.bodies ?? []).map((b, i) => (i && !j.stages.every((s) => s.to !== i) ? [b[0], b[1], b[2] + (shift[i] ?? 0) * 5, b[3]] : b));
+  const s = { j, st, bodies, x: j.start[0], y: j.start[1], a: j.her ? j.start[2] : 0, vx: j.v?.[0] ?? 0, vy: j.v?.[1] ?? 0, w: 0, thr: 0, L: 0, Lv: 0, heat: 0, hot: false, tail: 0, tv: 0, n: 0, t: 0, over: '', faults: [], told: {}, path: [], snaps: [], down: false, full: false, flip: null, wind: 0 };
+  if (!j.her && !j.start[1]) { s.y = ground(s, s.x); s.down = true; }
+  return s;
+}
+function ground(s, x) {
+  const j = s.j; let y = 3 + .7 * Math.sin(x * .21) + .5 * Math.sin(x * .47);
+  if (j.slope) y = 3 + Math.max(0, x - 40) * .2 + 1.2 * Math.sin(x * .8) + .8 * Math.sin(x * .37);
+  if (j.canyon) { const c = s.st[0].land, d = Math.abs(x - c); if (d > 10) y += Math.min(27, (d - 10) * 6); }
+  if (!j.start[1]) { const d = Math.abs(x - j.start[0]); y = 3 + (y - 3) * clamp((d - 6) / 4, 0, 1); }
+  for (const p of s.st) if (p.land) { const d = Math.abs(x - p.land), f = clamp((d - p.w) / 3, 0, 1), base = j.slope ? 3 + (p.land - 40) * .2 : 3; y = base + (y - base) * f; }
+  return y;
+}
+function fault(s, text, drill) {
+  if (s.t - (s.told[text] ?? -9) < 6) return;
+  s.told[text] = s.t; s.faults.push({ text, drill, x: s.x, y: s.y, t: s.t });
+}
+const next = (s) => { s.n++; if (s.n >= s.st.length) s.over = s.faults.length > 3 ? 'Too many mistakes' : 'Passed'; };
+function step(s, k, dt) {
+  if (s.over) return;
+  s.t += dt;
+  if (Math.floor(s.t * 4) > s.path.length - 1) s.path.push([s.x, s.y]);
+  if (Math.floor(s.t) > s.snaps.length - 1) s.snaps.push(JSON.stringify({ ...s, j: 0, snaps: 0, path: 0, faults: 0, st: 0, bodies: 0 }));
+  if (s.j.time && s.t > s.j.time && !s.late) { s.late = true; fault(s, 'Out of time', 1); }
+  (s.j.her ? stepHer : stepLander)(s, k, dt);
+}
+function stepLander(s, k, dt) {
+  const j = s.j, on = k.e ? 1 : 0, dir = (k.r ? 1 : 0) - (k.l ? 1 : 0);
+  s.thr = on > s.thr ? Math.min(1, s.thr + dt / j.up) : Math.max(on, s.thr - dt / j.down); s.on = s.thr > .05;
+  if (dir) s.w = dir * j.turn; else if (j.coast) s.w -= s.w * Math.min(1, dt / j.coast); else s.w = 0;
+  s.a += s.w * dt; if (!dir) s.a -= s.a * Math.min(1, (j.most ? 1.8 : .9) * dt * (j.coast && Math.abs(s.w) > .2 ? 0 : 1));
+  s.a = clamp(s.a, -(j.most ?? .9), j.most ?? .9);
+  s.wind = j.wind ? j.wind * (.7 + .3 * Math.sin(s.t * .8)) : 0;
+  const p = j.p * s.thr * (s.full ? .8 : 1), st = s.st[s.n];
+  if (s.down) { s.a = 0; s.vx = s.vy = 0; if (p <= j.g * 1.02) return; s.down = false; s.y += .05; }
+  let ax = p * Math.sin(s.a) - s.wind;
+  if (j.sway && s.full) { s.Lv += (-1.9 * s.L - .28 * s.Lv - ax * .9) * dt; s.L += s.Lv * dt; ax += s.L * .7; }
+  s.vx += ax * dt; s.vy += (p * Math.cos(s.a) - j.g) * dt; s.x += s.vx * dt; if (s.x < 2 || s.x > 158) { s.x = clamp(s.x, 2, 158); s.vx = 0; } s.y += s.vy * dt;
+  if (st.climb && s.y > 60) return next(s);
+  if (s.y > 62) { s.y = 62; s.vy = Math.min(0, s.vy); }
+  if (st.gate && Math.hypot(s.x - st.gate, s.y - st.y) < st.r) { next(s); return; }
+  if (st.gate && s.x > st.gate + st.r + 2) { fault(s, 'Missed a gate', 2); next(s); return; }
+  const h = ground(s, s.x), up = s.y - h, legs = j.legs ?? 1;
+  if (up < 30 && s.vy < -3 && s.vy * s.vy > 2 * (j.p - j.g) * .95 * up + 6) fault(s, 'Braked too late', 0);
+  if (Math.abs(s.a) > .75) fault(s, 'Leaned too far', 0);
+  if (up < 5 && up > .5 && s.vy < 0 && Math.abs(s.vx) > 3) fault(s, 'Still drifting near the ground', 1);
+  if (j.sway && s.full && Math.abs(s.L) > 1.7) fault(s, 'The load swings too much', 2);
+  if (up > 0) return;
+  const d = -s.vy, v = Math.abs(s.vx), a = Math.abs(s.a) * 57.3; s.y = h;
+  if (d > 6.5 * legs || v > 4.5 * legs || a > 25) { s.over = d > 6.5 * legs ? 'Crash: too fast down' : v > 4.5 * legs ? 'Crash: moving sideways' : 'Crash: not level'; s.faults.push({ text: s.over.slice(7).replace(/^./, (c) => c.toUpperCase()), drill: v > 4.5 ? 1 : 0, x: s.x, y: s.y, t: s.t }); return; }
+  if (d > (j.soft ?? 3.5 * legs)) fault(s, j.soft ? 'Too hard for the passengers' : 'A leg is bent', 2);
+  s.down = true; s.vx = s.vy = s.a = s.w = s.L = s.Lv = 0;
+  if (st.land && Math.abs(s.x - st.land) <= st.w) { if (st.load) s.full = true; next(s); } else if (st.land && s.t > 3) fault(s, 'Outside the circle', 1);
+}
+function stepHer(s, k, dt) {
+  const j = s.j, b = s.bodies[s.st[s.n].to]; let dir = (k.r ? 1 : 0) - (k.l ? 1 : 0);
+  if (k.f && !s.flip) s.flip = { to: Math.atan2(-s.vy, -s.vx) }; if (dir) s.flip = null;
+  if (s.flip) { const off = wrap(s.flip.to - s.a); if (Math.abs(off) < .03 && Math.abs(s.w) < .1) s.flip = null; else dir = clamp(off * 2.2 - s.w * 1.2, -1, 1); }
+  const w0 = s.w; s.w += (dir * j.w - s.w) * Math.min(1, dt * 3);
+  if (j.tail) { s.tv += (-3.2 * s.tail - 1.1 * s.tv - (s.w - w0) / dt * .9) * dt; s.tail += s.tv * dt; }
+  s.a = wrap(s.a + (s.w + (j.tail ? s.tail * .55 : 0)) * dt);
+  const c = Math.cos(s.a), n = Math.sin(s.a); let p = k.e && !s.hot ? j.a : k.b ? -(j.back ? j.a : 2.5) : 0;
+  if (j.heat) { s.heat = clamp(s.heat + (p > 0 ? .22 : -.2) * dt, 0, 1); if (s.heat >= 1) { s.hot = true; fault(s, 'The engine got too hot', 0); } if (s.heat < .5) s.hot = false; }
+  if (j.tail && k.e && Math.abs(s.tail) > .2) fault(s, 'Pushed while the tail was swinging', 1);
+  if (j.back && Math.abs(wrap(Math.atan2(b[2] - s.y, b[1] - s.x) - s.a)) > 1.7 && Math.hypot(b[1] - s.x, b[2] - s.y) > 120 && s.n === 0) fault(s, 'Turned round: this ship need not', 0);
+  s.on = p > 0; s.rev = p < 0; s.vx += c * p * dt; s.vy += n * p * dt;
+  if (j.slide) { s.vx += n * s.w * 9 * dt; s.vy -= c * s.w * 9 * dt; }
+  // The small side jets.
+  const sd = (k.sr ? 1 : 0) - (k.sl ? 1 : 0); s.vx += -n * sd * 5 * dt; s.vy += c * sd * 5 * dt;
+  s.x += s.vx * dt; s.y += s.vy * dt;
+  const dx = b[1] - s.x, dy = b[2] - s.y, far = Math.hypot(dx, dy), sp = Math.hypot(s.vx, s.vy), cap = s.st[s.n].cap, r = Math.max(b[3], 14) + 30;
+  if (far < r) {
+    if (sp <= cap) { if (j.slide && Math.abs(s.vx * dy - s.vy * dx) / far > 16) fault(s, 'Arrived sliding sideways', 1); s.vx = s.vy = s.w = 0; s.flip = null; return next(s); }
+    fault(s, 'Too fast to stop there', 1);
+    if (b[3] && far < b[3] + 8) { s.over = 'Crash: into the ' + b[0].toLowerCase(); return; }
+  }
+  if (s.x < -60 || s.x > W + 60 || s.y < -60 || s.y > H + 60) { s.over = 'Lost in space'; s.faults.push({ text: 'Flew past, and away', drill: 1, x: clamp(s.x, 20, W - 20), y: clamp(s.y, 20, H - 20), t: s.t }); }
+}
+/** Back to a few seconds before a moment. */
+function rewind(s, t) {
+  const i = clamp(Math.floor(t) - 5, 0, s.snaps.length - 1), q = JSON.parse(s.snaps[i]);
+  return { ...q, j: s.j, st: s.st, bodies: s.bodies, snaps: s.snaps.slice(0, i), path: s.path.slice(0, Math.floor(q.t * 4)), faults: s.faults.filter((f) => f.t < q.t), told: {}, over: '', flip: null };
+}
+
+// ---------- the picture ----------
+function tag(g, x, y, n, done, now) { g.fillStyle = done ? '#1f7a4a' : now ? '#7ff3ff' : '#2b3a52'; g.beginPath(); g.arc(x, y, 15, 0, 7); g.fill(); g.fillStyle = now && !done ? '#0d1117' : '#fff'; g.font = '800 17px system-ui'; g.textAlign = 'center'; g.fillText(done ? '✓' : n, x, y + 6); g.textAlign = 'left'; }
+function paint(g, s, small) {
+  g.clearRect(0, 0, W, H); (s.j.her ? paintHer : paintLander)(g, s, small);
+  if (s.path.length > 1 && (s.over || small)) {
+    g.strokeStyle = '#7ff3ffaa'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); for (const [x, y] of s.path) g.lineTo(s.j.her ? x : x * K, s.j.her ? y : H - y * K); g.stroke(); g.setLineDash([]);
+    if (s.over) s.faults.forEach((f, i) => { const x = s.j.her ? f.x : f.x * K, y = clamp(s.j.her ? f.y : H - f.y * K, 24, H - 24); g.fillStyle = '#ff5a4f'; g.beginPath(); g.arc(x, y, 15, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = '800 17px system-ui'; g.textAlign = 'center'; g.fillText(i + 1, x, y + 6); g.textAlign = 'left'; });
+  }
+}
+function starsBack(g) { g.fillStyle = '#fff9'; for (let i = 0; i < 90; i++) g.fillRect((i * 397) % W, (i * 211) % H, 2, 2); }
+function paintLander(g, s, small) {
+  const j = s.j, sky = { 'Calm moon': '#04060b', 'Ice moon': '#071120', Giant: '#2a1a12' }[j.world] ?? '#4a3a46', soil = { 'Calm moon': '#77736a', 'Ice moon': '#a9bccb', Giant: '#8a4a22' }[j.world] ?? '#8a6a50';
+  g.fillStyle = sky; g.fillRect(0, 0, W, H); if (!j.world.startsWith('Storm')) starsBack(g);
+  if (j.wind) { g.strokeStyle = '#fff5'; g.lineWidth = 2; for (let i = 0; i < 16; i++) { const x = W - ((i * 173 + s.t * 90) % (W + 100)), y = (i * 67) % (H - 100) + 20; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 46, y); g.stroke(); } }
+  g.fillStyle = soil; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= 160; x += .5) g.lineTo(x * K, H - ground(s, x) * K); g.lineTo(W, H); g.fill();
+  s.st.forEach((p, i) => {
+    const now = i === s.n, done = i < s.n;
+    if (p.land) { const y = H - ground(s, p.land) * K; g.fillStyle = done ? '#2f6f4a' : now ? '#4fd27a' : '#4fd27a88'; g.fillRect((p.land - p.w) * K, y - 3, p.w * 2 * K, 7); tag(g, p.land * K, y + (y > H - 40 ? 14 : 24), i + 1, done, now); if (p.load && !s.full) { g.fillStyle = '#c8a040'; for (let q = 0; q < 3; q++) g.fillRect((p.land + p.w + 1) * K + q * 17, y - 16, 14, 14); } }
+    if (p.gate) { g.strokeStyle = done ? '#1f7a4a' : now ? '#7ff3ff' : '#7ff3ff77'; g.lineWidth = 6; g.beginPath(); g.ellipse(p.gate * K, H - p.y * K, 14, p.r * K, 0, 0, 7); g.stroke(); tag(g, p.gate * K, H - (p.y + p.r) * K - 20, i + 1, done, now); }
+    if (p.climb) { const x = (small ? s.st[0].land : s.st[0].land) * K; g.strokeStyle = now ? '#7ff3ff' : '#7ff3ff66'; g.lineWidth = 4; g.setLineDash([12, 8]); g.beginPath(); g.moveTo(0, 42); g.lineTo(W, 42); g.stroke(); g.setLineDash([]); tag(g, x + 60, 22, i + 1, done, now); g.fillStyle = '#fff'; g.font = '600 16px system-ui'; g.fillText('Home', x + 82, 28); }
+  });
+  g.save(); g.translate(s.x * K, H - s.y * K); g.rotate(s.a); const z = small ? 1.7 : j.id === 'hauler' ? 1.35 : j.id === 'scout' || j.id === 'needle' ? .9 : 1.1; g.scale(z, z);
+  if (s.on && !s.over) { g.fillStyle = '#ffb54a'; g.beginPath(); g.moveTo(-6, -8); g.lineTo(6, -8); g.lineTo(0, -4 + s.thr * (14 + Math.random() * 12)); g.fill(); }
+  if (j.sway && s.full) { g.save(); g.translate(0, -14); g.rotate(clamp(-s.L * .35, -1, 1)); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 22); g.stroke(); g.fillStyle = '#c8a040'; g.fillRect(-7, 20, 14, 10); g.restore(); }
+  g.strokeStyle = '#b8c0ca'; g.lineWidth = 3; for (const q of [-1, 1]) { g.beginPath(); g.moveTo(q * 10, -14); g.lineTo(q * 18, -1); g.stroke(); }
+  g.fillStyle = '#dfe5ec'; g.beginPath(); if (j.id === 'needle') { g.moveTo(-13, -20); g.lineTo(0, -52); g.lineTo(13, -20); } else if (j.id === 'crew') g.ellipse(0, -26, 17, 15, 0, 0, 7); else { g.moveTo(-15, -22); g.lineTo(-9, -38); g.lineTo(9, -38); g.lineTo(15, -22); } g.fill();
+  g.fillStyle = j.col; g.fillRect(-15, -22, 30, 12); if (j.id === 'crew') { g.fillStyle = '#0d1117'; for (let q = 0; q < 4; q++) g.fillRect(-12 + q * 6.5, -31, 4, 5); } if (j.id === 'scout') { g.fillStyle = j.col; g.fillRect(-22, -30, 5, 18); g.fillRect(17, -30, 5, 18); } g.restore();
+}
+function paintHer(g, s, small) {
+  g.fillStyle = '#05070d'; g.fillRect(0, 0, W, H); starsBack(g);
+  s.bodies.forEach(([name, x, y, r], i) => {
+    if (r) { const q = g.createRadialGradient(x - r * .4, y - r * .4, r * .1, x, y, r), c = { 'Ice moon': ['#e2f3ff', '#4f7f9f'], Asteroid: ['#b09070', '#4a3626'] }[name] ?? ['#c9c3b4', '#5a564c']; q.addColorStop(0, c[0]); q.addColorStop(1, c[1]); g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    else { g.strokeStyle = '#dfe5ec'; g.lineWidth = 5; g.beginPath(); g.arc(x, y, 18, 0, 7); g.moveTo(x - 18, y); g.lineTo(x + 18, y); g.moveTo(x, y - 18); g.lineTo(x, y + 18); g.stroke(); }
+    const n = s.st.findIndex((p) => p.to === i), R = Math.max(r, 14) + 30; g.fillStyle = '#cfd8e3'; g.font = `600 ${small ? 28 : 16}px system-ui`; g.textAlign = 'center'; g.fillText(name, x, clamp(y + R + (small ? 26 : 18), 0, H - 6)); g.textAlign = 'left';
+    if (n >= 0) { g.strokeStyle = n < s.n ? '#1f7a4a' : n === s.n ? '#4fd27a' : '#4fd27a66'; g.lineWidth = 3; g.setLineDash([9, 7]); g.beginPath(); g.arc(x, y, R, 0, 7); g.stroke(); g.setLineDash([]); tag(g, x + R * .75, y - R * .75, n + 1, n < s.n, n === s.n); }
+  });
+  if (!small && !s.over) { const b = s.bodies[s.st[s.n].to], far = Math.hypot(b[1] - s.x, b[2] - s.y), sp = Math.hypot(s.vx, s.vy); if (sp > 3) { g.strokeStyle = '#4fd27a99'; g.lineWidth = 2; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x + s.vx * 4, s.y + s.vy * 4); g.stroke();
+    const br = (sp * sp - s.st[s.n].cap ** 2) / (2 * s.j.a); if (br > 0 && br + sp * (s.j.back ? .3 : 3) > far - Math.max(b[3], 14) - 30) { g.fillStyle = '#ffb060'; g.font = '800 26px system-ui'; g.textAlign = 'center'; g.fillText('BRAKE', s.x, s.y - 42); g.textAlign = 'left'; } } }
+  g.save(); g.translate(s.x, s.y); g.rotate(s.a); if (small) g.scale(2, 2); else g.scale(1.2, 1.2);
+  if (s.on && !s.over) { g.fillStyle = '#ffb54a'; g.beginPath(); g.moveTo(-22, -5); g.lineTo(-22, 5); g.lineTo(-40 - Math.random() * 10, 0); g.fill(); } if (s.rev && !s.over) { g.fillStyle = '#ffb54a'; const l = s.j.back ? 18 : 7; for (const q of [-1, 1]) { g.beginPath(); g.moveTo(14, q * 9 - 3); g.lineTo(14, q * 9 + 3); g.lineTo(14 + l, q * 9); g.fill(); } }
+  g.save(); g.translate(-4, 0); g.rotate(clamp(s.tail * .8, -.6, .6)); g.fillStyle = '#8a929e'; g.fillRect(-20, -6, 18, 12); g.restore();
+  g.fillStyle = '#dfe5ec'; g.beginPath(); g.moveTo(26, 0); g.lineTo(14, -6); g.lineTo(-12, -6); g.lineTo(-12, 6); g.lineTo(14, 6); g.fill(); g.fillStyle = s.hot ? '#ff5a4f' : s.j.col; g.fillRect(-10, -11, 17, 5); g.fillRect(-10, 6, 17, 5); g.restore();
+}
+
+const PATHS = {"basic":[[22,3],[22.1,3.7],[22.6,6],[23.4,9.1],[24.5,12.1],[25.7,14.8],[26.8,16.5],[28.1,17.4],[29.5,18],[31.1,18.4],[33,18.8],[35.1,19.1],[37.4,19.2],[40.1,19.3],[43,19.5],[46.1,19.5],[49.4,19.1],[52.8,18.8],[56.1,18.7],[59.5,18.9],[62.8,19],[66,19.1],[69.1,19.4],[72.1,19.6],[75,19.5],[77.9,19.2],[80.6,18.9],[83.2,18.8],[85.7,18.8],[88,18.8],[90.3,18.8],[92.6,18.9],[94.6,19.1],[96.5,19.4],[98.4,19.7],[100.1,19.9],[101.8,19.7],[103.3,19.6],[104.7,19.5],[106.1,19.4],[107.2,19.3],[108.3,19.2],[109.4,18.4],[110.4,16.8],[111.3,14.6],[111.9,12.8],[112.1,11.3],[112.2,10.1],[112.2,9],[112.3,8.2],[112.3,7.3],[112.3,6.3],[112.3,5.4],[112.2,4.5],[112.2,3.5],[112.2,3.2],[112.2,4.8],[112.2,8.1],[112.2,13.1],[112.2,19.7],[112.2,26.5],[112.2,33.3],[112.2,40.1],[112.2,46.9],[112.2,53.7]],"scout":[[14,30],[14.3,31],[15.5,33.9],[16.8,36.8],[18.2,39.1],[19.5,40.7],[20.9,41.6],[22.3,41.9],[23.8,42],[25.5,42],[27.4,42.1],[29.5,42.1],[31.8,42.1],[34.4,42.2],[37.1,42.2],[40,42.2],[43.1,41.8],[46.1,40.8],[49.1,39],[52.2,36.6],[55.4,34.1],[58.8,31.6],[62.4,29],[66.3,26.8],[70.7,25.3],[75.4,24.3],[80.4,23.7],[85.7,25],[91,28.1],[96.3,31.2],[101.6,34.3],[107.1,37.5],[112.4,40.1],[117.8,42.1],[123.1,43.4],[128.5,44],[133.8,43.9],[139.2,43.2],[144.5,41.8],[149.9,39.7],[155.1,37.2],[158,34.6],[157.8,32.1],[157.4,29.5],[156.7,27],[155.8,24.6],[154.6,23],[153.2,22],[151.9,21.3],[150.6,20.8],[149.3,20.3],[148.1,20],[147.1,19.7],[146.1,19.6],[145.2,19.4],[144.3,18.9],[143.4,17.6],[142.6,15.7],[141.8,13.7],[141.3,12.1],[141,10.7],[140.9,9.6],[141,8.6],[141.2,7.7],[141.5,6.8],[141.7,6],[142,5.1],[142.3,4.2],[142.5,3.3]],"needle":[[70,52],[70,51.2],[70.1,49],[70.8,46.8],[71.8,44.3],[73.3,41.7],[74.9,39.2],[76.5,36.6],[78.2,34],[79.7,31.4],[81.1,28.8],[82.4,26],[83.3,23.1],[84,20.2],[84.5,17.4],[84.7,15.1],[84.7,13.2],[84.6,11.6],[84.5,10.2],[84.4,9.1],[84.3,8.1],[84.2,7.2],[84.1,6.3],[84,5.4],[83.9,4.4],[83.8,3.5],[83.8,3.1],[83.8,5.2],[83.8,10.1],[83.8,16.6],[83.8,23.4],[83.8,30.3],[83.8,37.2],[83.8,44],[83.8,50.8],[83.8,57.6]],"crew":[[20,44],[19.9,43.5],[19.7,42],[19.3,39.5],[18.9,37],[18.7,34.3],[18.6,31.8],[18.7,29.2],[19,26.6],[19.5,24.2],[20.5,22.3],[21.7,20.9],[23.1,19.9],[24.8,19.3],[26.7,19],[28.7,19],[31,19.2],[33.4,19.3],[35.9,19.4],[38.7,19.3],[41.7,19.5],[44.9,19.6],[48.2,19.4],[51.5,19],[54.9,18.8],[58.5,18.9],[62.1,19],[65.6,19],[69,19.3],[72.3,19.6],[75.5,19.4],[78.7,19.1],[81.7,18.9],[84.6,18.8],[87.4,18.8],[90,18.7],[92.5,18.8],[95,19],[97.3,19.4],[99.5,19.7],[101.5,19.6],[103.5,19.4],[105.3,19.2],[107,19.1],[108.5,19.1],[109.9,19.1],[111.2,19.1],[112.3,19.1],[113.3,18.3],[114.2,16.5],[115,14.4],[115.5,12.6],[115.9,11.1],[116,9.9],[116.1,8.9],[116.2,8],[116.3,7.2],[116.3,6.6],[116.3,5.9],[116.3,5.2],[116.3,4.4],[116.3,3.7]],"bulldog":[[34,50],[34,48.6],[34.5,46.1],[35.8,43.5],[38,40.9],[40.9,38.3],[44.6,35.8],[49.2,33.3],[54.4,30.7],[59.8,28.5],[65.2,27],[70.5,26.7],[75.4,26.8],[80.3,26.8],[84.8,27.4],[89,28.1],[92.8,28.6],[96.4,29.1],[99.6,29.5],[102.3,30.1],[104.7,31],[106.8,30.9],[108.6,28.8],[109.5,27.1],[109.8,25.4],[109.5,24.1],[109.1,23],[108.6,22.2],[108.2,21.2],[107.9,20.4],[107.8,19.4],[107.7,18.6],[107.7,17.6],[107.6,16.7]],"hauler":[[24,36],[24,35.6],[24,34.2],[24,31.9],[24.2,29.4],[24.6,26.8],[25.3,24.2],[26.4,22.2],[28,21.1],[30,20.5],[32,20.2],[34,20],[35.9,19.9],[37.8,19.7],[39.5,19.6],[41.2,19.5],[42.8,19.6],[44.3,19.4],[45.6,19.3],[46.9,19.3],[48,19.2],[49.1,18.3],[50.2,16.6],[51.2,14.5],[51.8,12.7],[52.1,11.2],[52.3,10],[52.4,9],[52.5,8.1],[52.6,7.2],[52.6,6.3],[52.5,5.3],[52.5,4.3],[52.5,3.4],[52.5,3.2],[52.7,4.4],[53.1,6.7],[53.7,9.6],[54.4,12.5],[54.9,14.6],[55.6,16],[56.5,17],[57.6,17.6],[58.7,18.1],[59.9,18.3],[61.3,18.6],[62.7,18.7],[64.5,18.8],[66.4,18.9],[68.6,19.2],[70.8,19.5],[73.2,19.6],[75.6,19.3],[78.3,19],[81.1,18.7],[83.9,18.8],[86.7,18.8],[89.4,18.7],[92.1,18.7],[94.7,18.9],[97.2,19.2],[99.7,19.6],[102.1,19.5],[104.3,19.3],[106.5,19.1],[108.5,18.9],[110.4,18.9],[112.2,18.9],[113.9,18.8],[115.4,18.8],[116.8,18.8],[118.2,18.9],[119.4,18.9],[120.5,18.6],[121.7,17.4],[122.9,15.4],[123.8,13.5],[124.4,11.8],[124.8,10.5],[125.2,9.2],[125.3,8.2],[125.3,7.3],[125.2,6.3],[125,5.3],[124.7,4.3],[124.5,3.4]],"standard":[[150,300],[150.8,299.9],[158.5,298.5],[173.6,295.1],[196.4,289.6],[226.8,282],[264.7,272.2],[306.3,261.3],[347.9,250.5],[389.5,239.7],[431.2,228.9],[472.8,218],[513.2,207.5],[549,197.5],[578.7,188.9],[608,180.5],[637.2,172],[648.9,168.6],[648.9,168.6],[648.9,168.6],[648.9,168.6],[648.9,168.6],[651.8,170.3],[661.7,175.5],[678.6,184.3],[702.7,196.4],[734,211.6],[770.7,229],[807.7,246.5],[844.7,264.1],[881.6,281.6],[919.4,299.5],[956.3,316.9],[989,331.7],[1017.1,344],[1045,356.2]],"ox":[[90,130],[155.3,136.4],[218.9,142.6],[276.7,148.2],[330,153.4],[378.9,158.1],[425,162.6],[468.7,166.8],[509.8,170.6],[548.6,174.1],[584.9,177.2],[618.8,179.9],[649.7,182],[678.8,183.6],[688.9,184.3],[693.8,186.2],[702.7,190],[715.7,195.7],[732.8,203.3],[754,212.7],[779.4,223.8],[808.8,236.7],[842.1,251.3],[876.1,266.4],[909.6,281.2],[940.9,295],[970.1,307.7],[997,319.3],[1021.6,329.8],[1044.1,339.3],[1064.4,347.7],[1082.9,354.9]],"clipper":[[110,400],[111,399.8],[126.9,396.5],[161.2,388.3],[213,374.7],[269.6,359.5],[326.2,344.3],[382.8,329.1],[439.4,313.9],[495.9,298.7],[552.5,283.5],[606.1,269],[655.4,255.5],[702.5,242.5],[746.3,230.4],[787.1,219.1],[825.2,208.5],[860.4,198.6],[892.9,189.4],[922.5,181],[951.9,172.7],[981.2,164.3],[1010.6,156],[1040,147.6],[1069.4,139.3]],"freighter":[[130,130],[130,130],[130,130],[131.1,130.4],[134.2,131.5],[138.4,132.9],[148.2,135.5],[164,139.7],[185.8,145.5],[213.5,152.8],[247.3,161.5],[286.8,171.6],[326.6,181.9],[367.3,192.3],[408,202.8],[448.7,213.3],[489.5,223.8],[530.2,234.3],[570.9,244.8],[611.6,255.3],[651.9,265.6],[690,275.4],[725.8,284.6],[759.3,293.2],[790.4,301.1],[819.3,308.5],[845.9,315.3],[870.5,321.5],[893.1,327.3],[913.7,332.6],[932.9,337.5],[952.5,342.5],[971.6,347.4],[990.8,352.3],[1010,357.2]],"carrier":[[120,420],[121.9,419.7],[130.7,416.8],[145.6,410.3],[167,400.3],[194.9,386.9],[227.2,371.3],[260,355.9],[293.1,340.5],[327.2,324.7],[364.8,305.2],[403.7,282.2],[441.7,258.4],[477.1,237.2],[506.3,220],[532.5,204.9],[541.2,199.8],[539.8,198.2],[537.1,196],[531.1,194],[522.5,193.3],[513.9,193],[510.9,193.7],[515,196.1],[526.3,199.8],[544.9,204.6],[570.5,210.9],[603.4,218.9],[641.1,228.3],[679,238],[717.1,248.1],[756.9,258.7],[800.3,268.8],[847.2,277.3],[895,284.9],[939,292.4],[975.8,298.8],[1006.2,304.5],[1035.4,310.7]]};
+const QUESTIONS = [{"q": "Which exams should be changed?", "many": 1, "ex": 1, "cols": 3, "p": "These are the eleven new exams. Fly them above. Click a card only if you want that exam changed, and say how in the note. If they are all good, click the last card.", "opts": []}, {"q": "How do you learn a ship?", "opts": [{"t": "A: Three short drills, then the exam (my pick)", "m": "<div class=\"m\"><svg viewBox=\"0 0 290 94\"><g transform=\"translate(0 27)\"><g><rect width=\"60\" height=\"40\" rx=\"8\" fill=\"#243246\"/><text x=\"30.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Drill 1</text></g></g><text x=\"69\" y=\"52\" text-anchor=\"middle\" fill=\"#7ff3ff\" font-size=\"16\">→</text><g transform=\"translate(78 27)\"><g><rect width=\"60\" height=\"40\" rx=\"8\" fill=\"#243246\"/><text x=\"30.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Drill 2</text></g></g><text x=\"147\" y=\"52\" text-anchor=\"middle\" fill=\"#7ff3ff\" font-size=\"16\">→</text><g transform=\"translate(156 27)\"><g><rect width=\"60\" height=\"40\" rx=\"8\" fill=\"#243246\"/><text x=\"30.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Drill 3</text></g></g><text x=\"225\" y=\"52\" text-anchor=\"middle\" fill=\"#7ff3ff\" font-size=\"16\">→</text><g transform=\"translate(234 27)\"><g><rect width=\"56\" height=\"40\" rx=\"8\" fill=\"#1f7a4a\"/><text x=\"28.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Exam</text></g></g></svg></div>", "d": "Each drill teaches one thing and takes about a minute. The exam then asks for all three together."}, {"t": "B: One longer lesson, then the exam", "m": "<div class=\"m\"><svg viewBox=\"0 0 198 94\"><g transform=\"translate(0 27)\"><g><rect width=\"120\" height=\"40\" rx=\"8\" fill=\"#243246\"/><text x=\"60.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Lesson</text></g></g><text x=\"129\" y=\"52\" text-anchor=\"middle\" fill=\"#7ff3ff\" font-size=\"16\">→</text><g transform=\"translate(138 27)\"><g><rect width=\"60\" height=\"40\" rx=\"8\" fill=\"#1f7a4a\"/><text x=\"30.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Exam</text></g></g></svg></div>", "d": "As now, but every ship gets a lesson of its own from start to end."}, {"t": "C: The exam is open from the start", "m": "<div class=\"m\"><svg viewBox=\"0 0 268 94\"><g transform=\"translate(0 27)\"><g><rect width=\"60\" height=\"40\" rx=\"8\" fill=\"#1f7a4a\"/><text x=\"30.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Exam</text></g></g><text x=\"69\" y=\"52\" text-anchor=\"middle\" fill=\"#7ff3ff\" font-size=\"16\">→</text><g transform=\"translate(78 27)\"><g><rect width=\"190\" height=\"40\" rx=\"8\" fill=\"#243246\"/><text x=\"95.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Drills, if you need them</text></g></g></svg></div>", "d": "If you can already fly the ship, you skip the drills."}]}, {"q": "What happens during an exam?", "opts": [{"t": "A: The job, as in the drawing (my pick)", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect width=\"260\" height=\"140\" rx=\"8\" fill=\"#04060b\"/><path d=\"M0 116Q40 106 80 116T170 118T260 112V140H0Z\" fill=\"#77736a\"/><path d=\"M20 30Q90 20 130 60T210 104\" fill=\"none\" stroke=\"#7ff3ff\" stroke-width=\"3\" stroke-dasharray=\"7 5\"/><rect x=\"188\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a\"/><g transform=\"translate(24 34)\"><path d=\"M-11 -6L-7 -18H7L11 -6V4H-11Z\" fill=\"#dfe5ec\"/><path d=\"M-9 4L-14 13M9 4L14 13\" stroke=\"#b8c0ca\" stroke-width=\"3\"/></g></svg></div>", "d": "A real job in two to four steps. You know everything before you start."}, {"t": "B: The job, and one surprise", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect width=\"260\" height=\"140\" rx=\"8\" fill=\"#04060b\"/><path d=\"M0 116Q40 106 80 116T170 118T260 112V140H0Z\" fill=\"#77736a\"/><rect x=\"188\" y=\"112\" width=\"44\" height=\"6\" fill=\"#ff5a4f\"/><rect x=\"88\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a\"/><g transform=\"translate(130 70)\"><path d=\"M-11 -6L-7 -18H7L11 -6V4H-11Z\" fill=\"#dfe5ec\"/><path d=\"M-9 4L-14 13M9 4L14 13\" stroke=\"#b8c0ca\" stroke-width=\"3\"/></g><text x=\"130\" y=\"28\" text-anchor=\"middle\" fill=\"#ffd27a\" font-size=\"14\" font-weight=\"700\">\"That place is blocked. Land here.\"</text></svg></div>", "d": "Halfway, something changes: another landing place, a gust, or a dial that stops working. Harder."}]}, {"q": "When do you pass?", "opts": [{"t": "A: Like a driving test (my pick)", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><circle cx=\"70\" cy=\"70\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"70\" y=\"75\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">1</text><circle cx=\"130\" cy=\"70\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"130\" y=\"75\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">2</text><circle cx=\"190\" cy=\"70\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"190\" y=\"75\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">3</text><text x=\"130\" y=\"112\" text-anchor=\"middle\" fill=\"#4fd27a\" font-size=\"17\" font-weight=\"800\">Passed</text></svg></div>", "d": "Up to three small mistakes are allowed. A crash, or a fourth mistake, and you take it again."}, {"t": "B: Without any mistake", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><circle cx=\"130\" cy=\"58\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"130\" y=\"63\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">1</text><text x=\"130\" y=\"104\" text-anchor=\"middle\" fill=\"#ff7a6a\" font-size=\"17\" font-weight=\"800\">Not passed</text></svg></div>", "d": "Strict. Every mistake means you start again."}, {"t": "C: Finish it, and get stars", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><text x=\"130\" y=\"82\" text-anchor=\"middle\" fill=\"#ffd27a\" font-size=\"42\">★★☆</text></svg></div>", "d": "Finishing the job is enough for the licence. Fewer mistakes give more stars."}]}, {"q": "What do you see after an exam?", "opts": [{"t": "A: Your flight, with every mistake on it", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect width=\"260\" height=\"140\" rx=\"8\" fill=\"#04060b\"/><path d=\"M0 116Q40 106 80 116T170 118T260 112V140H0Z\" fill=\"#77736a\"/><path d=\"M20 30Q90 20 130 60T210 104\" fill=\"none\" stroke=\"#7ff3ff\" stroke-width=\"3\" stroke-dasharray=\"7 5\"/><circle cx=\"120\" cy=\"50\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"120\" y=\"55\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">1</text><circle cx=\"196\" cy=\"96\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"196\" y=\"101\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">2</text><rect x=\"188\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a\"/></svg></div>", "d": "Each mistake is named, with a button to the drill that teaches it."}, {"t": "B: The same, and you can go back (my pick)", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect width=\"260\" height=\"140\" rx=\"8\" fill=\"#04060b\"/><path d=\"M0 116Q40 106 80 116T170 118T260 112V140H0Z\" fill=\"#77736a\"/><path d=\"M20 30Q90 20 130 60T210 104\" fill=\"none\" stroke=\"#7ff3ff\" stroke-width=\"3\" stroke-dasharray=\"7 5\"/><circle cx=\"196\" cy=\"96\" r=\"10\" fill=\"#ff5a4f\"/><text x=\"196\" y=\"101\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"800\">1</text><rect x=\"188\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a\"/><g transform=\"translate(130 64)\"><path d=\"M-11 -6L-7 -18H7L11 -6V4H-11Z\" fill=\"#dfe5ec\"/><path d=\"M-9 4L-14 13M9 4L14 13\" stroke=\"#b8c0ca\" stroke-width=\"3\"/></g><rect x=\"20\" y=\"66\" width=\"86\" height=\"28\" rx=\"6\" fill=\"#1f7a4a\"/><text x=\"63\" y=\"85\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">↶ 5 seconds</text></svg></div>", "d": "You can also fly again from five seconds before a mistake, to practise it. The exam itself still has to be passed in one go."}, {"t": "C: The instructor tells you", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect x=\"14\" y=\"44\" width=\"232\" height=\"52\" rx=\"8\" fill=\"#0b131d\" stroke=\"#7ff3ff\"/><text x=\"130\" y=\"67\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\">\"You braked too late.</text><text x=\"130\" y=\"84\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\">Practise drill two.\"</text></svg></div>", "d": "Only spoken, about your worst mistake."}]}, {"q": "Is an exam the same every time?", "opts": [{"t": "A: A new place every try (my pick)", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect width=\"260\" height=\"140\" rx=\"8\" fill=\"#04060b\"/><path d=\"M0 116Q40 106 80 116T170 118T260 112V140H0Z\" fill=\"#77736a\"/><rect x=\"38\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a\"/><rect x=\"118\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a88\"/><rect x=\"193\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a88\"/><g transform=\"translate(130 40)\"><path d=\"M-11 -6L-7 -18H7L11 -6V4H-11Z\" fill=\"#dfe5ec\"/><path d=\"M-9 4L-14 13M9 4L14 13\" stroke=\"#b8c0ca\" stroke-width=\"3\"/></g></svg></div>", "d": "The same job, but the circle, the wind and the hour change. You learn the ship, not the place."}, {"t": "B: Always the same", "m": "<div class=\"m\"><svg viewBox=\"0 0 260 140\"><rect width=\"260\" height=\"140\" rx=\"8\" fill=\"#04060b\"/><path d=\"M0 116Q40 106 80 116T170 118T260 112V140H0Z\" fill=\"#77736a\"/><rect x=\"118\" y=\"112\" width=\"44\" height=\"6\" fill=\"#4fd27a\"/><g transform=\"translate(130 40)\"><path d=\"M-11 -6L-7 -18H7L11 -6V4H-11Z\" fill=\"#dfe5ec\"/><path d=\"M-9 4L-14 13M9 4L14 13\" stroke=\"#b8c0ca\" stroke-width=\"3\"/></g></svg></div>", "d": "You can learn it by heart."}]}, {"q": "What happens to the ten lessons of the flying school?", "opts": [{"t": "A: They become the drills of the first two ships (my pick)", "m": "<div class=\"m\"><svg viewBox=\"0 0 264 94\"><g transform=\"translate(0 27)\"><g><rect width=\"86\" height=\"40\" rx=\"8\" fill=\"#8a6410\"/><text x=\"43.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">10 lessons</text></g></g><text x=\"95\" y=\"52\" text-anchor=\"middle\" fill=\"#7ff3ff\" font-size=\"16\">→</text><g transform=\"translate(104 27)\"><g><rect width=\"160\" height=\"40\" rx=\"8\" fill=\"#243246\"/><text x=\"80.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">Pioneer + Mothership</text></g></g></svg></div>", "d": "Now you learn to take off, fly to a light and land twice: in the school, and again for the Pioneer. Then you would learn it once. What you have passed stays passed."}, {"t": "B: They stay as they are", "m": "<div class=\"m\"><svg viewBox=\"0 0 86 94\"><g transform=\"translate(0 27)\"><g><rect width=\"86\" height=\"40\" rx=\"8\" fill=\"#8a6410\"/><text x=\"43.0\" y=\"25\" text-anchor=\"middle\" fill=\"#fff\" font-size=\"13\" font-weight=\"700\">10 lessons</text></g></g></svg></div>", "d": "The school and the licences stay apart, and some of it is taught twice."}]}];
+QUESTIONS[0].opts = JOBS.map((j) => ({ t: `${j.ship}: ${j.name}<small>${j.habit}</small>`, m: `<canvas data-t="${j.id}" width="1280" height="520"></canvas><ol>${j.does.map((d) => `<li>${d}</li>`).join('')}</ol><div class="dr">Drills before it: ${j.drills.map((d) => `<i>${d}</i>`).join('')}</div><button type="button" data-fly="${j.id}">Fly it</button>`, d: '' }));
+QUESTIONS[0].opts.push({ t: 'None: they are all good', m: '<div class="big" style="height:180px">👍</div>', d: '', alone: 1 });
+const picks = {}, notes = {};
+QUESTIONS.forEach((q, qi) => {
+  const el = document.createElement('section'); el.className = 'step wide q';
+  el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>${q.many ? 'Pick as many as you like.' : 'Click the one you want.'} Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.cols ?? q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3>${o.m}<p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note (optional)"></textarea>`;
+  main.appendChild(el);
+  const all = [...el.querySelectorAll('.opt')];
+  all.forEach((o, k) => { o.onclick = (e) => { if (e.target.closest('button')) return;
+    const now = picks[qi] ?? [];
+    if (!q.many || q.opts[k].alone) picks[qi] = q.many && now.includes(k) ? [] : [k];
+    else picks[qi] = now.includes(k) ? now.filter((j) => j !== k) : [...now.filter((j) => !q.opts[j].alone), k];
+    all.forEach((x2, j) => x2.classList.toggle('on', picks[qi].includes(j))); el.classList.toggle('done', picks[qi].length > 0); bar();
+  }; });
+  el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+});
+const send = document.createElement('section'); send.className = 'step wide sendbox'; send.id = 'send';
+send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+main.appendChild(send);
+const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+const letters = (a) => [...a].sort().map((k) => String.fromCharCode(65 + k)).join('');
+function bar() {
+  const n = QUESTIONS.filter((q, i) => picks[i]?.length).length, all = n === QUESTIONS.length;
+  const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i]?.length ? letters(picks[i]) : '?'}`).join(', ');
+  send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+  send.querySelector('button').disabled = !all;
+  sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+}
+bar();
+send.querySelector('button').onclick = async () => {
+  const st = send.querySelector('.st');
+  const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letters(picks[i]), choice: picks[i].map((k) => q.opts[k].t).join(' + '), note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+  const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+  try {
+    const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+  } catch {
+    try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+    catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+    st.className = 'st warn';
+  }
+};
+
+document.querySelectorAll('.q')[0].classList.add('ex'); document.querySelectorAll('.q p')[0].textContent = QUESTIONS[0].p;
+document.querySelectorAll('.ex .tick').forEach((t, i, a) => (t.textContent = i === a.length - 1 ? '✓ chosen' : 'change it'));
+const still = (c, j) => { const s = newRun(j); s.path = PATHS[j.id]; paint(c.getContext('2d'), s, true); };
+document.querySelectorAll('[data-t]').forEach((c) => still(c, JOBS.find((j) => j.id === c.dataset.t)));
+for (const j of JOBS.slice(0, 6)) { const d = document.createElement('div'), c = document.createElement('canvas'); c.width = W; c.height = H; d.append(c, j.ship); document.querySelector('.now6').append(d); const t = { ...j, world: 'Calm moon', canyon: 0, slope: 0, wind: 0, start: [90, 54], stages: [{ land: 112, w: 8 }] }, s = newRun(t); s.path = [[90, 54], [98, 40], [110, 20], [112, 4]]; paint(c.getContext('2d'), s, true); }
+{
+  const c = document.getElementById('fly'), g = c.getContext('2d'), rep = document.getElementById('rep'), $ = (i) => document.getElementById(i);
+  let j = JOBS[0], s, keys = {}, shown = false, tries = 0, back = false, wait = 0;
+  const reset = () => { s = newRun(j, tries++ ? j.stages.map(() => Math.random() * 16 - 8) : []); shown = back = false; rep.innerHTML = ''; };
+  const pick = (id, go) => {
+    j = JOBS.find((x) => x.id === id); tries = 0; reset(); $('which').textContent = `${j.ship}: ${j.name}`;
+    $('how').innerHTML = `<b style="color:#ffd27a">${j.habit}.</b> ${j.does.join('. ')}.<br>${j.her ? '<b>A D</b> turn · <b>W</b> engine · <b>S</b> ' + (j.back ? 'full engine backwards' : 'slow down a little') + ' · <b>F</b> turn round to brake · <b>← →</b> side jets. Enter each ring slowly: ' + 'the figure at the top left turns green.' : '<b>Space</b> engine · <b>A D</b> lean. Land softly on the green strip.'}`;
+    document.querySelectorAll('#jobs button').forEach((b) => b.classList.toggle('on', b.dataset.j === id));
+    if (go) { c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  };
+  $('jobs').innerHTML = JOBS.map((x) => `<button type="button" data-j="${x.id}">${x.ship}</button>`).join('');
+  document.querySelectorAll('#jobs button').forEach((b) => (b.onclick = () => pick(b.dataset.j, true)));
+  document.querySelectorAll('[data-fly]').forEach((b) => (b.onclick = () => pick(b.dataset.fly, true)));
+  const M = { Space: 'e', KeyW: 'e', ArrowUp: 'e', KeyA: 'l', KeyD: 'r', KeyS: 'b', ArrowDown: 'b', KeyF: 'f', ArrowLeft: 'sl', ArrowRight: 'sr' };
+  addEventListener('keydown', (e) => { if (document.activeElement !== c || !M[e.code] || e.ctrlKey || e.metaKey) return; e.preventDefault(); if (s.over) { if (!e.repeat && performance.now() - wait > 900) reset(); return; } let k = M[e.code]; if (!j.her && k === 'sl') k = 'l'; if (!j.her && k === 'sr') k = 'r'; keys[k] = 1; });
+  addEventListener('keyup', (e) => { let k = M[e.code]; if (!j.her && k === 'sl') k = 'l'; if (!j.her && k === 'sr') k = 'r'; if (k) keys[k] = 0; });
+  c.onblur = () => (keys = {}); c.onclick = () => { c.focus({ preventScroll: true }); if (s.over && performance.now() - wait > 900) reset(); };
+  const report = () => {
+    shown = true; wait = performance.now(); keys = {};
+    rep.innerHTML = (s.faults.length ? '' : '<div class="f">No mistakes at all.</div>') + s.faults.map((f, i) => `<div class="f"><b>${i + 1}</b><span>${f.text} <em>at ${Math.round(f.t)} s. Drill ${f.drill + 1} teaches it: ${j.drills[f.drill].toLowerCase()}</em></span><button type="button" data-b="${f.t}">↶ Fly again from 5 s before</button></div>`).join('') + (back ? '<div class="f"><em>This was practice: you went back, so it does not count as the exam.</em></div>' : '');
+    rep.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => { s = rewind(s, Number(b.dataset.b)); shown = false; back = true; rep.innerHTML = ''; c.focus({ preventScroll: true }); }));
+  };
+  const hud = () => {
+    const rows = [], cl = (v, a, b) => (v < a ? '#4fd27a' : v < b ? '#ffd27a' : '#ff5a4f');
+    if (j.her) { const b = s.bodies[s.st[Math.min(s.n, s.st.length - 1)].to], cap = s.st[Math.min(s.n, s.st.length - 1)].cap, v = Math.hypot(s.vx, s.vy); rows.push(['To', b[0]], ['Distance', Math.round(Math.hypot(b[1] - s.x, b[2] - s.y)) + ' km'], ['Speed', `${Math.round(v)} (enter under ${cap})`, cl(v, cap, cap * 1.5)]); if (j.heat) rows.push(['Heat', s.hot ? 'SHUT OFF' : Math.round(s.heat * 100) + '%', cl(s.heat, .6, .85)]); if (j.tail) rows.push(['Tail', Math.abs(s.tail) < .2 ? 'still' : 'swinging', Math.abs(s.tail) < .2 ? '#4fd27a' : '#ff5a4f']); if (j.slide) { const a = Math.atan2(b[2] - s.y, b[1] - s.x), q = Math.abs(-Math.sin(a) * s.vx + Math.cos(a) * s.vy); rows.push(['Slide', Math.round(q), cl(q, 8, 16)]); } }
+    else { const L = j.legs ?? 1; rows.push(['Height', Math.max(0, s.y - ground(s, s.x)).toFixed(0) + ' m'], ['Down', Math.max(0, -s.vy).toFixed(1) + ' m/s', cl(-s.vy, j.soft ?? 3.5 * L, 6.5 * L)], ['Sideways', Math.abs(s.vx).toFixed(1) + ' m/s', cl(Math.abs(s.vx), 2.5, 4.5)]); if (j.up > .4) rows.push(['Engine', Math.round(s.thr * 100) + '%']); if (j.sway && s.full) rows.push(['Load', Math.abs(s.L) < .5 ? 'still' : 'swinging', cl(Math.abs(s.L), .5, 1.7)]); }
+    if (j.time) rows.push(['Time', Math.max(0, Math.ceil(j.time - s.t)) + ' s', s.t > j.time - 8 ? '#ff5a4f' : '#fff']);
+    rows.push(['Mistakes', `${s.faults.length} of 3`, s.faults.length > 3 ? '#ff5a4f' : '#fff']);
+    g.fillStyle = '#0b0f16dd'; g.fillRect(14, 14, 292, rows.length * 25 + 16);
+    rows.forEach(([n, v, col], i) => { const y = 38 + i * 25; g.fillStyle = '#8b97a6'; g.font = '600 15px system-ui'; g.fillText(n, 28, y); g.fillStyle = col ?? '#fff'; g.font = '700 17px system-ui'; g.fillText(v, 118, y); });
+    const f = s.faults[s.faults.length - 1]; g.textAlign = 'center';
+    if (f && !s.over && s.t - f.t < 2.5) { g.fillStyle = '#ff7a6a'; g.font = '800 26px system-ui'; g.fillText('Mistake: ' + f.text.toLowerCase(), W / 2, 90); }
+    if (s.over) { const ok = s.over === 'Passed'; g.fillStyle = '#000b'; g.fillRect(W / 2 - 300, 60, 600, 96); g.fillStyle = ok ? '#4fd27a' : '#ff7a6a'; g.font = '800 34px system-ui'; g.fillText(ok && back ? 'Well practised' : ok ? 'Exam passed' : s.over, W / 2, 102); g.fillStyle = '#fff'; g.font = '600 17px system-ui'; g.fillText('Your mistakes are listed below. Click here to take it again, in a new place', W / 2, 136); }
+    else if (document.activeElement !== c) { g.fillStyle = '#000a'; g.fillRect(W / 2 - 150, H / 2 - 36, 300, 56); g.fillStyle = '#7ff3ff'; g.font = '800 26px system-ui'; g.fillText('Click here to fly', W / 2, H / 2); }
+    g.textAlign = 'left';
+  };
+  let last = performance.now(); const loop = (n) => { const d = Math.min(.05, (n - last) / 1000); last = n; if (document.activeElement === c && !window.held) { step(s, keys, d); keys.f = 0; } if (s.over && !shown) report(); paint(g, s); hud(); requestAnimationFrame(loop); };
+  pick('basic'); requestAnimationFrame(loop); window.demo = { pick, step, get s() { return s; }, set s(v) { s = v; } };
+}
+</script></body></html>
