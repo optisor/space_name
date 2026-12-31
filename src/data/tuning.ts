@@ -1013,7 +1013,6 @@ export const TUNING = {
     dawn: 5.5, wake: 7,       // hours: the next world comes; your bed lets you go
     price: 60,                // cr in the pub to change the walls until the next dawn
     fade: { dawn: 25, paid: 5, first: 2 }, // s one world takes to grow over another
-    dark: { street: 0.9, bay: 0.5, room: 0.4 }, // how much of the night the lamps let in
     jump: 4.75, fall: 9.8, head: 1.8, // m/s up, m/s² down: 1.15 m high; m over your feet that must be free
   },
   // Work that is not mining (special contracts design).

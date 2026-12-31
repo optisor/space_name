@@ -3,10 +3,10 @@ import type { RoomId } from './station';
 /** The worlds the station's walls show, one after the other (station walls design). */
 export const WORLD_IDS = ['reef', 'forest', 'sky'] as const;
 export type WallWorld = (typeof WORLD_IDS)[number];
-export const WALL_WORLDS: Readonly<Record<WallWorld, { name: string; about: string; /** What the night turns the station's own colours to. */ night: number }>> = {
-  reef: { name: 'The reef', about: 'Coral and shoals of fish by day; the glowing deep by night', night: 0x5aa8ff },
-  forest: { name: 'The forest', about: 'Birds and butterflies by day; fireflies and glowing mushrooms by night', night: 0x62c8c0 },
-  sky: { name: 'The sky islands', about: 'A sea of clouds by day; northern lights and lanterns by night', night: 0x7a86ff },
+export const WALL_WORLDS: Readonly<Record<WallWorld, { name: string; about: string }>> = {
+  reef: { name: 'The reef', about: 'Coral and shoals of fish by day; the glowing deep by night' },
+  forest: { name: 'The forest', about: 'Birds and butterflies by day; fireflies and glowing mushrooms by night' },
+  sky: { name: 'The sky islands', about: 'A sea of clouds by day; northern lights and lanterns by night' },
 };
 
 /** A stretch of a room's wall where nothing hangs: along v on the left and right walls (as one comes in), along u on the front one. */

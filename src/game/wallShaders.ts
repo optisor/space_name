@@ -15,8 +15,8 @@ export const VERT_UP = `attribute vec4 aAt; varying vec2 vP; varying vec3 vV;
 void main(){ vec3 T=vec3(cos(aAt.x),sin(aAt.x),0.),U=vec3(-sin(aAt.x),cos(aAt.x),0.);
  vec3 w=position-cameraPosition; vP=vec2(aAt.z,position.z); vV=vec3(dot(w,T),w.z,dot(w,U)); gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
 const HEAD = `uniform sampler2D uT; uniform float t,night,dusk,share,old; varying vec2 vP; varying vec3 vV;
-vec4 rnd(vec2 i){ return texture2D(uT,(i+.5)/256.); }
-float n(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return texture2D(uT,(i+f+.5)/256.).r; }
+vec4 rnd(vec2 i){ return textureLod(uT,(i+.5)/256.,0.); }
+float n(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return textureLod(uT,(i+f+.5)/256.,0.).r; }
 float fb(vec2 p){ return n(p)*.55+n(p*2.1+7.)*.3+n(p*4.3+19.)*.15; }
 /** Leaves: two noises turned against each other, or their squares would show. */
 float lf(vec2 p){ return n(mat2(.8,.6,-.6,.8)*p)*.5+n(mat2(.6,-.8,.8,.6)*p*1.7+11.)*.5; }
@@ -99,12 +99,14 @@ const REEF_UP = HEAD + `void main(){ float rim=melt(vP); vec2 s=vV.xy/max(vV.z,.
 const WOOD_UP = HEAD + `void main(){ float rim=melt(vP); vec2 s=vV.xy/max(vV.z,.04); s*=min(1.,3./max(length(s),.001)); vec3 c=mix(vec3(.93,.97,.72),vec3(.03,.1,.2),night); vec2 z=vP+s*6.; vec4 h=rnd(floor(z*1.5)+3.); c+=night*step(.6,h.x)*smoothstep(.09,0.,length(fract(z*1.5)-.5+(h.yz-.5)*.6));
  for(int i=0;i<3;i++){ float k=float(i); vec2 p=vP+s*(3.-k*1.2)+.05*sin(t*.5+k+vP.yx*2.); float l=fb(p*(1.1+k*.25)+k*21.)+.16*n(p*8.); vec3 g=mix(vec3(.16,.4,.08),vec3(.66,.86,.24),smoothstep(.2,.8,lf(p*6.+k))*(1.-.2*k)); c=mix(c,mix(g,g*vec3(.04,.12,.2),night),smoothstep(.57,.61,l)); } gl_FragColor=vec4(warm(c)+rim*vec3(.75,.95,1.),1.); }`;
 const SKY_UP = HEAD + `void main(){ float rim=melt(vP); vec2 s=vV.xy/max(vV.z,.04); s*=min(1.,3./max(length(s),.001)); vec2 p=vP+s*9.; vec3 c=mix(vec3(.2,.5,.9),vec3(.012,.018,.07),night); vec4 z=rnd(floor(p*1.1)); c+=night*step(.5,z.x)*smoothstep(.1*z.y+.03,0.,length(fract(p*1.1)-.5+(z.zw-.5)*.7)); float l=pow(1.-abs(2.*n(vec2(p.x*.09+n(p*.2)*.5,p.y*.25+t*.05))-1.),5.); c+=night*l*vec3(.1,.8,.6); vec2 q=vP*.35+s*1.4+t*.03; float m=smoothstep(.5,.72,fb(q)); c=mix(c,mix(mix(vec3(.8,.78,.92),vec3(1.),fb(q*2.+3.)),vec3(.07,.09,.2),night),m); gl_FragColor=vec4(warm(c)+rim*vec3(.75,.95,1.),1.); }`;
-export const SCENES: Readonly<Record<WallWorld, readonly [wall: string, ceiling: string]>> = { reef: [REEF, REEF_UP], forest: [WOOD, WOOD_UP], sky: [SKY, SKY_UP] };
+/** The pictures are painted in the colours of a screen; the station is drawn in light, and comes to the screen last (`look/picture.ts`). */
+export const inLight = (shader: string, k = 1): string => `${shader.slice(0, shader.lastIndexOf('}'))} gl_FragColor.rgb=pow(max(gl_FragColor.rgb,0.),vec3(2.2))*${k.toFixed(2)}; }`;
+export const SCENES: Readonly<Record<WallWorld, readonly [wall: string, ceiling: string]>> = { reef: [inLight(REEF), inLight(REEF_UP)], forest: [inLight(WOOD), inLight(WOOD_UP)], sky: [inLight(SKY), inLight(SKY_UP)] };
 
 // The theme's light on the floor of the street, added to it.
 const DOWN = HEAD + `void main(){ float rim=melt(vP); vec2 p=vP; float e=1.-smoothstep(2.6,4.,abs(p.y-MIDZ)); vec3 c=vec3(0.); #X gl_FragColor=vec4(warm(max(c,0.))+rim*vec3(.12,.16,.18),1.); }`;
 export const FLOORS: Readonly<Record<WallWorld, string>> = {
-  reef: DOWN.replace('#X', 'c=net(p*.9)*mix(vec3(.3,.42,.4),vec3(.03,.2,.32),night)*1.2+mix(vec3(-.0,.05,.06),vec3(0.,.02,.05),night);'),
-  forest: DOWN.replace('#X', 'float l=smoothstep(.5,.66,fb(p*.8+.12*sin(t*.3+p.yx)))*(.6+.4*n(p*3.)); c=l*mix(vec3(.4,.36,.14),vec3(.02,.09,.12),night)+night*vec3(0.,.02,.02);'),
-  sky: DOWN.replace('#X', 'float l=smoothstep(.35,.7,fb(p*.3+t*.02)),a=pow(1.-abs(2.*n(vec2(p.x*.16+n(p*.3)*.6,p.y*.2+t*.05))-1.),3.); c=mix(l*vec3(.2,.17,.12),a*vec3(.03,.24,.2)+(1.-a)*vec3(.05,.02,.1),night);'),
+  reef: inLight(DOWN.replace('#X', 'c=net(p*.9)*mix(vec3(.3,.42,.4),vec3(.03,.2,.32),night)*1.2+mix(vec3(-.0,.05,.06),vec3(0.,.02,.05),night);'), 1.4),
+  forest: inLight(DOWN.replace('#X', 'float l=smoothstep(.5,.66,fb(p*.8+.12*sin(t*.3+p.yx)))*(.6+.4*n(p*3.)); c=l*mix(vec3(.4,.36,.14),vec3(.02,.09,.12),night)+night*vec3(0.,.02,.02);'), 1.4),
+  sky: inLight(DOWN.replace('#X', 'float l=smoothstep(.35,.7,fb(p*.3+t*.02)),a=pow(1.-abs(2.*n(vec2(p.x*.16+n(p*.3)*.6,p.y*.2+t*.05))-1.),3.); c=mix(l*vec3(.2,.17,.12),a*vec3(.03,.24,.2)+(1.-a)*vec3(.05,.02,.1),night);'), 1.4),
 };

@@ -31,7 +31,7 @@ export const BOOTH = { half: 1.83, back: 2.0, front: 0.35 } as const;
  * window, and over the roof its sign with whether the flight is paid. The clerk is one of the crowd, standing behind the
  * counter. The sign stands as it was built.
  */
-export function officeCounter(): { root: THREE.Group; show(text: string, paid: boolean): void; dispose(): void } {
+export function officeCounter(): { root: THREE.Group; /** Hung by who builds it where it is never hidden: with another number of lamps every shader is another. */ lamp: THREE.PointLight; show(text: string, paid: boolean): void; dispose(): void } {
   const root = new THREE.Group(), made: { dispose(): void }[] = [];
   const put = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
     const m = new THREE.Mesh(geometry, material);
@@ -52,7 +52,6 @@ export function officeCounter(): { root: THREE.Group; show(text: string, paid: b
   for (const z of [0.1, -1.2]) put(new THREE.BoxGeometry(3, 0.05, 0.25), new THREE.MeshBasicMaterial({ color: 0xffe2b0, toneMapped: false }), 0, 2.85, z);
   const lamp = new THREE.PointLight(0xffe2b0, 14, 7);
   lamp.position.set(0, 2.5, -0.4);
-  root.add(lamp);
   put(new THREE.BoxGeometry(3.5, 0.85, 0.08), paint(0x3a414c), 0, 3.46, 0.4).name = 'board';
   const c = boardPicture('', false), map = c && new THREE.CanvasTexture(c);
   if (map) {
@@ -64,6 +63,7 @@ export function officeCounter(): { root: THREE.Group; show(text: string, paid: b
   let shown = '';
   return {
     root,
+    lamp,
     show(text, paid) {
       const key = `${paid}${text}`;
       if (!map || key === shown) return;

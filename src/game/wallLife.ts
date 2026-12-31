@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry32 as rng } from '../core/random';
 import { RING } from '../data/station';
 import type { WallWorld } from '../data/walls';
+import { inLight } from './wallShaders';
 
 /**
  * What grows out of the station's walls and what flies along its street (station walls design), as shapes in code: a
@@ -105,4 +106,4 @@ void main(){ vec3 p=position; vec3 o=instanceMatrix[3].xyz; float ph=o.x*3.1+o.z
 const LIFE_F = `uniform float night,dusk; varying vec4 vC; varying vec3 vN,vW;
 void main(){ vec3 N=normalize(vN)*(gl_FrontFacing?1.:-1.), up=normalize(vec3(0.,${RING.r}.,0.)-vec3(vW.xy,0.)), V=normalize(cameraPosition-vW); float l=.55+.45*dot(N,up),r=pow(1.-abs(dot(N,V)),2.5);
  vec3 d=vC.rgb*(.42+.75*l)+r*.12, n=vC.rgb*(.1+.12*l)*vec3(.6,.8,1.4)+vC.rgb*vC.a*(.75+.6*r); gl_FragColor=vec4(mix(d,n,night)*mix(vec3(1.),vec3(1.15,.88,.72),dusk*.6),1.); }`;
-export const lifeMat = (U: Record<string, THREE.IUniform>, mode: number, sway = 0, beat = 1) => new THREE.ShaderMaterial({ uniforms: { ...U, sway: { value: sway }, beat: { value: beat }, mode: { value: mode } }, vertexShader: LIFE_V, fragmentShader: LIFE_F, side: THREE.DoubleSide });
+export const lifeMat = (U: Record<string, THREE.IUniform>, mode: number, sway = 0, beat = 1) => new THREE.ShaderMaterial({ uniforms: { ...U, sway: { value: sway }, beat: { value: beat }, mode: { value: mode } }, vertexShader: LIFE_V, fragmentShader: inLight(LIFE_F), side: THREE.DoubleSide });
