@@ -8,6 +8,10 @@ import { AUTO_NAME, called, Cockpit } from './cockpit';
 import { HerDash } from './herDash';
 import { Autopilot, OUT_OF_FUEL, OUT_OF_FUEL_TUG_COMING } from './guide';
 import { SpaceView } from './spaceView';
+import { SceneGlass } from '../encounter/sceneGlass';
+import type { SceneEnd, SpaceScene } from '../encounter/types';
+import { isMeeting } from './system';
+import { RadioCard, type Radio } from './radioCard';
 import type { Body } from './system';
 import type { Hands, Voyage } from './voyage';
 
@@ -36,6 +40,11 @@ export interface SpaceHost {
   pause(): void;
   /** Why a key does nothing now, or null; without it every key works (simulator design). */
   refuse?(a: SpaceAction): string | null;
+  /** She lies beside a place that work is done at (special contracts design). */
+  met?(at: Body): void;
+  /** s of flying go by: who calls now, or null. */
+  radio?(dt: number): Radio | null;
+  answer?(yes: boolean): string;
 }
 
 /**
@@ -59,6 +68,13 @@ export class SpaceGame {
   private sinceSave = 0;
 
   private game: SpaceHost;
+  /** The scene played beside her now, where, and who waits for its end. */
+  private act: { scene: SpaceScene; at: Body; end: (e: SceneEnd) => void } | null = null;
+  private readonly glass: SceneGlass;
+  private readonly radio: RadioCard;
+  private calling = false;
+  private readonly codes = new Set<string>();
+  private readonly look = { x: 0, y: 0 };
 
   constructor(host: HTMLElement, private readonly own: SpaceHost) {
     this.game = own;
@@ -71,13 +87,97 @@ export class SpaceGame {
     this.cockpit.onBack = () => {
       if (this.flying && !this.paused) this.goBack();
     };
+    this.glass = new SceneGlass(host);
+    this.glass.onChoose = (n) => this.act?.scene.choose(n);
+    this.radio = new RadioCard(host);
+    this.radio.onAnswer = (yes) => this.answer(yes);
+    document.addEventListener('mousemove', (e) => {
+      if (!this.act?.scene.mouse || this.paused || (document.pointerLockElement !== this.view.canvas && !(e.buttons & 1))) return;
+      this.look.x += e.movementX * 0.0023;
+      this.look.y += e.movementY * 0.0023;
+    });
+    document.addEventListener('pointerlockchange', () => {
+      // Esc frees the mouse, and is not told of itself.
+      if (this.act && this.locked && document.pointerLockElement !== this.view.canvas && !this.paused) this.game.pause();
+      this.locked = document.pointerLockElement === this.view.canvas;
+    });
     window.addEventListener('keydown', this.down, true);
     window.addEventListener('keyup', (e) => {
+      this.codes.delete(e.code);
       const a = spaceAction(e.code);
       if (a) this.held.delete(a);
     });
-    window.addEventListener('blur', () => this.held.clear());
-    this.view.canvas.addEventListener('mousedown', () => this.skip());
+    window.addEventListener('blur', () => {
+      this.held.clear();
+      this.codes.clear();
+    });
+    this.view.canvas.addEventListener('mousedown', () => {
+      if (this.act) this.grab();
+      else this.skip();
+    });
+  }
+
+  private locked = false;
+  /** The mouse looks about in a scene that has you look about. */
+  private grab(): void {
+    if (this.act?.scene.mouse && !this.act.scene.hud().sheet) void Promise.resolve(this.view.canvas.requestPointerLock?.()).catch(() => {});
+  }
+  /** Plays a scene beside her, in place of the window; resolves with how it ended, and she flies on. */
+  play(scene: SpaceScene, at: Body): Promise<SceneEnd> {
+    this.fliesItself(null);
+    this.held.clear();
+    this.codes.clear();
+    this.look.x = this.look.y = 0;
+    this.sound.set(0, true);
+    this.cockpit.closeKeys();
+    this.cockpit.root.hidden = true;
+    this.radio.show(null);
+    this.view.other = scene;
+    this.glass.root.hidden = false;
+    return new Promise((end) => (this.act = { scene, at, end }));
+  }
+  get isPlaying(): boolean {
+    return this.act !== null;
+  }
+  private actEnds(e: SceneEnd | null): void {
+    const a = this.act;
+    if (!a) return;
+    this.act = null;
+    this.view.other = null;
+    this.glass.root.hidden = true;
+    if (document.pointerLockElement === this.view.canvas) document.exitPointerLock();
+    a.scene.dispose();
+    this.cockpit.root.hidden = !this.flying;
+    if (e) a.end(e);
+  }
+  private playing(dt: number, y: Voyage): void {
+    const a = this.act!;
+    if (!this.paused) {
+      y.beside(a.at, dt);
+      a.scene.step(dt, this.codes, this.look);
+      this.look.x = this.look.y = 0;
+      this.sinceSave += dt;
+      if (this.sinceSave >= T.voyage.saveEvery) {
+        this.sinceSave = 0;
+        this.game.save();
+      }
+    }
+    const h = a.scene.hud();
+    if (h.sheet?.choices.length && document.pointerLockElement === this.view.canvas) {
+      this.locked = false;
+      document.exitPointerLock();
+    }
+    this.glass.update(h);
+    this.view.draw(dt, y, 0, true);
+    const e = this.paused ? null : a.scene.ended();
+    if (e) this.actEnds(e);
+  }
+  private answer(yes: boolean): void {
+    if (!this.calling) return;
+    this.calling = false;
+    this.radio.show(null);
+    const say = this.game.answer?.(yes);
+    if (say) this.cockpit.tell(say, 7);
   }
 
   /** The simulator flies its own voyage in her until null gives her back (simulator design). */
@@ -138,6 +238,9 @@ export class SpaceGame {
 
   /** The keys let go of her; the picture stays. */
   stop(): void {
+    this.actEnds(null);
+    this.calling = false;
+    this.radio.show(null);
     this.flying = false;
     this.fliesItself(null);
     this.held.clear();
@@ -158,6 +261,8 @@ export class SpaceGame {
   hold(on: boolean): void {
     this.paused = on;
     this.held.clear();
+    this.codes.clear();
+    if (!on) this.grab();
     if (on) {
       this.sound.set(0, true);
       this.game.save();
@@ -205,6 +310,7 @@ export class SpaceGame {
     if (this.auto) this.takeBack();
     const y = this.game.voyage(), b = y.home;
     if (!b) return;
+    if (isMeeting(b) && y.canGoBack) return this.game.met?.(b);
     if (!y.goBack()) return this.cockpit.tell(`Too fast to go back: brake under ${Math.round(b.capV * 1000)} m/s`, 2.5);
     // The line says she is docking.
     this.cockpit.tell('', 0);
@@ -239,6 +345,20 @@ export class SpaceGame {
       if (e.repeat) return;
       if (this.cockpit.keysShown) return this.cockpit.closeKeys();
       return this.game.pause();
+    }
+    if (this.act) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.codes.add(e.code);
+      if (e.repeat) return;
+      const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+      if (n) this.act.scene.choose(Number(n[1]) - 1);
+      else this.act.scene.key(e.code);
+      return;
+    }
+    if (this.calling && (e.code === 'KeyY' || e.code === 'KeyN')) {
+      e.preventDefault();
+      return this.answer(e.code === 'KeyY');
     }
     const a = spaceAction(e.code), y = this.game.voyage();
     if (!a) return;
@@ -280,6 +400,7 @@ export class SpaceGame {
 
   private frame(dt: number): void {
     const y = this.game.voyage(), cargo = this.game.cargo(), s = this.game.shuttle();
+    if (this.act) return this.playing(dt, y);
     this.view.setShuttle(s.id, s.parts, !s.wrecked);
     this.view.aboard = this.game.shuttles?.() ?? 0;
     if (this.flying && !this.paused) this.step(dt, y);
@@ -314,6 +435,11 @@ export class SpaceGame {
     k.up = on('up') - on('down');
     k.back = !!on('back');
     const e = y.step(dt, this.auto ? this.auto.look(y) : k);
+    if (y.mode === 'fly') {
+      const call = this.game.radio?.(dt) ?? null;
+      this.calling = !!call;
+      this.radio.show(call);
+    } else if (this.calling) this.answer(false);
     // There: going into orbit or docking plays by itself.
     if (y.mode !== 'fly') this.fliesItself(null);
     else if (this.auto && y.fuel <= 0) {
@@ -334,6 +460,7 @@ export class SpaceGame {
     if (!e) return;
     if (e.kind === 'flipped') return this.cockpit.tell('Tail-first: hold W to brake', 4);
     if (e.kind === 'fast') this.cockpit.tell(`Too fast for ${e.at.R ? 'orbit' : 'the dock'}: get under ${Math.round(e.at.capV * 1000)} m/s`, 2.5);
+    else if (e.kind === 'met') this.game.met?.(e.at);
     else if (e.kind === 'slow') this.cockpit.tell('Back to normal time', 2.5);
     else {
       this.stop();

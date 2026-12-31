@@ -23,6 +23,8 @@ export type Thing =
   | { kind: 'gate' }
   /** In the trading post: a place of the board of work, or one for work you have taken on (contracts design). */
   | { kind: 'card'; slot: number } | { kind: 'job'; n: number }
+  /** Beside its door: special work to take, and yours (special contracts design). */
+  | { kind: 'special'; slot: number } | { kind: 'duty'; n: number }
   /** A seat of the flight simulator: to fly the lander in, or her (simulator design). */
   | { kind: 'seat'; ship: 'lander' | 'her' }
   /** The door of the shuttle that flies, the way out on foot (station design). */

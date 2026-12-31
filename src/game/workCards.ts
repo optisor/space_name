@@ -1,6 +1,7 @@
 import type { ItemId } from '../data/items';
 import { PLANET_TYPES, type PlanetTypeId } from '../data/planetTypes';
-import { STATION_ID, bodyOf, makeBodies } from '../space/system';
+import { TUNING } from '../data/tuning';
+import { STATION_ID, bodyOf, isRock, makeBodies } from '../space/system';
 import { hasPlace, itemOf, jobName, thingName, timeText, workName, type Job, type Offer, type Thing, type Work, type WorkDesk } from './contracts';
 import type { BlockIcons, BuildIcons, Icons, OreIcons } from './itemIcons';
 import { credits } from './trade';
@@ -23,7 +24,7 @@ export function workPicture(w: Work, p: WorkPictures): string {
 export const thingPicture = (t: Thing, p: WorkPictures): string => (t.kind === 'machine' ? p.builds[t.id] : t.kind === 'item' ? p.items[t.id as ItemId] : '');
 
 const bodies = makeBodies();
-export const worldName = (id: string): string => bodyOf(bodies, id === STATION_ID ? null : id)?.name ?? id;
+export const worldName = (id: string): string => (isRock(id) ? 'The asteroid' : null) ?? bodyOf(bodies, id === STATION_ID ? null : id)?.name ?? id;
 /** As one says it: "the calm moon", but "Storm world 8". */
 export const theWorld = (id: string): string => {
   const n = worldName(id);
@@ -53,18 +54,24 @@ function image(src: string): Promise<HTMLImageElement | null> {
   return p;
 }
 
+/** Whether a card was hung at the tick of the board it is now: a number of its id says when. */
+export const hungNow = (id: string, clock: number): boolean => {
+  const t = Number(id.split('-')[1]);
+  return t > 0 && t === Math.floor(clock / TUNING.contracts.turn);
+};
+
 /** The last drawing asked of each canvas: one whose pictures load late never covers a newer one. */
 const latest = new WeakMap<HTMLCanvasElement, CardFace>();
 
 /** Draws a card: the thing large, then how much, the pay, the time and the stars. Not where: that is no matter of who asks. */
-export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPictures): Promise<void> {
+export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPictures): Promise<boolean> {
   latest.set(c, f);
   const o = f.kind === 'offer' ? f.offer : f.job, [pic, prize] = await Promise.all([image(workPicture(o.work, pics)), image(o.thing ? thingPicture(o.thing, pics) : '')]);
-  if (latest.get(c) !== f) return;
+  if (latest.get(c) !== f) return false;
   const g = c.getContext('2d'), { w, h } = CARD_PX;
   c.width = w;
   c.height = h;
-  if (!g) return;
+  if (!g) return false;
   const ready = f.kind === 'job' && !f.missing, late = f.kind === 'job' && f.left < 0, shut = f.kind === 'offer' && f.why !== null;
   const text = (s: string, x: number, y: number, size: number, colour: string, align: CanvasTextAlign = 'center', weight = 700, wide = w - 30) => {
     g.font = `${weight} ${size}px 'Work Sans', system-ui, sans-serif`;
@@ -105,6 +112,7 @@ export async function drawCard(c: HTMLCanvasElement, f: CardFace, pics: WorkPict
     text(ready ? 'Hand it over' : f.missing!, w / 2, 412, 26, ready ? '#8df0ae' : '#cdd5e4', 'center', 600);
     text(late ? 'Late: the pay falls' : `${timeText(f.left)} left`, w / 2, 448, 26, late ? '#ffb06a' : '#a9b0c2', 'center', 600);
   }
+  return true;
 }
 
 /** Work of yours as the screens aboard her and at the station show it. */

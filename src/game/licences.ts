@@ -1,4 +1,5 @@
 import { HULL_IDS, HULLS, SHIP_IDS, SHIPS, type HullId, type ShipId } from '../data/ships';
+import { timeText } from './contracts';
 import type { Fleet } from './fleet';
 import type { Memory } from './memory';
 
@@ -9,6 +10,13 @@ export const isShuttle = (id: Craft): id is ShipId => Object.hasOwn(SHIPS, id);
 export const craftName = (id: Craft): string => (isShuttle(id) ? SHIPS[id].name : HULLS[id].name);
 /** What the pilot of a ship must know, in a line; empty for the first shuttle and the first mothership. */
 export const habitLine = (id: Craft): string => (isShuttle(id) ? SHIPS[id].habit.line : HULLS[id].habit.line);
+
+/** Until when the station watch keeps a licence (special contracts design): it comes back by itself. */
+export const keptFact = (id: Craft): string => `kept.${id}`;
+/** Gives back every licence the watch keeps. */
+export function giveBack(m: Memory, clock: number): void {
+  for (const id of CRAFT) if (m.get(keptFact(id))) m.set(keptFact(id), 0, clock);
+}
 
 /** The names under which the journey remembers a licence, and that its lesson is passed. Those of the council, for ores, are others. */
 export const licenceFact = (id: Craft): string => `fly.${id}`;
@@ -23,18 +31,31 @@ export const NO_LICENCE = 'Earn her licence in the simulator';
 
 /** Which licences you have (ship looks design, "The licences"): yours, whoever of the crew you play as, and for good. */
 export class Licences {
-  constructor(private readonly memory: () => Pick<Memory, 'get'>) {}
+  /** `clock`: the journey's; without it none is ever kept from you. */
+  constructor(private readonly memory: () => Pick<Memory, 'get'>, private readonly clock: () => number = () => Infinity) {}
 
   has(id: Craft): boolean {
-    return this.memory().get(licenceFact(id)) > 0;
+    return this.memory().get(licenceFact(id)) > 0 && !this.kept(id);
+  }
+  /** s the station watch still keeps it. */
+  kept(id: Craft): number {
+    return Math.max(0, this.memory().get(keptFact(id)) - this.clock());
+  }
+  /** Why she cannot be flown, or null. */
+  why(id: Craft): string | null {
+    return this.has(id) ? null : this.kept(id) ? `The station watch keeps this licence for ${timeText(this.kept(id))}` : NO_LICENCE;
+  }
+  /** What has to come first, said of a flight that waits. */
+  first(id: Craft): string {
+    return this.kept(id) ? `The watch keeps your ${craftName(id)} licence for ${timeText(this.kept(id))}` : licenceFirst(id);
   }
   /** Her lesson is passed: the exam is open. */
   taught(id: Craft): boolean {
-    return this.has(id) || this.memory().get(lessonFact(id)) > 0;
+    return this.memory().get(licenceFact(id)) > 0 || this.memory().get(lessonFact(id)) > 0;
   }
   /** Why none of these can be had: the first of them without a licence; or null. */
   refusal(...ids: readonly Craft[]): string | null {
-    return ids.some((id) => !this.has(id)) ? NO_LICENCE : null;
+    return ids.map((id) => this.why(id)).find((w) => w !== null) ?? null;
   }
   /** The first ship of the next flight you may not fly yet: the shuttles first; or null. */
   missing(hull: HullId, fleet: Pick<Fleet, 'whole'>): Craft | null {

@@ -1,0 +1,254 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Contracts that are not mining</title><style>
+:root{--bg:#0d1117;--panel:#151b24;--ink:#e6edf3;--dim:#8b97a6;--line:#263040;--cy:#7ff3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",sans-serif}
+header{padding:28px 36px 8px}h1{margin:0 0 4px;font-size:24px}header p{margin:0;color:var(--dim);max-width:1100px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:22px;padding:20px 36px 90px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.wide{grid-column:1/-1}
+.step h2{margin:0;padding:12px 16px 4px;font-size:17px}.step h2 b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2b3a52;margin-right:8px;font-size:14px}
+.step>p{margin:0;padding:0 16px 14px;color:var(--dim)}
+.stage{position:relative;height:320px}.step.wide .stage{height:430px}.stage canvas,.mini canvas{position:absolute;inset:0;width:100%;height:100%}
+.try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:var(--cy);border-radius:10px;padding:2px 9px;vertical-align:middle}
+.opts{display:grid;gap:14px;padding:0 16px 16px}.opt{background:#0f141c;border:1px solid var(--line);border-radius:10px;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+.opt:hover{border-color:#7ff3ff88}.opt.on{border-color:var(--cy);box-shadow:0 0 0 2px #7ff3ff66}.opt h3{margin:0;padding:10px 80px 4px 12px;font-size:15px}.opt p{margin:0;padding:6px 12px 12px;color:var(--dim);font-size:13.5px}
+.opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:var(--cy);border-radius:10px;padding:1px 8px;font:700 12px system-ui}.opt.on .tick{display:block}
+.mini{position:relative;height:190px}.q.done h2 b{background:#1f7a4a}
+textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}
+button{font:600 15px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:10px 22px;cursor:pointer}button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px;align-items:center}.bar button{font-size:13px;padding:6px 12px;background:#243246}.bar button.on{background:#2f6f8f}.bar label{color:var(--dim);font-size:13px;display:flex;gap:8px;align-items:center}
+.bar input[type=range]{width:260px}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:var(--cy)}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+
+.stage img,.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.mini svg{position:absolute;inset:0;width:100%;height:100%}.mini{overflow:hidden}
+.two{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:3px}.two img{position:static;min-width:0;height:190px}
+.step.live{overflow:visible}.stage.simhost{height:auto}.step.wide .stage.simhost{height:auto}.step.wide .stage.simst{height:460px}.simst canvas{outline:none;cursor:pointer}.simst canvas:focus{box-shadow:0 0 0 2px var(--cy) inset}
+.stage.simst{height:520px}.stage.simst canvas{outline:none}.inst div{min-width:150px}
+.two3{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:0 12px 12px}.two3 svg{width:100%;height:100%}
+.step:not(.live) .stage:has(.two3){height:240px}
+
+.mini{height:auto}.mini img{position:static;display:block;width:100%;height:auto}.mini img+img{margin-top:4px}.stage img{object-fit:cover}@media(max-width:1000px){.opts{grid-template-columns:1fr!important}}
+.stage,.step.wide .stage{height:auto;aspect-ratio:16/9}.mini{height:auto;aspect-ratio:16/9}.play button{padding:8px 14px}
+@media(max-width:1000px){main{grid-template-columns:1fr;padding:16px}}
+.step .try{margin-left:10px;font-size:12px;font-weight:600;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:2px 9px;vertical-align:middle}
+.click{cursor:pointer}.sc-slot.click:hover,.ck-scr.click:hover,.sc-note.click:hover{border-color:#7ff3ff}
+.sc-slot.bad{border-color:#ff5a4f;box-shadow:0 0 10px #ff5a4f88}.ck-scr.nope{border-color:#ff5a4f}
+.cs-line.done b{color:#4fd27a}
+.play{position:absolute;left:24px;bottom:22px;display:flex;gap:8px}.play button,.sendbox button{font:600 13px system-ui;background:#1f7a4a;color:#e9fff0;border:0;border-radius:6px;padding:6px 14px;cursor:pointer}.play button+button{background:#2b3442}
+.step.q,.step.sendbox{display:block}.q .opt h3{padding-right:76px}.q .opt{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}.q .opt:hover{border-color:#7ff3ff88}
+.q .opt.on{border-color:#7ff3ff;box-shadow:0 0 0 2px #7ff3ff66}.q .opt .tick{display:none;position:absolute;right:10px;top:8px;color:#0d1117;background:#7ff3ff;border-radius:10px;padding:1px 8px;font:700 12px system-ui}.q .opt.on .tick{display:block}
+.q.done h2 b{background:#1f7a4a}
+.q textarea,.sendbox textarea{display:block;width:calc(100% - 32px);margin:0 16px 16px;min-height:38px;background:#0b0f16;color:#e6edf3;border:1px solid #263040;border-radius:8px;padding:8px;font:14px system-ui;resize:vertical}
+.sendbox .sum{font-weight:600;color:#e6edf3}.sendbox .row{display:flex;align-items:center;gap:14px;padding:0 16px 18px}.sendbox button{padding:10px 22px;font-size:15px}.sendbox button:disabled{background:#2b3442;color:#8b97a6;cursor:default}
+.st.ok{color:#4fd27a}.st.warn{color:#ffd27a}
+.sticky{position:fixed;right:18px;bottom:18px;background:#151b24ee;border:1px solid #263040;border-radius:10px;padding:8px 12px;font:600 14px system-ui;color:#e6edf3;display:flex;gap:12px;align-items:center;z-index:9}.sticky a{color:#7ff3ff}.sticky em{color:#8b97a6;font-style:normal;font-weight:400}
+</style></head><body><header><h1>Contracts that are not mining</h1><p>First the new kinds of work; the two marked "try it" can be played. Then twelve questions. Pick one answer for each and press Send my answers at the bottom.</p></header><main></main><script>
+// All scenes are drawn on 640 x 360.
+const TAU = Math.PI * 2;
+const rnd = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
+const poly = (g, p, c, s) => { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); if (c) { g.fillStyle = c; g.fill(); } if (s) { g.strokeStyle = s; g.stroke(); } };
+const box = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const disc = (g, x, y, r, c) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = c; g.fill(); };
+const glow = (g, x, y, r, c) => { const k = g.createRadialGradient(x, y, 0, x, y, r); k.addColorStop(0, c); k.addColorStop(1, 'transparent'); g.fillStyle = k; g.fillRect(x - r, y - r, r * 2, r * 2); };
+const line = (g, p, c, w = 1) => { g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.strokeStyle = c; g.lineWidth = w; g.stroke(); };
+const text = (g, s, x, y, c = '#e6edf3', size = 14, al = 'left') => { g.fillStyle = c; g.font = `600 ${size}px system-ui`; g.textAlign = al; g.fillText(s, x, y); };
+function chip(g, s, x, y, c = '#7ff3ff') { g.font = '600 14px system-ui'; const w = g.measureText(s).width + 20; g.fillStyle = '#0d1117d8'; g.beginPath(); g.roundRect(x, y, w, 26, 7); g.fill(); g.strokeStyle = c + '88'; g.lineWidth = 1; g.stroke(); text(g, s, x + 10, y + 18, c); return w; }
+function space(g, t = 0) { box(g, 0, 0, 640, 360, '#070a12'); for (let i = 0; i < 110; i++) { g.globalAlpha = 0.3 + 0.7 * rnd(i + 300); box(g, (rnd(i) * 640 + t * 2) % 640, rnd(i + 99) * 360, 1.6, 1.6, '#dfe9ff'); } g.globalAlpha = 1; }
+function world(g, x, y, r, a, b) { disc(g, x, y, r, a); g.save(); g.beginPath(); g.arc(x, y, r, 0, TAU); g.clip(); disc(g, x + r * 0.5, y + r * 0.35, r * 1.1, b); g.restore(); }
+function ground(g, y, a, b, seed = 0) { const p = [[0, 360]]; for (let i = 0; i <= 16; i++) p.push([i * 40, y + (rnd(i + seed) - 0.5) * 26]); p.push([640, 360]); poly(g, p, a); for (let i = 0; i < 16; i++) { const x = rnd(i + seed + 40) * 620, h = 5 + rnd(i + 7) * 9, yy = y + 30 + rnd(i + seed + 70) * 90; poly(g, [[x, yy], [x + h, yy - h], [x + h * 2.2, yy]], b); } }
+function person(g, x, y, s = 1, c = '#e8eef5', v = '#ffb347', a = 0) {
+  g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);
+  box(g, -9, -20, 7, 20, '#8894a3'); box(g, 2, -20, 7, 20, '#aab5c2'); box(g, -13, -47, 26, 29, c); box(g, -19, -45, 6, 22, '#aab5c2'); box(g, 13, -45, 6, 22, c); box(g, -8, -40, 12, 7, '#d3563d');
+  disc(g, 0, -56, 11, c); g.beginPath(); g.ellipse(3, -56, 7, 6, 0, 0, TAU); g.fillStyle = v; g.fill(); g.restore();
+}
+function ship(g, x, y, s = 1, a = 0, c = '#cfd8e3', dead = false) {
+  g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);
+  box(g, -90, -6, 180, 12, '#5a6675'); poly(g, [[88, -18], [122, -9], [122, 9], [88, 18]], c); poly(g, [[108, -8], [121, -5], [121, 3], [108, 3]], dead ? '#14202b' : '#7ff3ff');
+  for (let i = 0; i < 4; i++) { poly(g, [[-60 + i * 36, -20], [-32 + i * 36, -20], [-28 + i * 36, 0], [-32 + i * 36, 20], [-60 + i * 36, 20], [-64 + i * 36, 0]], i % 2 ? '#98a4b3' : c); box(g, -64 + i * 36, 0, 36, 20, '#00000033'); }
+  poly(g, [[-90, -14], [-112, -22], [-112, 22], [-90, 14]], '#465261'); g.restore();
+}
+function lander(g, x, y, s = 1, a = 0, fire = 0) {
+  g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);
+  if (fire) { glow(g, 0, 42, 40, '#ffb34788'); poly(g, [[-9, 24], [9, 24], [0, 24 + 34 * fire]], '#ffe0a0'); }
+  line(g, [[-20, 12], [-38, 38]], '#8894a3', 4); line(g, [[20, 12], [38, 38]], '#8894a3', 4); box(g, -46, 36, 16, 4, '#aab5c2'); box(g, 30, 36, 16, 4, '#aab5c2');
+  poly(g, [[-28, 18], [28, 18], [30, -4], [18, -30], [-18, -30], [-30, -4]], '#e2e8ef'); poly(g, [[4, 18], [28, 18], [30, -4], [18, -30], [4, -30]], '#a9b4c1'); poly(g, [[-15, -25], [15, -25], [20, -9], [-20, -9]], '#173447'); box(g, -30, 4, 60, 5, '#e08a3c'); box(g, -10, 18, 20, 7, '#465261'); g.restore();
+}
+function rock(g, x, y, r, a = 0, crack = 0) {
+  g.save(); g.translate(x, y); g.rotate(a); const p = []; for (let i = 0; i < 13; i++) { const q = i / 13 * TAU, k = r * (0.82 + rnd(i + 5) * 0.3); p.push([Math.cos(q) * k, Math.sin(q) * k]); }
+  poly(g, p, '#7c7168'); p.forEach((v, i) => { const n = p[(i + 1) % 13]; poly(g, [v, n, [0, 0]], `rgba(${i % 2 ? '0,0,0' : '255,235,210'},${0.05 + rnd(i) * 0.16})`); });
+  if (crack) { line(g, [[-r * .8, -r * .2], [-r * .2, 0], [r * .1, r * .3], [r * .7, r * .5]], '#ffb347', 3); line(g, [[-r * .2, 0], [r * .1, -r * .7]], '#ffb347', 3); } g.restore();
+}
+function station(g, x, y, s = 1, t = 0, hurt = 0) { g.save(); g.translate(x, y); g.scale(s, s); g.lineWidth = 15; g.strokeStyle = '#9aa7b6'; g.beginPath(); g.ellipse(0, 0, 92, 34, -.15, 0, TAU); g.stroke(); g.lineWidth = 4; g.strokeStyle = '#ffd27a'; g.setLineDash([5, 9]); g.lineDashOffset = -t * 6; g.beginPath(); g.ellipse(0, 0, 92, 34, -.15, 0, TAU); g.stroke(); g.setLineDash([]); line(g, [[-84, 12], [84, -12]], '#7d8998', 6); box(g, -13, -44, 26, 88, '#cfd8e3'); box(g, 1, -44, 12, 88, '#8f9cab'); if (hurt) { disc(g, 74, 12, 17, '#070a12'); glow(g, 74, 12, 44, '#ff6a3dcc'); } g.restore(); }
+function face(g, x, y, s, skin, hair, mood = 0, look = 0) {
+  g.save(); g.translate(x, y); g.scale(s, s); box(g, -9, 20, 18, 16, skin); poly(g, [[-36, 62], [-28, 36], [28, 36], [36, 62]], '#3f5a78'); g.beginPath(); g.roundRect(-20, -24, 40, 50, 15); g.fillStyle = skin; g.fill(); poly(g, [[-22, -4], [-23, -25], [-8, -34], [14, -33], [23, -21], [22, -4], [16, -16], [-15, -16]], hair);
+  box(g, -11 + look, -5, 5, 6, '#1c232c'); box(g, 6 + look, -5, 5, 6, '#1c232c'); g.strokeStyle = '#5b2a22'; g.lineWidth = 3; g.beginPath(); if (mood > 0) g.arc(0, 8, 8, .2, 2.9); else if (mood < 0) g.arc(0, 20, 8, 3.5, 5.9); else { g.moveTo(-6, 13); g.lineTo(6, 13); } g.stroke(); g.restore();
+}
+function gauge(g, x, y, w, f, c, label) { text(g, label, x, y - 6, '#a9b6c5', 13); box(g, x, y, w, 9, '#263040'); box(g, x, y, w * Math.max(0, Math.min(1, f)), 9, c); }
+function hall(g, dark, t, live = 0) {
+  box(g, 0, 0, 640, 360, dark ? '#05080c' : '#27313d'); const wall = (a, b) => (dark ? a : b);
+  for (let i = 0; i < 5; i++) { const k = 1 - i * .17, x = 320 * (1 - k), y = 180 * (1 - k), n = k - .17, x2 = 320 * (1 - n), y2 = 180 * (1 - n); poly(g, [[x, y], [640 - x, y], [640 - x2, y2], [x2, y2]], wall('#0c1319', '#46535f')); poly(g, [[x, 360 - y], [640 - x, 360 - y], [640 - x2, 360 - y2], [x2, 360 - y2]], wall('#0a1015', '#34404b')); poly(g, [[x, y], [x2, y2], [x2, 360 - y2], [x, 360 - y]], wall('#101920', '#5b6977')); poly(g, [[640 - x, y], [640 - x2, y2], [640 - x2, 360 - y2], [640 - x, 360 - y]], wall('#0d151b', '#50606d')); if (!dark || i < live) { box(g, 320 - 50 * k, y + 6 * k, 100 * k, 6 * k, '#eaf6ff'); glow(g, 320, y + 10, 110 * k, '#bfe6ff55'); } line(g, [[x, y], [640 - x, y], [640 - x, 360 - y], [x, 360 - y], [x, y]], wall('#1b2833', '#73828f'), 3); }
+  box(g, 272, 153, 96, 54, wall('#0a0f14', '#1b242d'));
+}
+const beam = (g, x, y) => { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y, 170, '#d8ecff55'); glow(g, x, y, 80, '#d8ecff44'); g.restore(); };
+const floaty = (g, t, n = 8) => { for (let i = 0; i < n; i++) { g.save(); g.translate(80 + rnd(i) * 480 + Math.sin(t * .4 + i) * 12, 70 + rnd(i + 9) * 220 + Math.cos(t * .5 + i * 2) * 9); g.rotate(t * .3 + i); box(g, -7, -5, 14 * (0.5 + rnd(i + 3)), 10, ['#8894a3', '#d3563d', '#e8eef5', '#e0b13c'][i % 4]); g.restore(); } };
+function tower(g, x, y, s, lit = 1, k = 0) { box(g, x, y - 46 * s, 54 * s, 46 * s, ['#a8654a', '#8d98a5', '#b98a5c'][k % 3]); box(g, x + 34 * s, y - 46 * s, 20 * s, 46 * s, '#00000033'); if (lit) for (let i = 0; i < 4; i++) box(g, x + (7 + (i % 2) * 18) * s, y - (37 - (i >> 1) * 19) * s, 9 * s, 9 * s, '#ffe2a0'); }
+function solar(g, x, y, s = 1) { line(g, [[x, y], [x, y - 24 * s]], '#8894a3', 3); poly(g, [[x - 22 * s, y - 16 * s], [x + 10 * s, y - 38 * s], [x + 28 * s, y - 32 * s], [x - 4 * s, y - 9 * s]], '#23508a', '#9cc4ee'); }
+function people(g, l) { l.forEach(([x, y, s, c]) => person(g, x, y, s, c)); }
+function reactor(g, x, y, t) { box(g, x, y - 66, 74, 66, '#a7b2be'); g.beginPath(); g.arc(x + 37, y - 66, 37, Math.PI, 0); g.fillStyle = '#c6d0da'; g.fill(); box(g, x + 44, y - 66, 30, 66, '#00000030'); for (let i = 0; i < 6; i++) box(g, x + 80 + i * 11, y - 52, 5, 52, i % 2 ? '#d3563d' : '#8d3b2c'); if (Math.sin(t * 5) > 0) { disc(g, x + 18, y - 48, 6, '#ff5a4f'); glow(g, x + 18, y - 48, 40, '#ff5a4f99'); } }
+const S = {
+  board(g, t) {
+    box(g, 0, 0, 640, 360, '#1a222c'); box(g, 24, 20, 592, 318, '#3a2e25');
+    const c = [['Rescue service', '#ff6a5a'], ['Scientists', '#7ff3ff'], ['The company', '#ffc04d'], ['No name', '#a98be8']];
+    c.forEach(([n, k], i) => { const x = 40 + i * 144; box(g, x, 40, 128, 278, '#e9e2d2'); box(g, x, 40, 128, 26, k); text(g, n, x + 64, 58, '#151b24', 13, 'center'); g.save(); g.beginPath(); g.rect(x + 8, 74, 112, 150); g.clip(); g.translate(x + 8, 74); box(g, 0, 0, 112, 150, '#070a12'); if (i === 0) ship(g, 56, 75, .42, t * .8, '#cfd8e3', true); if (i === 1) { g.scale(.42, .42); g.translate(-190, 0); hall(g, true, t); beam(g, 320, 180); } if (i === 2) rock(g, 56, 75, 42, t * .15); if (i === 3) { box(g, 22, 48, 68, 54, '#5b5145'); box(g, 22, 70, 68, 8, '#d3563d'); text(g, '?', 56, 96, '#fff', 20, 'center'); } g.restore(); [['Before the air ends', 'All the crew'], ['No time limit', 'Her recorder'], ['6 h', 'Break it up'], ['3 h', "Don't open it"]][i].forEach((s, j) => text(g, s, x + 64, 246 + j * 20, '#2b2118', 12.5, 'center')); text(g, ['2,400 cr', '3,800 cr', '9,000 cr', '6,500 cr'][i], x + 64, 304, '#17663b', 18, 'center'); });
+  },
+  spin(g, t) { space(g, t); world(g, 560, 420, 200, '#5d7ea6', '#0c1626'); ship(g, 260, 170, 1.35, t * .5, '#cfd8e3', true); for (let i = 0; i < 9; i++) { const k = (t * .3 + i / 9) % 1; g.globalAlpha = 1 - k; disc(g, 260 + Math.cos(t * .5 + 2) * (40 + k * 110), 170 + Math.sin(t * .5 + 2) * (40 + k * 110), 2 + k * 5, '#dff2ff'); } g.globalAlpha = 1; lander(g, 520, 130, .8, -1.2, .4); chip(g, 'Air aboard: 11 min', 20, 20, '#ff8a7a'); chip(g, '4 people alive', 20, 52); },
+  rescueRope(g, t) { space(g, t); ship(g, 390, 180, 1.4, Math.sin(t * .4) * .12, '#cfd8e3', true); lander(g, 80, 190, .9, 1.2); const x = 215 + Math.sin(t * .5) * 25; line(g, [[112, 180], [160, 205], [x, 192]], '#ffd27a', 2); person(g, x, 210, 1, '#e8eef5', '#ffb347', .9 + Math.sin(t) * .1); chip(g, 'On the rope: 38 m', 20, 20); },
+  dockRing(g, t) { space(g, t); ship(g, 330, 185, 2, .02, '#cfd8e3', true); lander(g, 330, 95 - Math.abs(Math.sin(t * .5)) * 24, .95, Math.PI * 0); line(g, [[306, 143], [354, 143]], '#4fd27a', 6); chip(g, 'Spin matched', 20, 20, '#4fd27a'); },
+  asteroid(g, t) { space(g, t); station(g, 545, 90, .65, t); rock(g, 210, 205, 128, t * .04); line(g, [[340, 170], [380, 154], [420, 138], [450, 126]], '#ff6a5a', 2); poly(g, [[462, 121], [446, 118], [451, 132]], '#ff6a5a'); g.fillStyle = '#090807'; g.fillRect(200, 76, 20, 128); glow(g, 210, 206, 46, '#ffb347cc'); disc(g, 210, 206, 9, '#ff6a3d'); lander(g, 264, 56, .5); chip(g, 'Hits the station in 47 min', 20, 316, '#ff8a7a'); },
+  blast(g, t) { space(g, t); const k = (t * .25) % 1; glow(g, 300, 180, 200, `rgba(255,170,80,${1 - k})`); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU, d = 30 + k * 200; rock(g, 300 + Math.cos(a) * d, 180 + Math.sin(a) * d * .7, 26 - rnd(i) * 10, a + t * .5); } lander(g, 560, 70, .6, 1, 1); },
+  stHurt(g, t) { space(g, t); station(g, 320, 180, 2, t, 1); chip(g, 'Clinic shut: 6 h to mend', 20, 20, '#ff8a7a'); },
+  stSafe(g, t) { space(g, t); station(g, 420, 200, 1.5, t); rock(g, 90, 90, 40, t * .2); line(g, [[140, 82], [230, 58], [330, 50]], '#4fd27a', 3); ship(g, 165, 205, .55, -.5); chip(g, 'Someone else pushed it aside', 20, 316); },
+  stDead(g, t) { space(g, t); glow(g, 320, 180, 210, '#ff7a3daa'); for (let i = 0; i < 26; i++) { const a = rnd(i) * TAU, d = 30 + rnd(i + 8) * 150 + (t * 5) % 30; g.save(); g.translate(320 + Math.cos(a) * d, 180 + Math.sin(a) * d * .6); g.rotate(a + t * .3); box(g, -14, -5, 28 * rnd(i + 2) + 6, 10, i % 3 ? '#8f9cab' : '#465261'); g.restore(); } text(g, 'The journey is over', 320, 330, '#ff8a7a', 20, 'center'); },
+  storm(g, t) { box(g, 0, 0, 640, 360, '#3a2a26'); for (let i = 0; i < 40; i++) line(g, [[(rnd(i) * 800 + t * 260) % 760 - 60, rnd(i + 5) * 300], [(rnd(i) * 800 + t * 260) % 760, rnd(i + 5) * 300 - 8]], '#c98f6a55', 2); ground(g, 262, '#5b3d32', '#42291f', 3); reactor(g, 380, 268, t); person(g, 210, 292, 1.2); person(g, 555, 285, .9, '#ffc04d'); chip(g, 'Radiation: 4 min left here', 20, 20, '#ffc04d'); chip(g, 'Reactor shut down', 20, 52, '#ff8a7a'); },
+  derelict(g, t) { hall(g, true, t); floaty(g, t); beam(g, 320 + Math.sin(t * .5) * 130, 180 + Math.cos(t * .4) * 40); },
+  walkIn(g, t) { hall(g, true, t); beam(g, 340, 170); person(g, 320, 312, 2.1); chip(g, 'Magnet boots hold you to the floor', 20, 20); },
+  floatIn(g, t) { hall(g, true, t); floaty(g, t, 12); beam(g, 340, 160); person(g, 300 + Math.sin(t * .5) * 24, 220 + Math.cos(t * .6) * 12, 1.8, '#e8eef5', '#ffb347', 1.1); chip(g, 'You float and push off the walls', 20, 20); },
+  quiet(g, t) { hall(g, true, t, 1); floaty(g, t, 5); box(g, 120, 210, 130, 84, '#122a35'); box(g, 128, 218, 114, 62, '#0c4250'); text(g, 'LOG 114', 185, 240, '#7ff3ff', 14, 'center'); text(g, '"She lied to us"', 185, 262, '#bfe6ff', 13, 'center'); beam(g, 200, 220); },
+  hazard(g, t) { hall(g, true, t); for (let i = 0; i < 14; i++) { const a = i * .6, d = ((t * 50 + i * 21) % 70); line(g, [[470 + Math.cos(a) * d, 120 + Math.sin(a) * d], [470 + Math.cos(a) * (d + 9), 120 + Math.sin(a) * (d + 9)]], '#ffe08a', 2); } glow(g, 470, 120, 90, '#8fd0ff88'); for (let i = 0; i < 9; i++) { const k = (t * .5 + i / 9) % 1; glow(g, 150 + Math.sin(i * 4) * 22, 290 - k * 90, 40 * (1 - k) + 5, '#ff7a2daa'); } chip(g, 'Fire: shut the door or let the air out', 20, 20, '#ff8a7a'); },
+  alive(g, t) { hall(g, true, t); beam(g, 320, 190); for (let j = 0; j < 7; j++) { const p = []; for (let i = 0; i < 9; i++) p.push([320 + (j - 3) * 8 + Math.sin(t + j + i * .5) * i * 4 + (j - 3) * i * 7, 180 + i * 15 * (j % 2 ? 1 : -.6)]); line(g, p, '#6f4a78', 7 - j % 3); } disc(g, 320, 180, 28, '#4b3054'); disc(g, 312, 176, 5, '#d9ff7a'); disc(g, 330, 180, 5, '#d9ff7a'); chip(g, 'Something moved', 20, 20, '#d9ff7a'); },
+  signal(g, t) { box(g, 0, 0, 640, 360, '#0a0e18'); ['#7b6a5c', '#665548', '#514339', '#3e332c'].forEach((c, i) => { const p = [[0, 360]]; for (let k = 0; k <= 16; k++) p.push([k * 40, 80 + i * 62 + Math.sin(k * .6 + i) * 8]); p.push([640, 360]); poly(g, p, c); }); g.fillStyle = '#0c0a09'; g.beginPath(); g.ellipse(390, 235, 120, 34, .1, 0, TAU); g.fill(); poly(g, [[180, 80], [200, 80], [214, 160], [300, 226], [288, 240], [192, 168]], '#0c0a09'); lander(g, 80, 58, .5); person(g, 260, 210, .6); for (let i = 0; i < 4; i++) { const k = (t * .3 + i / 4) % 1; g.globalAlpha = 1 - k; g.strokeStyle = '#7ff3ff'; g.lineWidth = 3; g.beginPath(); g.arc(470, 312, 10 + k * 130, 0, TAU); g.stroke(); } g.globalAlpha = 1; glow(g, 470, 312, 40, '#7ff3ff'); chip(g, 'Signal: 212 m down, 90 m east', 340, 20); },
+  oldBase(g, t) { box(g, 0, 0, 640, 360, '#120f0d'); ground(g, 280, '#2d241f', '#40342c', 8); tower(g, 200, 282, 2, 0, 1); tower(g, 330, 282, 1.6, 0, 2); line(g, [[450, 282], [450, 190]], '#8894a3', 4); if (Math.sin(t * 4) > 0) glow(g, 450, 190, 50, '#ff5a4f'); beam(g, 270, 220); person(g, 130, 306, 1.1); chip(g, 'People were here before', 20, 20); },
+  notHuman(g, t) { box(g, 0, 0, 640, 360, '#080b12'); ground(g, 290, '#1b2027', '#29323c', 8); for (let i = 0; i < 7; i++) { const x = 320 + (i - 3) * 52, h = 190 - Math.abs(i - 3) * 38; poly(g, [[x - 16, 292], [x + 16, 292], [x + 6, 292 - h], [x - 4, 284 - h]], '#26414a'); line(g, [[x, 280], [x + 1, 296 - h]], `rgba(127,243,255,${.5 + .5 * Math.sin(t * 2 - i)})`, 3); } person(g, 100, 312, 1); chip(g, 'Nobody made this', 20, 20); },
+  secret(g, t) { box(g, 0, 0, 640, 360, '#080b12'); glow(g, 320, 190, 170 + Math.sin(t) * 20, '#7ff3ff55'); text(g, '?', 320, 246, '#7ff3ff', 170, 'center'); person(g, 120, 330, 1.2); },
+  tourist(g, t) { box(g, 0, 0, 640, 360, '#0b1020'); glow(g, 430, 110, 150, '#ffdf9a'); disc(g, 430, 110, 45, '#05070d'); ground(g, 256, '#4e5665', '#373e4a', 12); lander(g, 120, 226, 1.1); person(g, 330, 290, 1.4, '#ff8f7a'); person(g, 390, 292, 1.3); chip(g, 'Eclipse: 3 min left', 20, 20); },
+  faceBox(g, t) { space(g, t); world(g, 320, 470, 260, '#a06a48', '#24150e'); lander(g, 300, 150, 1.2, Math.sin(t) * .16, .7); g.fillStyle = '#151b24'; g.beginPath(); g.roundRect(462, 170, 158, 168, 10); g.fill(); const m = Math.sin(t * .8); face(g, 541, 238, .95, '#d9a27c', '#4b3326', m > 0 ? 1 : -1, m * 2); gauge(g, 480, 318, 120, .55 + m * .3, m > 0 ? '#4fd27a' : '#ff8a5a', 'Comfort'); },
+  barOnly(g, t) { space(g, t); world(g, 320, 470, 260, '#a06a48', '#24150e'); lander(g, 300, 150, 1.2, Math.sin(t) * .16, .7); gauge(g, 460, 40, 150, .6 + Math.sin(t * .8) * .2, '#4fd27a', "Passenger's comfort"); },
+  test(g, t) { space(g, t); world(g, 100, 420, 200, '#7a8fae', '#101a2a'); g.save(); g.translate(330, 170); g.rotate(Math.sin(t * 3) * .05 - .15); poly(g, [[150, 0], [20, -34], [-110, -54], [-90, 0], [-110, 54], [20, 34]], '#e08a3c'); poly(g, [[150, 0], [20, 34], [-110, 54], [-90, 0]], '#a85f22'); poly(g, [[96, -8], [40, -22], [30, -4], [90, 0]], '#173447'); glow(g, -110, 26, 80, '#7ff3ffcc'); if (Math.sin(t * 7) > -.2) glow(g, -110, -26, 60, '#ff5a4fcc'); g.restore(); chip(g, 'Top engine: ?', 20, 20, '#ff8a7a'); chip(g, 'Bring her home in one piece', 20, 52); },
+  canyon(g, t, ghost = 1) { box(g, 0, 0, 640, 360, '#d59a68'); poly(g, [[0, 0], [210, 0], [240, 170], [180, 360], [0, 360]], '#8a4f34'); poly(g, [[0, 60], [130, 40], [170, 220], [100, 360], [0, 360]], '#6d3a26'); poly(g, [[640, 0], [430, 0], [400, 170], [470, 360], [640, 360]], '#7b452d'); poly(g, [[640, 80], [520, 60], [490, 220], [550, 360], [640, 360]], '#5e3120'); [[322, 128, 26], [335, 140, 66]].forEach(([x, y, r]) => { g.lineWidth = r / 9; g.strokeStyle = '#7ff3ff'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); }); lander(g, 300 + Math.sin(t) * 18, 265, 1.1, Math.sin(t) * .15, .8); if (ghost) { g.globalAlpha = .5; lander(g, 350 + Math.sin(t * .9 + 1) * 14, 158, .62, .1, .8); g.globalAlpha = 1; text(g, 'Juno', 350, 118, '#fff', 14, 'center'); } chip(g, ghost ? '1:42   Juno +0:03 ahead' : '1:42   Best: Juno 2:58', 20, 20); },
+  sealed(g, t) { box(g, 0, 0, 640, 360, '#171c24'); box(g, 0, 270, 640, 90, '#2a323d'); poly(g, [[210, 130], [390, 130], [430, 165], [250, 165]], '#7a6c58'); box(g, 250, 165, 180, 118, '#5b5145'); poly(g, [[210, 130], [250, 165], [250, 283], [210, 245]], '#453d34'); box(g, 250, 210, 180, 14, '#d3563d'); if (Math.sin(t * 2.4) > .3) { disc(g, 340, 186, 6, '#d9ff7a'); glow(g, 340, 186, 60, '#d9ff7a88'); } text(g, 'DO NOT OPEN', 340, 254, '#ffd27a', 16, 'center'); person(g, 120, 318, 1.6); chip(g, 'It just moved', 20, 20, '#d9ff7a'); },
+  caught(g, t, n = 1) { box(g, 0, 0, 640, 360, '#1c2430'); box(g, 0, 280, 640, 80, '#303b49'); glow(g, 60, 60, 170, `rgba(90,150,255,${.4 + .4 * Math.sin(t * 5)})`); person(g, 190, 320, 2, '#3f62a0', '#cfe2ff'); person(g, 330, 320, 1.8); box(g, 400, 262, 74, 56, '#5b5145'); box(g, 400, 282, 74, 8, '#d3563d'); chip(g, 'Box taken, fine 3,000 cr', 360, 40, '#ff8a7a'); if (n > 1) chip(g, 'Lander licence gone: 6 h', 360, 74, '#ff8a7a'); if (n > 2) chip(g, 'A smuggler clears your name', 360, 108, '#a98be8'); },
+  town(g, t, n = 7) { box(g, 0, 0, 640, 360, '#1a1c34'); world(g, 520, 70, 46, '#c88a5a', '#3b2a2a'); ground(g, 246, '#6d4635', '#523225', 20); for (let i = 0; i < n; i++) tower(g, 60 + i * 74, 268 + (i % 3) * 18, .9 + rnd(i) * .5, 1, i); for (let i = 0; i < Math.ceil(n / 2); i++) solar(g, 90 + i * 130, 336, 1.1); people(g, [[150, 330, .7, '#ff8f7a'], [260, 322, .7, '#7fc4ff'], [420, 332, .7, '#ffd27a']].slice(0, Math.ceil(n / 2.5))); chip(g, n < 3 ? 'People: 4' : `People: ${n * 8}`, 20, 20); },
+  townPlace(g, t) { S.town(g, t, 3); g.setLineDash([6, 5]); g.strokeStyle = '#7ff3ff'; g.lineWidth = 2; g.strokeRect(330, 218, 84, 66); g.setLineDash([]); chip(g, 'You place each building', 330, 180); person(g, 470, 330, 1.3); },
+  townHelp(g, t) { S.town(g, t, 5); box(g, 470, 236, 60, 40, '#a8654a'); line(g, [[462, 280], [462, 210], [540, 210], [540, 280]], '#ffd27a', 3); person(g, 500, 326, .9, '#ffd27a'); chip(g, 'They build. They need glass and water', 270, 20, '#ffd27a'); },
+  townSelf(g, t) { S.town(g, t, 1 + Math.floor((t * .8) % 8)); chip(g, 'Grows by itself', 460, 20); },
+  radio(g, t) { space(g, t); box(g, 0, 250, 640, 110, '#1c2530'); poly(g, [[0, 250], [640, 250], [590, 270], [50, 270]], '#31404f'); for (let i = 0; i < 6; i++) disc(g, 90 + i * 34, 305, 11, i % 2 ? '#2f6f8f' : '#465261'); ship(g, 150, 100, .3, t * .6, '#cfd8e3', true); g.fillStyle = '#0c1118'; g.beginPath(); g.roundRect(330, 60, 288, 150, 10); g.fill(); g.strokeStyle = '#ff6a5a'; g.lineWidth = 2; g.stroke(); face(g, 388, 128, .95, '#c98d68', '#2b2320', -1); text(g, '"Mayday! We are', 440, 104, '#e6edf3', 15); text(g, 'spinning, air is', 440, 124, '#e6edf3', 15); text(g, 'going fast..."', 440, 144, '#e6edf3', 15); chip(g, 'Y  Help', 440, 164, '#4fd27a'); chip(g, 'N  Fly on', 526, 164, '#ff8a7a'); },
+  barTalk(g, t) { box(g, 0, 0, 640, 360, '#2a1f22'); box(g, 0, 250, 640, 110, '#5a3b2b'); glow(g, 320, 40, 200, '#ffb34766'); face(g, 210, 160, 2, '#d9a27c', '#6a6a72', 0, Math.sin(t) * 2); chip(g, '"You fly well. I have something."', 320, 120, '#ffd27a'); chip(g, '"It is not for the board."', 320, 154, '#ffd27a'); },
+  trust(g, t, m = 1) { box(g, 0, 0, 640, 360, '#151b24'); const c = [['Rescue service', '#ff6a5a', .7], ['Scientists', '#7ff3ff', .45], ['The company', '#ffc04d', .6], ['Smugglers', '#a98be8', .25]]; if (m === 0) { text(g, 'Everyone', 320, 100, '#e6edf3', 22, 'center'); for (let i = 0; i < 5; i++) text(g, '★', 190 + i * 65, 200, i < 3 ? '#ffd27a' : '#3a4657', 56, 'center'); return; } c.forEach(([n, k, f], i) => { const y = 62 + i * 76; face(g, 66, y, .75, ['#c98d68', '#e5b894', '#a86f4d', '#d9a27c'][i], ['#2b2320', '#b06a35', '#1b1b22', '#6a6a72'][i], m === 2 && i === 2 ? -1 : 1); gauge(g, 130, y + 4, 330, m === 2 ? f + (i === 1 ? .15 : i === 2 ? -.25 : 0) * (0.5 + .5 * Math.sin(t)) : f, k, n); if (m === 2 && (i === 1 || i === 2)) text(g, i === 1 ? '▲ you helped' : '▼ angry', 480, y + 14, i === 1 ? '#4fd27a' : '#ff8a7a', 16); }); },
+  papers(g, t, n = 4) { box(g, 0, 0, 640, 360, '#3a2e25'); const cols = n > 5 ? 5 : n, rows = Math.ceil(n / cols), w = 96, h = 126, odd = n > 5 ? 7 : 1; for (let i = 0; i < n; i++) { const x = 320 + ((i % cols) - (cols - 1) / 2) * 120 - w / 2, y = 180 + (Math.floor(i / cols) - (rows - 1) / 2) * 150 - h / 2, k = i === odd; if (k) glow(g, x + w / 2, y + h / 2, 120, `rgba(255,106,90,${.5 + .3 * Math.sin(t * 3)})`); box(g, x, y, w, h, '#e9e2d2'); box(g, x, y, w, 16, k ? '#ff6a5a' : '#8d98a5'); if (k) text(g, '?!', x + w / 2, y + 88, '#d3402f', 54, 'center'); else { box(g, x + 12, y + 28, w - 24, 46, '#b9ae99'); box(g, x + 12, y + 86, w - 24, 6, '#b9ae99'); box(g, x + 12, y + 100, w - 44, 6, '#b9ae99'); } } },
+  twist(g, t) { box(g, 0, 0, 640, 360, '#14161f'); ground(g, 250, '#4e5665', '#373e4a', 30); poly(g, [[180, 262], [230, 170], [330, 180], [350, 262]], '#8f9cab'); poly(g, [[260, 262], [330, 180], [350, 262]], '#5a6675'); box(g, 238, 196, 26, 20, '#ffe2a0'); if (Math.sin(t * 4) > -.4) glow(g, 251, 206, 60, '#ffe2a0aa'); person(g, 470, 306, 1.5); chip(g, 'The paper said: nobody left alive', 20, 20); chip(g, 'Someone is knocking', 20, 52, '#ffd27a'); },
+};
+function animate(c, fn) { const g = c.getContext('2d'); let on = false; new IntersectionObserver((e) => { on = e[0].isIntersecting; if (on) requestAnimationFrame(f); }).observe(c); let last = 0; function f(ms) { if (!on) return; requestAnimationFrame(f); if (ms - last < 32 || document.hidden) return; last = ms; const w = c.clientWidth * devicePixelRatio | 0, h = c.clientHeight * devicePixelRatio | 0; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } g.setTransform(w / 640, 0, 0, h / 360, 0, 0); g.save(); g.beginPath(); g.rect(0, 0, 640, 360); g.clip(); fn(g, ms / 1000); g.restore(); } }
+const pic = (name, arg) => `<canvas data-s="${name}"${arg == null ? '' : ` data-a="${arg}"`}></canvas>`;
+
+const BOARD = 'contracts-2';
+const STEPS = [
+  { t: 'The board gets clients', p: 'Four kinds of people give out work, and each has a colour. Goods, building and rescue stay on the board beside the new work.', html: pic('board') },
+  { t: 'Dead ship, still spinning', p: 'Press Left and Right to match her spin. When the bar is green, hold it for 2 seconds to dock.', live: 'spin', html: '' },
+  { t: 'The derelict', p: 'Board a silent ship by the light of your helmet lamp. Bring the power back room by room and find out what happened.', html: pic('derelict') },
+  { t: 'Who gets her recorder?', p: 'Click one of them. The others will remember it.', live: 'recorder', html: '' },
+  { t: 'Break the asteroid', p: 'Land on it, dig to its heart and set the charges. Then get away before they blow.', html: pic('asteroid') },
+  { t: 'Reactor going bad', p: 'A base has shut down in a storm. You can stay near the reactor for only a few minutes. Restart it and bring the crew out.', html: pic('storm') },
+  { t: 'A signal from below', p: 'Something under the rock is transmitting. Your detector shows how far and which way. This becomes a long story in chapters.', html: pic('signal') },
+  { t: 'Passengers', p: 'A tourist wants to stand in an eclipse. A patient cannot take hard thrust. How you fly decides the pay.', html: pic('tourist') },
+  { t: 'Test pilot', p: 'Fly a new ship with a hidden fault. Find the fault, live with it and bring her back.', html: pic('test') },
+  { t: 'Canyon races', p: 'Fly through the gates against the station\'s pilots.', html: pic('canyon') },
+  { t: 'The sealed box', p: 'Great pay, no questions. Deliver it, open it or hand it to the station watch.', html: pic('sealed') },
+  { t: 'Not what the paper said', p: 'Some jobs change once you are there. The dead ship has someone alive in her, or somebody else got there first.', html: pic('twist') },
+  { t: 'Found a town', p: 'Choose the place and bring power, air and people. It stays on the world, grows, and gives out work of its own.', html: pic('town') },
+];
+const o = (t, d, s, a) => ({ t, d, html: pic(s, a) });
+const QUESTIONS = [
+  { q: 'How do clients remember you?', opts: [o('A: One set of stars', 'As now. Everybody shares the same opinion of you.', 'trust', 0), o('B: Trust for each client', 'Work for one raises only their trust. More trust opens their best jobs and gifts.', 'trust', 1), o('C: Trust, and grudges (my pick)', 'As B, but some jobs please one client and anger another. You cannot be friends with all of them.', 'trust', 2)] },
+  { q: 'Where does the special work come from?', opts: [o('A: Only the board', 'Everything hangs in the trading post.', 'board'), o('B: The board and people', 'Quiet jobs are offered to you in the bar, once somebody trusts you.', 'barTalk'), o('C: Also by radio, while you fly (my pick)', 'As B, and a call for help can reach you on the way. You help or you fly on.', 'radio')] },
+  { q: 'How often does a job turn out different from what the paper said?', opts: [o('A: Hardly ever', 'About one job in ten.', 'papers', 10), o('B: Now and then (my pick)', 'About one job in four, so you never quite trust the paper.', 'papers', 4), o('C: Often', 'About every second job.', 'papers', 2)] },
+  { q: 'The spinning ship: how do you get the people out?', opts: [o('A: Dock with her (my pick)', 'Match her spin with your ship, touch her ring and they climb over.', 'dockRing'), o('B: Go over on a rope', 'Stop beside her, step out into space and bring them back one by one.', 'rescueRope')] },
+  { q: 'The derelict: how do you move inside?', opts: [o('A: Walk in magnet boots', 'Moves as on the ground. Easy to learn.', 'walkIn'), o('B: Float (my pick)', 'No weight. You push off walls and drift through the doors, and loose things drift around you.', 'floatIn')] },
+  { q: 'The derelict: what is aboard?', opts: [o('A: Only the story', 'Logs, belongings and locked doors. Nothing hurts you but your own air.', 'quiet'), o('B: Dangers of a broken ship (my pick)', 'The story, with fire, sparks, leaks and doors that must be opened in the right order.', 'hazard'), o('C: Something alive', 'As B, and on some ships you are not alone.', 'alive')] },
+  { q: 'The asteroid: what if you fail?', opts: [o('A: Somebody else stops it', 'You lose trust and pay, and the station is safe.', 'stSafe'), o('B: The station is hit (my pick)', 'A room is wrecked and shut for hours. People are hurt, and everyone talks about it.', 'stHurt'), o('C: The station is gone', 'Your journey ends there.', 'stDead')] },
+  { q: 'The signal from below: what is sending it?', opts: [o('A: People who were here before', 'An old base nobody has on record.', 'oldBase'), o('B: Something not human', 'Very old, and still working.', 'notHuman'), o('C: Do not tell me (my pick)', 'I write it, and you find out by digging.', 'secret')] },
+  { q: 'Passengers: how do you know how they feel?', opts: [o('A: A comfort bar', 'Small and quiet.', 'barOnly'), o('B: Their face, live (my pick)', 'A small window shows them smile, go pale, or talk to you.', 'faceBox')] },
+  { q: 'Races: who are you racing?', opts: [o('A: The clock', 'You fly alone against their best times.', 'canyon', 0), o('B: The pilots, beside you (my pick)', 'You see them fly the course as pale ships. They cannot bump into you.', 'canyon', 1)] },
+  { q: 'The sealed box: what if the watch catches you?', opts: [o('A: The box and a fine', 'It costs money, and no more.', 'caught', 1), o('B: Also a licence, for some hours', 'You cannot fly that lander until it comes back.', 'caught', 2), o('C: As B, with a way out (my pick)', 'The smugglers can clear your name, for a favour you will owe them.', 'caught', 3)] },
+  { q: 'The town: who builds it?', opts: [o('A: You place everything', 'Every house and wire is yours to build.', 'townPlace'), o('B: You start it, they go on (my pick)', 'You build the first shelter, power and air. Then the settlers build by themselves from what you bring.', 'townHelp'), o('C: It grows by itself', 'You bring the people. The rest comes with time.', 'townSelf')] },
+];
+const LIVE = {
+  spin(st) {
+    st.innerHTML = '<canvas></canvas><div class="play"><button>◀ Left</button><button>Right ▶</button><button>Again</button></div>';
+    let a, b, wa, wb, hold, prev, state, air; const reset = () => { a = 0; b = 2; wa = .9; wb = 0; hold = 0; air = 60; state = ''; }; reset();
+    const push = (d) => { if (!state) wb = Math.max(-2, Math.min(2, wb + d * .1)); }, bt = st.querySelectorAll('button');
+    bt[0].onclick = () => push(-1); bt[1].onclick = () => push(1); bt[2].onclick = reset;
+    addEventListener('keydown', (e) => { if (e.target.tagName === 'TEXTAREA') return; const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key], r = st.getBoundingClientRect(); if (d && r.top < innerHeight && r.bottom > 0) { push(d); e.preventDefault(); } });
+    animate(st.querySelector('canvas'), (g, t) => {
+      const dt = Math.min(.05, t - (prev ?? t)); prev = t; a += wa * dt; b += wb * dt; const off = Math.abs(wa - wb), ok = off < .06;
+      if (!state) { hold = ok ? hold + dt : 0; if (wb) air -= dt; if (hold > 2) { state = 'in'; b = a; wb = wa; } else if (air <= 0) state = 'late'; }
+      space(g, 0); world(g, 600, 440, 200, '#5d7ea6', '#0c1626'); ship(g, 320, 170, 1.15, a, '#cfd8e3', true);
+      g.save(); g.translate(320, 170); g.rotate(b); lander(g, 0, state === 'in' ? -64 : -118, .75); g.restore();
+      chip(g, `Air aboard: ${Math.max(0, Math.ceil(air))} s`, 20, 20, air < 20 ? '#ff8a7a' : '#7ff3ff'); gauge(g, 470, 40, 150, 1 - off / 1.2, ok ? '#4fd27a' : '#ffb347', ok ? 'Matched: hold it' : 'Spin match');
+      if (state) text(g, state === 'in' ? 'Docked. Four people come aboard.' : 'Too late. Their air ran out.', 320, 300, state === 'in' ? '#4fd27a' : '#ff8a7a', 22, 'center');
+    });
+  },
+  recorder(st) {
+    st.innerHTML = '<canvas></canvas><div class="play"><button>The scientists</button><button>The company</button><button>Her captain\'s daughter</button></div>';
+    const C = [['Scientists', '#7ff3ff'], ['The company', '#ffc04d'], ["The captain's daughter", '#ff8f7a']], R = [[1, -1, 0, 'The truth comes out. The company shuts its best jobs to you.'], [-1, 1, -1, 'Best pay. The truth is buried, and two people know it.'], [0, -1, 1, 'No pay. One day she comes to you with something of his.']]; let k = -1; const v = [.5, .5, .5];
+    st.querySelectorAll('button').forEach((b, i) => { b.onclick = () => { k = i; }; });
+    animate(st.querySelector('canvas'), (g, t) => { box(g, 0, 0, 640, 360, '#151b24'); C.forEach(([n, c], i) => { const m = k < 0 ? 0 : R[k][i], x = 110 + i * 210; v[i] += (.5 + m * .32 - v[i]) * .08; face(g, x, 120, 1.25, ['#e5b894', '#a86f4d', '#d9a27c'][i], ['#b06a35', '#1b1b22', '#4b3326'][i], m); gauge(g, x - 75, 226, 150, v[i], m < 0 ? '#ff8a7a' : c, n); }); box(g, 296, 24, 48, 30, '#e08a3c'); box(g, 304, 32, 20, 14, '#1c232c'); text(g, k < 0 ? 'All three want what is on it.' : R[k][3], 320, 280, '#e6edf3', 16, 'center'); });
+  },
+};
+
+// Shared storyboard page code, inlined into each docs/storyboards/*.html by its build script.
+// Shared storyboard page: steps (with optional live screens), clickable questions, and a Send my answers bar.
+// Needs: STEPS, QUESTIONS, BOARD (the name answers are saved under), and optionally LIVE { key(stage) }.
+function buildBoard() {
+  const main = document.querySelector('main');
+  const draw = (el, fn, pad) => { const sc = new Scene(), ex = []; fn(sc, ex); sc.extras.push(...ex); requestAnimationFrame(() => drawScene(el, sc, pad)); };
+  STEPS.forEach((s, i) => {
+    const el = document.createElement('section'); el.className = 'step' + (s.live ? ' live' : '');
+    el.innerHTML = `<h2><b>${i + 1}</b>${s.t}${s.live ? '<span class="try">try it</span>' : ''}</h2><p>${s.p}</p><div class="stage">${s.html ?? '<canvas></canvas>'}</div>`;
+    main.appendChild(el);
+    if (s.scene) draw(el.querySelector('canvas'), s.scene, { padTop: 50, padBottom: 30 });
+    if (s.live && typeof LIVE !== 'undefined') LIVE[s.live](el.querySelector('.stage'));
+  });
+  const picks = {}, notes = {};
+  QUESTIONS.forEach((q, qi) => {
+    const el = document.createElement('section'); el.className = 'step wide q';
+    el.innerHTML = `<h2><b>${qi + 1}</b>${q.q}</h2><p>Click the one you want. Add a note if you like.</p><div class="opts" style="grid-template-columns:repeat(${q.opts.length},1fr)">${q.opts.map((o) => `<div class="opt" tabindex="0"><h3>${o.t}</h3><div class="mini">${o.html ?? '<canvas></canvas>'}</div><p>${o.d}</p><div class="tick">✓ chosen</div></div>`).join('')}</div><textarea placeholder="Note for this question (optional)"></textarea>`;
+    main.appendChild(el);
+    el.querySelectorAll('.opt').forEach((o, k) => {
+      if (q.opts[k].scene) draw(o.querySelector('canvas'), q.opts[k].scene, { padTop: 20, padBottom: 14 });
+      o.onclick = () => { picks[qi] = k; el.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('on', j === k)); el.classList.add('done'); bar(); };
+    });
+    el.querySelector('textarea').oninput = (e) => { notes[qi] = e.target.value; };
+  });
+  const send = document.createElement('section'); send.className = 'step wide sendbox';
+  send.innerHTML = `<h2><b>✉</b>Send my answers</h2><p class="sum"></p><textarea placeholder="Anything else? (optional)"></textarea><div class="row"><button disabled>Send my answers</button><span class="st"></span></div>`;
+  main.appendChild(send);
+  const sticky = document.createElement('div'); sticky.className = 'sticky'; document.body.appendChild(sticky);
+  const letter = (k) => String.fromCharCode(65 + k);
+  function bar() {
+    const n = Object.keys(picks).length, all = n === QUESTIONS.length;
+    const sum = QUESTIONS.map((q, i) => `${i + 1}${picks[i] != null ? letter(picks[i]) : '?'}`).join(', ');
+    send.querySelector('.sum').textContent = all ? `Your picks: ${sum}` : `Your picks so far: ${sum}. ${QUESTIONS.length - n} to go.`;
+    send.querySelector('button').disabled = !all;
+    sticky.innerHTML = `<span>${sum}</span>${all ? '<a href="#send">Send ↓</a>' : `<em>${QUESTIONS.length - n} to answer</em>`}`;
+    sticky.querySelector('a')?.addEventListener('click', (e) => { e.preventDefault(); send.scrollIntoView({ behavior: 'smooth' }); });
+  }
+  bar();
+  send.querySelector('button').onclick = async () => {
+    const st = send.querySelector('.st');
+    const body = { board: BOARD, answers: QUESTIONS.map((q, i) => ({ question: q.q, pick: letter(picks[i]), choice: q.opts[picks[i]].t, note: notes[i] ?? '' })), note: send.querySelector('textarea').value };
+    const text = body.answers.map((a, i) => `${i + 1}${a.pick}${a.note ? ` (${a.note})` : ''}`).join(', ') + (body.note ? `. ${body.note}` : '');
+    try {
+      const r = await fetch(`/answers/${BOARD}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      st.textContent = 'Sent. You can close this page.'; st.className = 'st ok';
+    } catch {
+      try { await navigator.clipboard.writeText(text); st.textContent = `Couldn't reach the storyboard server, so your answers are copied: paste them in chat. (${text})`; }
+      catch { st.textContent = `Couldn't send. Paste this in chat: ${text}`; }
+      st.className = 'st warn';
+    }
+  };
+  document.querySelectorAll('canvas[data-cube]').forEach((c) => cubeIcon(c, c.dataset.cube, 34));
+}
+
+buildBoard();
+document.querySelectorAll('canvas[data-s]').forEach((c)=>{const a=c.dataset.a==null?undefined:Number(c.dataset.a);animate(c,(g,t)=>S[c.dataset.s](g,t,a));});</script></body></html>

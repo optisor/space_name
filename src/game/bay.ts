@@ -22,7 +22,7 @@ import { buildLander, buildWreck, setLegs } from './landerModel';
 import { buildMule } from './muleModel';
 import { armOffer, herOffer, itemOffer, jetsOffer, machineOffer, muleOffer, partOffer, rebuildOffer, type Buyer, type Offer } from './shop';
 import { tradeIn } from './counter';
-import { habitLine, NO_LICENCE, type Craft } from './licences';
+import { habitLine, type Craft } from './licences';
 import type { FlightLine } from './office';
 import { credits } from './trade';
 import { STORE_ORES } from './oreNames';
@@ -34,7 +34,7 @@ import type { Kit } from '../people/kit';
 import { onKit } from '../people/kitNow';
 import { StationModel } from './stationModel';
 import { SimulatorRoom } from './simulatorRoom';
-import { BOARD, CARDS, cardSpot, DESK_AT, duskAt, frameAt, groundAt, headroom, nightAt, untilHour, HER_SPOTS, inRoom, PART_SPOTS, planStation, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone, arrowTurn, wayTo, type LeadTo } from './stationPlan';
+import { BOARD, CARDS, cardSpot, DESK_AT, duskAt, frameAt, groundAt, headroom, nightAt, untilHour, HER_SPOTS, inRoom, PART_SPOTS, planStation, SPECIAL_WALL, SPECIALS, specialSpot, ringFrame, stationHour, SURVEY_AT, walkIn, wrap, zoneAt, type Frame, type StationPlan, type Zone, arrowTurn, wayTo, type LeadTo } from './stationPlan';
 import { goodName, partsOf, thingName, timeText, workName, type WorkDesk } from './contracts';
 import type { FacePictures } from './faces';
 import { HOMES } from '../data/homes';
@@ -47,13 +47,17 @@ import { rentText } from './mothership';
 import { drawWall, type WallOf } from './roomWall';
 import type { Talk } from './talk';
 import { TalkPanel } from './talkPanel';
-import { CARD_PX, drawCard, payText, type CardFace, type WorkPictures } from './workCards';
+import { CLIENTS } from '../data/clients';
+import { SPECIAL } from '../data/special';
+import { drawSpecialCard, drawTrust, TRUST_PX, type SpecialDesk, type SpecialFace } from './specialCards';
+import { CARD_PX, drawCard, hungNow, payText, type CardFace, type WorkPictures } from './workCards';
 
 /** The lists one can open while standing in the station. */
 export type ListKind = 'all' | 'trade' | 'survey' | 'shelves' | 'stones' | 'books' | 'laws' | 'dealer' | 'office' | 'simLander' | 'simHer';
 
 /** What can be done with an opened card; each says what came of it. */
 export interface CardDeeds { take(): string; hand(): string; drop(): string }
+export interface SpecialDeeds { take(): string; collect(): string; drop(): string }
 
 export interface BayHost {
   /** What there is to do in the rooms. */
@@ -70,6 +74,10 @@ export interface BayHost {
   cargoKg(): number;
   /** The work there is for you, now. */
   work(): WorkDesk;
+  /** And the special work (special contracts design). */
+  special(): SpecialDesk;
+  /** A room that is shut, since something hit it, and s until it opens. */
+  shut(): { room: string; left: number } | null;
   pictures: WorkPictures;
   /** The journey's clock, s; and that so many seconds go by while you are here. */
   clock(): number;
@@ -122,6 +130,7 @@ export class Bay {
   onList: (what: ListKind) => void = () => {};
   /** A card of the board was opened; you are held until `resume`. */
   onWork: (f: CardFace, does: CardDeeds) => void = () => {};
+  onSpecial: (f: SpecialFace, does: SpecialDeeds) => void = () => {};
   /** Out by your ship's door. */
   onAway: () => void = () => {};
   readonly canvas: HTMLCanvasElement;
@@ -184,6 +193,9 @@ export class Bay {
   /** The cards on the board, each on a picture of its own; and the work they show. */
   private readonly cards = new Map<string, { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; canvas: HTMLCanvasElement; map: THREE.CanvasTexture }>();
   private work: WorkDesk;
+  private special: SpecialDesk;
+  private readonly trustAt = document.createElement('canvas');
+  private readonly trustMap = new THREE.CanvasTexture(this.trustAt);
   private readonly starsAt = document.createElement('canvas');
   private readonly starsMap = new THREE.CanvasTexture(this.starsAt);
   private bad = false;
@@ -196,6 +208,7 @@ export class Bay {
     this.crowd = new Crowd(this.station, 11);
     this.crowdModel = new CrowdModel(this.model.soft);
     this.work = host.work();
+    this.special = host.special();
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -778,6 +791,96 @@ export class Bay {
     this.starsAt.width = CARD_PX.w;
     this.starsAt.height = CARD_PX.h;
     hang('job', 3, this.starsMap);
+    this.hangSpecial(room, to, y, tall);
+  }
+
+  /** Special work beside the door (special contracts design), and how far each client trusts you. */
+  private hangSpecial(room: (typeof ROOMS)[number], to: THREE.Object3D, y: number, tall: number): void {
+    const B = BOARD, S = SPECIAL_WALL, wide = B.w * 2 + B.gap * 3;
+    const plane = (map: THREE.CanvasTexture, u: number, at: number, w: number, h: number) => {
+      const p = inRoom(room, u, S.v), m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }));
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 8;
+      m.position.set(p.x, at, p.z);
+      to.add(m);
+      return m;
+    };
+    for (const [kind, name, side, colour] of [['special', 'Special work', -1, 0x2f2740], ['duty', 'Yours', 1, 0x23423f]] as const) {
+      const p = inRoom(room, side * S.trust.u, S.v - 0.05);
+      this.box(wide, tall, 0.06, p.x, y, p.z, colour, {}, to);
+      this.sign(name, '', p.x, y + tall / 2 + 0.2, p.z + 0.02, 1.5, to);
+      for (let n = 0; n < SPECIALS[kind]; n++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = CARD_PX.w;
+        canvas.height = CARD_PX.h;
+        const map = new THREE.CanvasTexture(canvas), c = specialSpot(kind, n);
+        this.cards.set(`${kind}${n}`, { mesh: plane(map, c.u, c.y, B.w, B.h), canvas, map });
+      }
+    }
+    this.trustAt.width = TRUST_PX.w;
+    this.trustAt.height = TRUST_PX.h;
+    plane(this.trustMap, S.trust.u, S.trust.y, S.trust.w, S.trust.h);
+  }
+  private specialOf(t: Thing): SpecialFace | null {
+    if (t.kind === 'special') {
+      const c = this.special.cards[t.slot];
+      return c && { kind: 'offer', ...c };
+    }
+    const j = t.kind === 'duty' ? this.special.jobs[t.n] : undefined;
+    return j ? { kind: 'job', ...j } : null;
+  }
+  /** Cards opened since they were hung. */
+  private readonly read = new Set<string>();
+  /** A card hung at this tick of the board says so until it is opened. */
+  private markNew(c: HTMLCanvasElement, id: string): void {
+    if (!hungNow(id, this.host.clock()) || this.read.has(id)) return;
+    const g = c.getContext('2d');
+    if (!g) return;
+    g.fillStyle = '#4fd27a';
+    g.beginPath();
+    g.roundRect(14, 66, 92, 40, 20);
+    g.fill();
+    g.fillStyle = '#10281a';
+    g.font = "800 26px 'Work Sans', system-ui, sans-serif";
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('New', 60, 88);
+  }
+  private showSpecial(): void {
+    this.special = this.host.special();
+    for (const kind of ['special', 'duty'] as const) for (let n = 0; n < SPECIALS[kind]; n++) {
+      const c = this.cards.get(`${kind}${n}`)!, f = this.specialOf(kind === 'special' ? { kind, slot: n } : { kind, n });
+      c.mesh.visible = !!f;
+      if (!f) continue;
+      drawSpecialCard(c.canvas, f);
+      if (f.kind === 'offer') this.markNew(c.canvas, f.offer.id);
+      c.map.needsUpdate = true;
+    }
+    drawTrust(this.trustAt, this.special.clients);
+    this.trustMap.needsUpdate = true;
+  }
+  private openSpecial(f: SpecialFace): void {
+    this.hold();
+    const o = f.kind === 'offer' ? f.offer : f.job, name = SPECIAL[o.kind].name;
+    this.read.add(o.id);
+    this.onSpecial(f, {
+      take: () => {
+        if (f.kind !== 'offer' || !this.host.special().take(f.offer)) return 'That one is gone';
+        this.host.bought();
+        return `Taken: ${name}${o.time === null ? '' : `. Due in ${timeText(o.time)}`}`;
+      },
+      collect: () => {
+        const p = this.host.special().collect(o.id);
+        if (!p) return 'Not yet';
+        this.host.bought();
+        return [`Paid: ${credits(p.cr)}`, p.level === null ? '' : `${CLIENTS[o.client].name}: they trust you more`, p.gift, p.star ? 'And another star of yours is full' : ''].filter(Boolean).join('. ');
+      },
+      drop: () => {
+        this.host.special().drop(o.id);
+        this.host.bought();
+        return `Given up: ${name}`;
+      },
+    });
   }
 
   /** The scales on the trader's counter, where ore is sold: their screen lit. */
@@ -800,11 +903,15 @@ export class Bay {
   }
 
   private showWork(): void {
+    this.showSpecial();
     this.work = this.host.work();
     for (const kind of ['card', 'job'] as const) for (let n = 0; n < CARDS[kind]; n++) {
       const c = this.cards.get(`${kind}${n}`)!, f = this.faceOf(kind === 'card' ? { kind, slot: n } : { kind, n });
       c.mesh.visible = !!f;
-      if (f) void drawCard(c.canvas, f, this.host.pictures).then(() => (c.map.needsUpdate = true));
+      if (f) void drawCard(c.canvas, f, this.host.pictures).then((drawn) => {
+        if (drawn && f.kind === 'offer') this.markNew(c.canvas, f.offer.id);
+        c.map.needsUpdate = true;
+      });
     }
     const g = this.starsAt.getContext('2d');
     if (g) {
@@ -845,7 +952,7 @@ export class Bay {
       take: () => {
         if (f.kind !== 'offer') return '';
         const o = f.offer;
-        if (!this.host.work().take(o.id)) return 'That one is gone';
+        if (!this.host.work().take(o.id, o)) return 'That one is gone';
         this.host.bought();
         return `Taken: ${workName(o.work)}. Due in ${timeText(o.time)}`;
       },
@@ -1021,7 +1128,20 @@ export class Bay {
     // In the gangway the door stays open behind you.
     this.shipDoor.step(dt, Math.hypot(this.at.x - GATE_AT.x, Math.max(0, this.at.z - GATE_AT.z)));
     if (this.panel && this.crowd.with) this.face(this.crowd.with, dt);
-    const zone = (this.zone = zoneAt(this.station, this.at)), f = frameAt(this.station, this.at, this.here), eye = O.eye + this.hop.feet + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
+    const shut = this.host.shut();
+    let zone = zoneAt(this.station, this.at);
+    if (shut && zone.id === shut.room) {
+      // Back out by the door you came in at.
+      const r = ROOMS.find((k) => k.id === shut.room)!, d = inRoom(r, 0, -0.9);
+      this.at.x = d.x;
+      this.at.z = d.z;
+      this.v.x = this.v.z = 0;
+      zone = zoneAt(this.station, this.at);
+      this.say(`Something hit it. Shut for ${timeText(shut.left)} more`, true);
+    }
+    this.zone = zone;
+    this.bar(shut?.room ?? null);
+    const f = frameAt(this.station, this.at, this.here), eye = O.eye + this.hop.feet + Math.sin(this.stepped * 3.4) * 0.025, up = this.dir;
     // Up is towards the ring's middle; the light comes with you round it, as every floor has its own above.
     up.set(-Math.sin(f.a), Math.cos(f.a), 0);
     cam.position.set(f.x + up.x * eye, f.y + up.y * eye, this.at.z);
@@ -1069,6 +1189,32 @@ export class Bay {
     this.drawPlate();
     this.lead();
     this.renderer.render(this.scene, cam);
+  }
+
+  /** Beams across the door of the room that is shut. */
+  private barred: { room: string; o: THREE.Group } | null = null;
+  private bar(room: string | null): void {
+    if ((this.barred?.room ?? null) === room) return;
+    this.barred?.o.removeFromParent();
+    this.barred = null;
+    const r = ROOMS.find((k) => k.id === room);
+    if (!r) return;
+    const g = this.levelWith(r.s, this.scene), z = inRoom(r, 0, -0.12).z, amber = new THREE.MeshStandardMaterial({ color: 0xe8a020, roughness: 0.6 }), dark = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.8 });
+    for (const [y, lean] of [[0.7, 0.12], [1.5, -0.14], [2.2, 0.08]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.24, 0.08), amber);
+      b.position.set(r.s, y, z);
+      b.rotation.z = lean;
+      for (let i = -3; i <= 3; i += 2) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.09), dark);
+        s.position.x = i * 0.42;
+        b.add(s);
+      }
+      g.add(b);
+    }
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), new THREE.MeshBasicMaterial({ color: 0xff4030 }));
+    lamp.position.set(r.s, 2.75, z);
+    g.add(lamp);
+    this.barred = { room: r.id, o: g };
   }
 
   /** What E does at a thing: an offer, or picking the shuttle that flies. */
@@ -1130,6 +1276,12 @@ export class Bay {
       this.work = this.host.work();
       const f = this.faceOf(t);
       if (f) this.openCard(f);
+      return;
+    }
+    if (t.kind === 'special' || t.kind === 'duty') {
+      this.special = this.host.special();
+      const f = this.specialOf(t);
+      if (f) this.openSpecial(f);
       return;
     }
     if (t.kind === 'sale' || t.kind === 'hull') return this.say(AT_OFFICE, false);
@@ -1246,7 +1398,7 @@ export class Bay {
   private drawPlate(): void {
     const seen = this.target, b = this.host.buyer(), m = this.mark;
     // An empty place of the board is nothing to look at.
-    const t = seen && (seen.thing.kind === 'card' || seen.thing.kind === 'job') && !this.faceOf(seen.thing) ? null : seen;
+    const t = seen && (seen.thing.kind === 'card' || seen.thing.kind === 'job') && !this.faceOf(seen.thing) || seen && (seen.thing.kind === 'special' || seen.thing.kind === 'duty') && !this.specialOf(seen.thing) ? null : seen;
     m.visible = !!t && !PLAIN.has(t.thing.kind) && !(t.thing.kind === 'mine' && !t.thing.part) && t.thing.kind !== 'sale';
     if (t && m.visible) {
       m.scale.set(t.hi[0] - t.lo[0], t.hi[1] - t.lo[1], t.hi[2] - t.lo[2]);
@@ -1315,6 +1467,11 @@ export class Bay {
       }
       case 'pool': return `<b>The warm pool</b><p>An hour. It does the hurt good</p><u>E: go in for ${credits(LIFE.bath)}</u>`;
     }
+    const sp = this.specialOf(t);
+    if (sp) {
+      const o = sp.kind === 'offer' ? sp.offer : sp.job;
+      return `<b>${esc(CLIENTS[o.client].name)}: ${esc(SPECIAL[o.kind].name.toLowerCase())}</b><p>${esc(credits(o.cr))}${sp.kind === 'job' ? ` · ${esc(o.kind && sp.job.end === 'won' ? 'done' : sp.line)}` : ''}</p><u class="${sp.kind === 'offer' && sp.why ? 'no' : ''}">E: ${sp.kind === 'job' && sp.job.end === 'won' ? 'take your pay' : 'open it'}${sp.kind === 'offer' && sp.why ? ` · ${esc(sp.why)}` : ''}</u>`;
+    }
     const f = this.faceOf(t);
     if (f) {
       const o = f.kind === 'offer' ? f.offer : f.job, name = workName(o.work), head = `<b>${esc(name.charAt(0).toUpperCase() + name.slice(1))}</b>`;
@@ -1363,7 +1520,7 @@ function hullPlate(b: Buyer, id: HullId): string {
 /** How she flies that is hers alone. */
 const habitText = (id: Craft): string => (habitLine(id) ? `<p class="habit">${esc(habitLine(id))}</p>` : '');
 /** The way to have her: at the office, or first her licence. */
-const toHave = (b: Buyer, id: Craft): string => (b.licences.has(id) ? `<u>${AT_OFFICE}</u>` : `<u class="no">🔒 ${NO_LICENCE}</u>`);
+const toHave = (b: Buyer, id: Craft): string => (b.licences.has(id) ? `<u>${AT_OFFICE}</u>` : `<u class="no">🔒 ${b.licences.why(id)}</u>`);
 
 function dotPicture(): THREE.CanvasTexture {
   const c = document.createElement('canvas'), g = c.getContext('2d');

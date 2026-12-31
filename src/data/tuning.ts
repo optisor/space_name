@@ -1016,19 +1016,26 @@ export const TUNING = {
     dark: { street: 0.9, bay: 0.5, room: 0.4 }, // how much of the night the lamps let in
     jump: 4.75, fall: 9.8, head: 1.8, // m/s up, m/s² down: 1.15 m high; m over your feet that must be free
   },
+  // Work that is not mining (special contracts design).
+  special: {
+    places: 4, most: 2,       // on the board; taken on at once
+    twist: 0.25,              // share of it that is not what the paper said
+    trust: [1, 2, 3, 4, 5],   // work done for a client that makes the first step of trust, the second...
+    loses: 1,                 // parts of the next step that losing or giving up takes
+    calls: 0.45, callAfter: [40, 150], callFor: 30, // share of flights a call reaches, s into them, and s it waits for an answer
+  },
   // Work for others (contracts design).
   contracts: {
     needs: [0, 0, 0, 1, 2, 3, 4, 5], // stars the card in each place of the board asks for
     parts: [2, 4, 7, 11, 16], // contracts on time that make the first star, the second...: 40 for all five
     giveUp: 2,                // parts giving one up takes away
-    turn: 3600,               // s of the journey's clock a card hangs
-    busy: 3,                  // turns the same world has most of the work
+    turn: 180, change: 0.35,  // s of the journey's clock from one tick of the board to the next, and the chance a card changes at one
+    busy: 10_800,             // s the same world has most of the work
     most: 3,                  // taken on at once
     time: 7200,               // s any work may take, and s more for each km of the way and each star
     perKm: 6, perStar: 1800,
-    over: 4 / 3,              // the pay against the market's worth
-    fee: [60, 120, 250, 500, 1000, 2000],         // cr for the trip, by stars
-    rescue: [250, 400, 700, 1300, 2300, 4000],
+    profit: { middle: 0.05, spread: 0.1, least: -0.25, most: 0.35 }, // the pay over what the work costs, drawn from a normal distribution
+    trip: { fuel: 240, perKm: 0.2 }, // t of her fuel a trip takes, and for each km of the way (balance: 282 t to the nearest world)
     // Goods are asked for by the load: the mothership's whole hold as she was built (voyage.hold). How many of a common,
     // uncommon and rare ore and of made blocks, by stars; 0: not asked for.
     loads: [[1, 1, 1, 2, 2, 3], [0, 0, 1, 1, 2, 2], [0, 0, 0, 0, 1, 1]], made: [1, 1, 1, 2, 2, 3],

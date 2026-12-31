@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { mulberry32 } from '../../src/core/random';
 import { herFrame, ITEM_PRICES, NO_STEPS } from '../../src/data/prices';
 import { TUNING as T } from '../../src/data/tuning';
 import { WORLDS } from '../../src/data/worlds';
 import { bodyOf, makeBodies } from '../../src/space/system';
 import { Cargo } from '../../src/game/cargo';
-import { Contracts, haveKg, itemOf, leastKg, loadsIn, LOAD_KG, openDesk, payShare, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
+import { Contracts, haveKg, hungAt, itemOf, leastKg, loadsIn, LOAD_KG, openDesk, payShare, profitOf, tripCost, workName, type Client, type Offer, type Work } from '../../src/game/contracts';
 import { needsOf } from '../../src/game/contractScreen';
 import { jobCards, jobsHtml, type WorkPictures } from '../../src/game/workCards';
 import { decodeJourney, encodeJourney } from '../../src/game/journey';
@@ -74,14 +75,44 @@ describe('the board', () => {
     }
   });
 
-  it('pays more for more stars, and over the market', () => {
-    const sum = C.fee.map(() => [0, 0]);
-    for (const { o } of cards()) {
-      sum[o.stars][0] += o.cr;
-      sum[o.stars][1]++;
+  it('pays what the work costs and a profit from -25% to +35%, most of them near the middle', () => {
+    const r = mulberry32(7), all = Array.from({ length: 20_000 }, () => profitOf(r)), P = C.profit;
+    expect(Math.min(...all)).toBeGreaterThanOrEqual(P.least);
+    expect(Math.max(...all)).toBeLessThanOrEqual(P.most);
+    expect(all.reduce((a, b) => a + b) / all.length).toBeCloseTo(0.05, 2);
+    const near = all.filter((v) => v >= -0.05 && v <= 0.15).length / all.length;
+    expect(near).toBeGreaterThan(0.64);
+    expect(near).toBeLessThan(0.73);
+    // A rescue costs the trip alone, so its pay tells the profit.
+    const seen: number[] = [];
+    for (const { o } of cards()) if (o.work.kind === 'miner' && !o.thing) seen.push(o.cr / tripCost(WORLDS.find((w) => w.id === o.world)!.way, 1) - 1);
+    expect(seen.length).toBeGreaterThan(100);
+    expect(Math.min(...seen)).toBeGreaterThan(-0.26);
+    expect(Math.max(...seen)).toBeLessThan(0.36);
+    expect(Math.abs(seen.reduce((a, b) => a + b) / seen.length - 0.05)).toBeLessThan(0.02);
+  });
+
+  it('changes about one card in three at a tick, the starter only once somebody has worked', () => {
+    let changed = 0, ticks = 0;
+    for (let start = 0; start < 40; start++) for (let k = 1; k < 100; k++) for (let slot = 1; slot < 8; slot++) {
+      ticks++;
+      if (hungAt(start, slot, k * C.turn) !== hungAt(start, slot, (k - 1) * C.turn)) changed++;
+      expect(hungAt(start, slot, k * C.turn)).toBe(hungAt(start, slot, (k + 1) * C.turn - 1));
     }
-    const mean = sum.map(([a, n]) => a / n);
-    for (let i = 1; i < mean.length; i++) expect(mean[i]).toBeGreaterThan(mean[i - 1] * 1.1);
+    expect(changed / ticks).toBeGreaterThan(0.3);
+    expect(changed / ticks).toBeLessThan(0.4);
+    const c = new Contracts(), first = c.board(9, 0)[0]!.id;
+    expect(c.board(9, 20 * HOUR)[0]!.id).toBe(first);
+    c.parts = 1;
+    expect(c.board(9, 20 * HOUR)[0]!.id).not.toBe(first);
+  });
+
+  it('lets an opened card be taken though the board has changed, but not twice', () => {
+    const c = new Contracts(), to = { buyer: buyerOf(), stores: [] }, o = openDesk(c, 0, to).cards[1]!.offer, later = openDesk(c, 5 * HOUR, to);
+    expect(later.take(o.id)).toBeNull();
+    expect(later.take(o.id, o)?.id).toBe(o.id);
+    c.jobs.length = 0;
+    expect(later.take(o.id, o)).toBeNull();
   });
 
   it('is the same after a reload, and changes with time a few cards at a time', () => {
@@ -91,10 +122,8 @@ describe('the board', () => {
     expect(again.board(42, t)).toEqual(c.board(42, t));
     expect(c.board(42, t)[1]).toBeNull();
     const ids = (at: number) => new Contracts().board(42, at).map((o) => o!.id);
-    const changed = ids(t).filter((id, i) => id !== ids(t + 500)[i]).length;
-    expect(changed).toBeGreaterThan(0);
-    expect(changed).toBeLessThan(3);
-    expect(ids(t).some((id) => ids(t + HOUR).includes(id))).toBe(false);
+    expect(ids(t).filter((id, i) => id !== ids(t + C.turn)[i]).length).toBeLessThan(7);
+    expect(ids(t).slice(1).filter((id) => ids(t + 3 * HOUR).includes(id))).toEqual([]);
   });
 
   it('often has more than one card on a world a beginner can take', () => {
