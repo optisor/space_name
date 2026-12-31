@@ -1,3 +1,5 @@
+import type { WeatherId } from '../weather/weather';
+
 /**
  * The flight simulator (simulator design): its lessons, and every line its instructor says. A line's sound is
  * `public/sim/<its name>.mp3`, made by `scripts/simVoice.ts` from the words here.
@@ -146,45 +148,103 @@ export const LINES = {
   h5DriftHelp: "Coasting uses no fuel. Remember to press F and turn around before it's time to brake.",
   h5Spent: "That took more than a hundred and twenty tonnes of fuel. Use the engine for less time. Let's try again.",
 
-  // The licences: a lesson and an exam for each ship.
-  kTaught: "That's it. You know this ship now. Take the exam whenever you're ready.",
+  // The drills of each ship, and its exam.
+  kTaught: "That's it, you've got it. Try the next drill, or take the exam whenever you like.",
   kWon: "You've passed the exam, and the licence is yours. You'll find it on the wall of your room.",
-  kExam: "This is your exam. You're two hundred metres up. Land inside the circle, without bending a leg. I won't help you this time.",
-  kHerExam: "This is your exam. Turn towards the moon, set out, brake in time, and enter orbit. I won't help you this time.",
-  kLand: 'Good. Now land. Find level ground, come down slowly, and keep the ship level.',
-  kBasic: "This is the Pioneer. It does what you ask, and nothing else. There's a light a hundred metres away. Hold Space to take off.",
+  kFour: "That's four mistakes, and three is the limit. Have a look at your flight, and see where they happened.",
+  kNot: "That's not a pass this time. Have a look at your flight, and see what went wrong.",
+  xDry: "You're out of fuel, and you can't finish the job. Have a look at your flight.",
   kScout: "This is the Scout. When you let go of a key, it goes on tilting. Try it now. Tilt the ship with W, S, A or D.",
   kScoutHelp: 'Tap one of the tilt keys, and watch. The ship keeps tilting after you let go.',
   kScoutBack: "Now tap the opposite key, and let go a little early. The ship tilts the rest of the way. Bring it level, and keep it steady.",
   kScoutBackHelp: 'Use very short taps, always against the tilt.',
+  kScoutStop: "The Scout is fast. Fly to the light at full speed, and stop right above it. Start slowing down before you think you need to.",
+  kScoutStopHelp: 'Tilt back in short taps, and let the ship finish the movement for you.',
+  kGates: 'Now fly through the ring in front of you. Look at where it is, not at the ground.',
+  kGates2: 'Good. There are two more, and they are not in a straight line. Start turning before you reach the first one.',
+  kGates3: "One more. You're nearly there.",
+  kGateHelp: 'Follow the yellow arrow. The ring is as high above the ground as your goal says.',
   kNeedle: 'This is the Needle. The engine starts slowly, and keeps burning after you let go. Slow down, and stay between twenty and sixty metres.',
   kNeedleHelp: 'Think a second ahead. Press Space before you need it, and let go before you stop falling.',
-  kCrew: 'This is the crew ship. It never tilts far, and it levels itself when you let go. Hold the key down, and fly to the light.',
-  kCrewHelp: 'Follow the yellow arrow. Hold the key all the way, or the ship will level itself.',
+  kNeedleUp: "Take off, and stop climbing between eighty and a hundred and ten metres. Let go long before you're there, because the engine burns on.",
+  kNeedleUpHelp: "You need to let go of Space sooner than that. The ship keeps rising for a while on its own.",
+  kNeedleWalls: 'There are walls on both sides of you now. Go down between them, and hover between twenty and fifty metres.',
+  kNeedleWallsHelp: 'Stay over the light, in the middle. Keep the ship level, and use short bursts.',
+  kCrew: 'This is the crew ship. It never tilts far, and it levels itself when you let go. Hold a key down until it stops tilting.',
+  kCrewHelp: 'Hold one of the tilt keys. Keep holding it, even when the ship tilts no further.',
+  kCrewLet: "Now let go, and don't touch anything. Watch the ship level itself.",
+  kCrewLetHelp: 'Take your hands off the tilt keys. The ship does the rest.',
+  kCrewGo: 'There are passengers on board, and a light in front of you. Fly to it, and think about stopping as soon as you set off.',
   kCrewStop: "Letting go won't stop you. Hold the opposite key now, and stop above the light.",
   kCrewStopHelp: 'Keep holding against the direction you are moving. This ship needs a long way to stop.',
+  kCrewWind: 'The wind is pushing you now, and this ship can hardly tilt against it. Hold the key against the wind, and land gently in the circle.',
+  kCrewWindHelp: 'Hold the key against the wind the whole way down, not just at the end.',
   kBulldog: "This is the Bulldog. The engine gives everything, or nothing. Tap Space, and come down at less than five metres a second.",
   kBulldogHelp: 'Use one short tap after another. Each tap should only slow you down, not lift you.',
-  kHauler: 'This is the Hauler, with a full load. The load swings, and pulls the ship along. Fly slowly to the light.',
+  kBulldogGo: 'The Bulldog takes its time to tilt. Fly to the light, and level the ship well before you get there.',
+  kBulldogGoHelp: 'Start tilting early, and start levelling early. Everything takes a second longer than you expect.',
+  kBulldogStop: 'Tilt back now, and stop above the light.',
+  kBulldogSlope: "This ground isn't flat, and it doesn't have to be. The Bulldog has strong legs. Land in the circle on the slope.",
+  kBulldogSlopeHelp: 'Keep the ship upright, and let the legs find the ground. Come straight down.',
+  kHauler: "This is the Hauler, and it's empty. Fly to the light and stop above it. Remember how that feels.",
+  kHaulerFull: "It's the same flight again, but now you're carrying a hundred and twenty tons. The load swings, and it pulls the ship along.",
   kHaulerHelp: 'A small tilt is enough. The faster you go, the more the load will swing.',
   kHaulerStop: 'Now stop above the light. Start early, and wait until the load hangs still.',
   kHaulerStopHelp: 'Make small, slow corrections. Level the ship, and give the load time to settle.',
-  kHer: 'This is the mothership. It takes time to turn, and time to stop. Turn it until your crosshair is on the circle.',
+  kHaulerLand: "You're high up with a full load. Let it hang still, then land in the circle without waking it up again.",
+  kHaulerLandHelp: 'Only tilt a little, and wait after every move. If the load starts to swing, stop and let it settle.',
   kPush: "Good. Now hold W until you're approaching the moon at four hundred metres a second.",
   kFlip: "That's fast enough. Let go of W, and press F to turn the ship around.",
   kOx: "This is the Ox. It can brake without turning around. You're coming in too fast. Keep facing the moon, and hold S.",
   kOxHelp: "Don't turn the ship around. Hold S, and the engine pushes you backwards. Slow down to less than two hundred metres a second.",
   kOxIn: "That's slow enough. Now let the ship drift into orbit.",
   kOxInHelp: 'Keep your crosshair on the circle, and press T to speed up time.',
+  kOxLate: "Your hold is full now, so braking takes much longer. You're heading for the moon. Decide for yourself when to hold S, and arrive slowly enough for orbit.",
+  kOxLateHelp: 'The countdown shows when you have to brake. With a full hold, begin a little before it runs out.',
+  kOxDock: 'Now dock at the station, without turning around once. Aim at the circle, and push for a few seconds.',
+  kOxDockIn: 'Keep facing the station, and hold S. You need to be slower than a hundred metres a second when you get there.',
   kClipper: 'This is the Clipper. The engine is strong, but it gets hot and shuts off. First, turn until your crosshair is on the circle.',
   kClipperPush: 'Now hold W, but only for five seconds at a time. Let the engine cool, and push again, until you reach four hundred metres a second.',
   kClipperHelp: 'Watch the ring of heat around the tunnel. Let go of W before it closes, and wait until it fades.',
   kClipperHot: "The engine got too hot, and it shut off. Let go of W sooner next time. Let's try again.",
+  kClipperCool: "You're going very fast, and the engine is still warm. Turn the ship around now. While you turn, the engine cools down.",
+  kClipperCoolHelp: 'Press F, and leave the engine alone until the ring of heat has gone.',
+  kClipperBrake: "Now brake with short bursts. Begin early, because you can't burn all the way.",
+  kClipperBrakeHelp: 'Hold W for four or five seconds, let the engine cool, and do it again.',
   kFreighter: 'This is the Freighter. After a turn, the tail keeps swinging, and it pulls the nose away. Put your crosshair on the circle, and hold it there.',
   kFreighterHelp: 'Turn slowly, and let go early. Then wait for the tail to settle before you correct.',
+  kFreighterPush: 'Turn to the circle, and wait. Only push when the tail hangs still. If you push while it swings, you start again.',
+  kFreighterPushHelp: 'Watch the line of the tail. When it stops moving, hold W.',
+  kFreighterSwung: "The tail was still swinging when you pushed. Wait a little longer next time. Let's try again.",
+  kFreighterDock: 'You have eight hundred tons on board. Set off for the station gently, because you have to stop all of that again.',
+  kFreighterDockIn: 'Let go, and turn around with F. Wait for the tail, then brake to less than one hundred metres a second.',
   kCarrier: 'This is the Carrier. It slides sideways whenever it turns. Turn until your crosshair is on the circle.',
   kCarrierSlide: "You're on the circle, but you're sliding. Stop the slide with the left and right arrow keys.",
   kCarrierHelp: "Hold one of the arrow keys for a moment. If the slide gets faster, use the other one.",
+  kCarrierPush: 'Now set out for the moon, and watch the slide. When you are fast enough, you should be flying straight at it.',
+  kCarrierPushHelp: 'Hold W with your crosshair on the circle, and take out the slide with the arrow keys.',
+  kCarrierStraight: "You're fast enough. Now take out what is left of the slide.",
+  kCarrierBrake: 'Turning around makes the ship slide again. Press F, stop the slide, and then brake into orbit.',
+
+  // The exams: the job, and what may change on the way.
+  xBasic: 'This is your exam. Take off, land inside the circle, and climb home again. You may make three small mistakes. Good luck.',
+  xScout: 'This is your exam. Fly through the three rings, then land in the circle before the time is up. Good luck.',
+  xNeedle: "This is your exam. There's a canyon below you. Land at the bottom, then climb out and fly home. Good luck.",
+  xCrew: "This is your exam. You have four passengers. Cross the wind, and land so softly that nobody falls over. Good luck.",
+  xBulldog: "This is your exam. You're over a rough slope on the giant. Land in the circle. Good luck.",
+  xHauler: 'This is your exam. Land in the first circle and pick up the load. Then take it to the second one. Good luck.',
+  xStandard: 'This is your exam. Fly to the Calm moon, and from there to the Ice moon. You may make three small mistakes. Good luck.',
+  xOx: "This is your exam. Your hold is full, and you're coming in too fast. Brake for the moon, then take the load to the station. Good luck.",
+  xClipper: "This is your exam. Somebody on the Asteroid needs help, and you have ten minutes. Don't let the engine shut off. Good luck.",
+  xFreighter: "This is your exam. You're carrying eight hundred tons. Take it to the station, and mind the tail. Good luck.",
+  xCarrier: 'This is your exam. Fly to the Ice moon, then to the Calm moon, and never arrive sliding. Good luck.',
+  sMoved: "Change of plan. Something is blocking that place. Land in the new circle instead.",
+  sDials: "You've just lost your speed and tilt dials. Look outside, and carry on.",
+  sGust: "There's a strong wind coming up. Watch your drift.",
+  sTurned: 'The wind has turned. It now blows the other way.',
+  sCough: "Your engine is cutting out. Leave yourself some room.",
+  sTarget: "Change of plan. You're needed somewhere else. Look at your new target.",
+  sFuel: "You're losing fuel. You'll have to make do with what is left.",
 
   // What goes wrong in the mothership.
   hit: "You're on a collision course. Turn away, and hold W.",
@@ -217,6 +277,8 @@ export interface LanderSeen {
   load: number;
   /** How it came down since this flight began, and how high it was when it left. */
   touch: 'safe' | 'hard' | null; away: number | null;
+  /** Where it is, m, and the height of what lies below. */
+  pos: { x: number; y: number; z: number; ground: number };
 }
 /** What the instructor sees of the mothership. Distances in km, speeds in km/s, angles in degrees. */
 export interface HerSeen {
@@ -229,9 +291,16 @@ export interface HerSeen {
   /** km/s she moves across the way to her target; and her engine is shut off, too hot. */
   slide: number; hot: boolean;
   fuel: number; burnt: number;
+  /** km/s against her target however she moves; km near enough to be caught; still beside the world she left. */
+  speed: number; cap: number; leaves: boolean;
+  /** Her engine burns; how far her tail hangs out, rad; how hot it is, 0 to 1. */
+  burning: boolean; tail: number; heat: number;
+  pos: { x: number; y: number; z: number; ground: number };
   /** Where she arrived since this flight began. */
   at: string | null;
 }
+/** A ring to fly through: its middle `up` m over the ground, `r` m to its rim, square to the way `yaw` looks. */
+export interface Gate { x: number; z: number; up: number; r: number; yaw: number }
 
 /** A hint; `when`: only while this is so. */
 export type Hint<S> = LineId | { line: LineId; when(s: S): boolean };
@@ -250,14 +319,15 @@ export interface Part<S> {
   quiet?: readonly LineId[];
   /** In a level: the circle to land in (null: none), a full hold from here on, and what ends the flight in this part. */
   at?: { x: number; z: number; r: number } | null; full?: boolean;
+  gate?: Gate;
   fails?(s: S): LineId | null;
 }
 /** `or`: the other way to say it, for the next time; without one it is said once. */
 export interface Warning<S> { line: LineId; or?: LineId; when(s: S): boolean }
 /** Where a flight begins. `up`: m over the ground, or null on it; `aside`: m beside the landing zone; `mark`: m to the light; `at`: this very place instead. */
-export interface LanderFrom { world: string; up: number | null; aside: number; mark: number | null; full: boolean; fuel: number; at?: { x: number; z: number } }
+export interface LanderFrom { world: string; up: number | null; aside: number; mark: number | null; full: boolean; fuel: number; at?: { x: number; z: number }; /** What it looks at as it begins. */ face?: { x: number; z: number }; /** m/s² of steady wind on an empty Pioneer, and the weather and hour held on. */ wind?: number; sky?: { hour: number; weather: WeatherId | null } }
 /** `free`: km from `by`, still against it but for `closing` km/s towards it; else at the dock. */
-export interface HerFrom { by: string; free: { km: number; closing: number } | null; target: string }
+export interface HerFrom { by: string; free: { km: number; closing: number } | null; target: string; /** t in her hold; and the journey's clock, which says where the worlds are. */ cargo?: number; time?: number }
 export interface Leg<S, F> { from: F; parts: readonly Part<S>[]; /** It has to be begun again, and what is said then. */ fails(s: S): LineId | null }
 interface Base { id: string; n: number; name: string; does: string }
 export type LanderLesson = Base & { ship: 'lander'; legs: readonly Leg<LanderSeen, LanderFrom>[] };

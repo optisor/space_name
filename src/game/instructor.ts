@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { HerSeen, LanderSeen, Leg, Lesson, LineId, Part, Warning } from '../data/lessons';
+import type { HerFrom, HerSeen, LanderSeen, Leg, Lesson, LineId, Part, Warning } from '../data/lessons';
 import { cruiseOf, need, type Need } from '../space/guide';
 import { posAt, velAt } from '../space/system';
 import type { Voyage } from '../space/voyage';
@@ -136,9 +136,14 @@ export function seeLander(f: Flying, w: { gravity: number; cargoKg(): number }, 
   out.leave = v.leave;
   out.far = mark ? Math.hypot(mark.x - f.flight.x, mark.z - f.flight.z) : Infinity;
   out.load = Math.hypot(f.flight.load.f, f.flight.load.r);
+  const p = out.pos, g = f.flight;
+  p.x = g.x;
+  p.y = g.y;
+  p.z = g.z;
+  p.ground = g.y - v.height;
   return out;
 }
-export const newLanderSeen = (): LanderSeen => ({ up: false, height: 0, climb: 0, side: 0, brakes: 1, tilt: 0, slope: 0, fuel: 1, leave: 0, far: Infinity, load: 0, touch: null, away: null });
+export const newLanderSeen = (): LanderSeen => ({ up: false, height: 0, climb: 0, side: 0, brakes: 1, tilt: 0, slope: 0, fuel: 1, leave: 0, far: Infinity, load: 0, touch: null, away: null, pos: { x: 0, y: 0, z: 0, ground: 0 } });
 
 const N = new THREE.Vector3(), R = new THREE.Vector3(), A = new THREE.Vector3(), LACK: Need = { dir: new THREE.Vector3(), size: 0 };
 const DEG = 180 / Math.PI;
@@ -163,12 +168,22 @@ export function seeHer(y: Voyage, out: HerSeen): HerSeen {
   out.onCourse = y.onCourse;
   out.hitIn = hit && hit !== y.target ? y.way.hitIn : Infinity;
   out.fuel = y.fuel;
+  out.speed = velAt(y.target, y.time, R).distanceTo(y.v);
+  out.cap = y.target.cap;
+  out.leaves = y.home !== null;
+  out.burning = y.burning;
+  out.tail = y.tail;
+  out.heat = y.heat;
+  out.pos.x = y.p.x;
+  out.pos.y = y.p.y;
+  out.pos.z = y.p.z;
   return out;
 }
-export const newHerSeen = (): HerSeen => ({ target: '', aim: 0, cross: 180, lacks: 0, far: 0, closing: 0, brake: Infinity, capV: 1, onCourse: false, hitIn: Infinity, slide: 0, hot: false, fuel: 700, burnt: 0, at: null });
+export const newHerSeen = (): HerSeen => ({ target: '', aim: 0, cross: 180, lacks: 0, far: 0, closing: 0, brake: Infinity, capV: 1, onCourse: false, hitIn: Infinity, slide: 0, hot: false, fuel: 700, burnt: 0, speed: 0, cap: 0, leaves: false, burning: false, tail: 0, heat: 0, pos: { x: 0, y: 0, z: 0, ground: 0 }, at: null });
 
 /** Puts her where a lesson's flight begins. */
-export function placeHer(y: Voyage, from: { by: string; free: { km: number; closing: number } | null; target: string }): void {
+export function placeHer(y: Voyage, from: HerFrom): void {
+  if (from.time !== undefined) y.time = from.time;
   const by = y.bodies.find((b) => b.id === from.by)!, to = y.bodies.find((b) => b.id === from.target)!;
   y.fuel = y.frame.tank;
   y.place(by.id);

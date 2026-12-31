@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { puffTexture } from '../render/decorView';
 import { jetFade } from '../render/jetFade';
+import type { Gate } from '../data/lessons';
 import type { Verdict } from './flight';
 import type { Flying } from './flying';
 import { hullRadiusAt, SHIPS, type ShipId, type ShipShape } from '../data/ships';
@@ -45,6 +46,8 @@ export class FlightView {
   private readonly under = new THREE.Group();
   /** The circle of a simulator's level, and the ring round its middle third, laid over the ground. */
   private readonly circle: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** A ring in the air to fly through (ship exams design). */
+  private readonly gate: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly pillars: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly marks: THREE.Group[] = [];
   private readonly puffs: { s: THREE.Sprite; x: number; y: number; z: number; vx: number; vz: number; age: number; life: number }[] = [];
@@ -108,6 +111,9 @@ export class FlightView {
     this.circle = new THREE.Mesh(lines, basic(PLACE.target, 0.8));
     this.circle.frustumCulled = false;
     add(this.circle, 'flight-circle');
+    this.gate = new THREE.Mesh(new THREE.TorusGeometry(1, 0.05, 10, 72), basic(PLACE.target, 0.9));
+    this.gate.frustumCulled = false;
+    add(this.gate, 'flight-gate');
     for (let i = 0; i < PILLARS; i++) {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 200, 8, 1, true), basic(PLACE.target, 0.3));
       p.position.y = 100;
@@ -179,6 +185,15 @@ export class FlightView {
     p.needsUpdate = true;
   }
 
+  /** Hangs a ring in the air over a place, or takes it away. */
+  setGate(g: Gate | null, floor: (x: number, z: number) => number): void {
+    this.gate.visible = !!g;
+    if (!g) return;
+    this.gate.position.set(g.x, floor(g.x, g.z) + g.up, g.z);
+    this.gate.rotation.y = g.yaw;
+    this.gate.scale.setScalar(g.r);
+  }
+
   /** Fires the small jets for what the ship's spins are doing (Flight.steer); after update, which sets the flame. */
   showJets(steer: Readonly<{ f: number; r: number; y: number }>, t: number): void {
     this.jets.visible = this.aloft;
@@ -216,7 +231,7 @@ export class FlightView {
 
   /** The shaders are compiled: everything not in use goes out of sight. */
   warmed(): void {
-    this.under.visible = this.circle.visible = this.flame.visible = this.jets.visible = false;
+    this.under.visible = this.circle.visible = this.gate.visible = this.flame.visible = this.jets.visible = false;
     for (const p of this.pillars) p.visible = false;
     for (const p of this.puffs) p.s.visible = false;
     for (const m of this.marks) m.visible = false;
@@ -307,7 +322,7 @@ export class FlightView {
   }
 
   dispose(): void {
-    for (const o of [this.under, this.circle, ...this.pillars, ...this.marks, ...this.wrecks, this.pod, this.hose, ...this.puffs.map((p) => p.s)]) {
+    for (const o of [this.under, this.circle, this.gate, ...this.pillars, ...this.marks, ...this.wrecks, this.pod, this.hose, ...this.puffs.map((p) => p.s)]) {
       this.remove(o);
       o.traverse((c) => {
         if (!(c instanceof THREE.Mesh || c instanceof THREE.Sprite)) return;

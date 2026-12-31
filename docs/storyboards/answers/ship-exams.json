@@ -1,0 +1,49 @@
+{
+  "board": "ship-exams",
+  "answers": [
+    {
+      "question": "Which exams should be changed?",
+      "pick": "ABKCDEFGHIJ",
+      "choice": "Pioneer: First delivery<small>Does what you ask</small> + Scout: Three gates<small>Leans on after you let go</small> + Needle: Down the canyon<small>Engine wakes late and burns on</small> + Crew ship: Four passengers<small>Never leans far, needs long to stop</small> + Bulldog: The rough slope<small>All push or none, slow to lean</small> + Hauler: Pick up and deliver<small>A full load swings</small> + Mothership: First round trip<small>Slow to turn, slow to stop</small> + Ox: Too fast with a full hold<small>Brakes without turning round</small> + Clipper: The urgent call<small>The engine overheats</small> + Freighter: 800 t to the station<small>The tail swings and pulls the nose</small> + Carrier: The shuttle round<small>Slides sideways as it turns</small>",
+      "note": ""
+    },
+    {
+      "question": "How do you learn a ship?",
+      "pick": "C",
+      "choice": "C: The exam is open from the start",
+      "note": ""
+    },
+    {
+      "question": "What happens during an exam?",
+      "pick": "B",
+      "choice": "B: The job, and one surprise",
+      "note": ""
+    },
+    {
+      "question": "When do you pass?",
+      "pick": "A",
+      "choice": "A: Like a driving test (my pick)",
+      "note": ""
+    },
+    {
+      "question": "What do you see after an exam?",
+      "pick": "A",
+      "choice": "A: Your flight, with every mistake on it",
+      "note": ""
+    },
+    {
+      "question": "Is an exam the same every time?",
+      "pick": "A",
+      "choice": "A: A new place every try (my pick)",
+      "note": ""
+    },
+    {
+      "question": "What happens to the ten lessons of the flying school?",
+      "pick": "A",
+      "choice": "A: They become the drills of the first two ships (my pick)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-31T16:31:09.301Z"
+}

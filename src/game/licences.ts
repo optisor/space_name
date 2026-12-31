@@ -18,9 +18,8 @@ export function giveBack(m: Memory, clock: number): void {
   for (const id of CRAFT) if (m.get(keptFact(id))) m.set(keptFact(id), 0, clock);
 }
 
-/** The names under which the journey remembers a licence, and that its lesson is passed. Those of the council, for ores, are others. */
+/** The name under which the journey remembers a licence. Those of the council, for ores, are others. */
 export const licenceFact = (id: Craft): string => `fly.${id}`;
-export const lessonFact = (id: Craft): string => `fly.${id}.lesson`;
 /** Set once a journey has its licences: one without it is from before there were any. */
 const KEPT = 'fly.kept';
 /** Set in a new journey until it first undocks: it is told what comes next. */
@@ -48,10 +47,6 @@ export class Licences {
   /** What has to come first, said of a flight that waits. */
   first(id: Craft): string {
     return this.kept(id) ? `The watch keeps your ${craftName(id)} licence for ${timeText(this.kept(id))}` : licenceFirst(id);
-  }
-  /** Her lesson is passed: the exam is open. */
-  taught(id: Craft): boolean {
-    return this.memory().get(licenceFact(id)) > 0 || this.memory().get(lessonFact(id)) > 0;
   }
   /** Why none of these can be had: the first of them without a licence; or null. */
   refusal(...ids: readonly Craft[]): string | null {
