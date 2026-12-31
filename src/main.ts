@@ -60,12 +60,14 @@ import { InstructorView } from './game/instructorView';
 import { Simulator } from './game/simulator';
 import { LEVELS } from './data/levels';
 import { badgeOf, bestOf, better, earned } from './game/levelScore';
-import { LICENCE_FLIGHTS } from './data/licenceFlights';
+import { craftOf, DRILLS } from './data/drills';
+import { EXAMS } from './data/exams';
+import { examCard } from './game/examCard';
 import { isQuiet } from './game/quiet';
 import { CRAFT, craftName, FIRST, isShuttle, keptFact, licenceFact, type Craft } from './game/licences';
 import type { LeadTo } from './game/stationPlan';
-import { earnedCard, passedCard, scoredCard, SeatScreen } from './game/simulatorScreen';
-import { LESSONS, LICENCE_CR, type SimShip } from './data/lessons';
+import { passedCard, scoredCard, SeatScreen } from './game/simulatorScreen';
+import { LICENCE_CR, type SimShip } from './data/lessons';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -586,6 +588,8 @@ const noMenu = () => {
   menu.hidden = true;
   menu.classList.remove('clear');
 };
+/** Up, and at the list of the seat again. */
+const toList = (ship: SimShip) => ({ name: 'Back to the list', go: () => void standUp().then(() => bay && quickList(ship === 'lander' ? 'simLander' : 'simHer')) });
 const LEVEL_PICTURES = `${import.meta.env.BASE_URL}sim/levels/`;
 const simulator: Simulator = new Simulator({
   root: app, view: instructorView, space, read: readPlanet, planets: () => planetIds, help: () => session.pilotHelp,
@@ -620,16 +624,15 @@ const simulator: Simulator = new Simulator({
     return `All ten lessons: you have your flying school diploma. It hangs in your room, and the station pays you ${LICENCE_CR} cr`;
   },
   passed: (l, diploma) => {
-    const next = LESSONS.find((k) => k.ship === l.ship && k.n === l.n + 1);
+    const craft = craftOf(l), next = DRILLS[craft].find((k) => k.n === l.n + 1), exam = { name: 'Take the exam', go: () => void simulator.start(l.ship, EXAMS[craft]) }, mine = session.licences.has(craft);
     passedCard(menu, l, diploma, [
-      ...(next ? [{ name: `Next: ${next.name}`, go: () => void simulator.start(l.ship, next) }] : []),
-      { name: 'Fly it again', go: () => void simulator.start(l.ship, l) }, { name: 'Back to the room', go: () => void standUp() },
+      ...(next ? [{ name: `Next: ${next.name}`, go: () => void simulator.start(l.ship, next) }] : []), ...(mine ? [] : [exam]),
+      { name: 'Fly it again', go: () => void simulator.start(l.ship, l) }, toList(l.ship),
     ]);
   },
-  earned: (l) => {
-    const list = { name: 'Back to the list', go: () => void standUp().then(() => bay && quickList(l.ship === 'lander' ? 'simLander' : 'simHer')) }, room = { name: 'Back to the room', go: () => void standUp() };
-    const [lesson, exam] = LICENCE_FLIGHTS[l.craft];
-    earnedCard(menu, l, drawnCraft(l.craft), l.exam ? (session.toEarn ? [room, list] : [list, room]) : [{ name: 'Take the exam', go: () => void simulator.start(l.ship, exam) }, { name: 'Fly the lesson again', go: () => void simulator.start(l.ship, lesson) }, list]);
+  examined: (e, f) => {
+    const again = { name: f.passed ? 'Fly it again' : 'Take it again', go: () => void simulator.start(e.ship, e) }, list = toList(e.ship), room = { name: 'Back to the room', go: () => void standUp() };
+    examCard(menu, e, f, DRILLS[e.craft], (l) => void simulator.start(e.ship, l), !f.passed ? [again, list] : session.toEarn ? [room, list, again] : [list, room, again]);
   },
   scored: (l, now, before, badge) => {
     const worn = badgeOf(session.memory);
@@ -641,7 +644,7 @@ const simulator: Simulator = new Simulator({
     const next = LEVELS.find((k) => k.n === l.n + 1);
     scoredCard(menu, l, now, before, badge, `${LEVEL_PICTURES}${l.id}.jpg`, better(now, before), [
       ...(next ? [{ name: `Next: ${next.n}. ${next.name}`, go: () => void simulator.start('lander', next) }] : []),
-      { name: 'Fly it again', go: () => void simulator.start('lander', l) }, { name: 'Back to the list', go: () => void standUp().then(() => bay && quickList('simLander')) },
+      { name: 'Fly it again', go: () => void simulator.start('lander', l) }, toList('lander'),
     ]);
   },
   failed: (why) => void standUp(why),
@@ -664,7 +667,7 @@ function openSeat(ship: SimShip): void {
     void simulator.start(ship, what);
   };
   s.onBack = () => (walkOn ? walkOn() : quickList('all'));
-  s.onLesson = s.onLevel = s.onLicence = sit;
+  s.onLesson = s.onLevel = s.onExam = sit;
   s.onFree = sit;
 }
 /** Any ship's picture, as bought. */

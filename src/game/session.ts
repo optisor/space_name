@@ -25,6 +25,7 @@ import type { StarSystem } from '../sky/system';
 import { Voyage } from '../space/voyage';
 import { callsAhead, forecastChip, forecastLines, spaceNow, type Space } from '../weather/forecast';
 import { coughAt } from '../data/levels';
+import type { Gate } from '../data/lessons';
 import { craftName, FIRST, keptFact, Licences, type Craft } from './licences';
 import { badgeOf } from './levelScore';
 import { WEATHER_NAMES, Weather, devilsNear, gustAt, newWeatherNow, type Devil, type WeatherId } from '../weather/weather';
@@ -1628,6 +1629,15 @@ export class GameSession {
   simCircle(c: { x: number; z: number; r: number } | null): void {
     this.flightScene?.setCircle(c, this.heightNow);
     if (c) this.ship.leg = { kind: 'descent', x: c.x, z: c.z };
+  }
+  /** In the simulator: a ring in the air to fly through, and where the arrow points; null: none. */
+  simGate(g: Gate | null): void {
+    this.flightScene?.setGate(g, this.heightNow);
+    if (g) this.ship.leg = { kind: 'descent', x: g.x, z: g.z };
+  }
+  /** Height of the ground at a place, m. */
+  simGround(x: number, z: number): number {
+    return this.heightNow(x, z);
   }
 
   /** The planet open now. */

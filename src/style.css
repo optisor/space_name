@@ -522,16 +522,31 @@ html, body { margin: 0; height: 100%; background: #05060c; overflow: hidden; col
 #menu .panel.sim-passed { width: min(380px, 92vw); background: rgba(13, 16, 26, 0.94); }
 #menu .sim-passed svg { display: block; width: 100%; margin-bottom: 14px; border-radius: 8px; }
 #menu .sim-passed h2 { color: #4fd27a; }
-#menu .sim-lics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-#menu .sim-lic { cursor: default; }
-#menu .sim-lic:hover:not(.next) { border-color: #262c3d; }
-#menu .sim-lic img { aspect-ratio: 3 / 2; object-fit: contain; background: radial-gradient(ellipse at 50% 60%, #23304a, #0b101c); }
-#menu .sim-lic span { min-height: 3.6em; }
-#menu .sim-lic > div { display: flex; gap: 6px; margin-top: auto; padding: 4px 10px 0; }
-#menu .sim-lic button { flex: 1; padding: 8px 4px; color: #06131a; font: 700 14px 'Work Sans', system-ui, sans-serif; background: #59d8ff; border: 0; border-radius: 6px; cursor: pointer; }
-#menu .sim-lic button.done { color: #bfeecb; background: #1f4a2e; }
-#menu .sim-lic button:disabled { color: #7f889c; background: #232a3a; cursor: default; }
-#menu .panel.sim-earned img { display: block; height: 200px; margin: 0 auto 8px; object-fit: contain; }
+#menu .sim-ships { display: flex; gap: 8px; }
+#menu .sim-ship { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 4px 9px; color: inherit; font: inherit; background: #171b28; border: 2px solid #262c3d; border-radius: 9px; cursor: pointer; }
+#menu .sim-ship:hover { border-color: #46617a; }
+#menu .sim-ship.on { border-color: #59d8ff; background: #12303d; }
+#menu .sim-ship img { width: 100%; height: 84px; object-fit: contain; }
+#menu .sim-ship b { font-size: 15px; }
+#menu .sim-ship em { position: absolute; right: 5px; top: 5px; padding: 1px 7px; font-size: 11px; font-style: normal; font-weight: 700; color: #06131a; background: #4fd27a; border-radius: 6px; }
+#menu .sim-school { display: grid; grid-template-columns: minmax(230px, 1fr) 3fr; gap: 16px; margin-top: 10px; padding: 12px; background: #10202b; border-radius: 10px; }
+#menu .sim-school h3 { margin: 6px 0 8px; }
+#menu .sim-school .sim-cards { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+#menu .sim-habit { margin: 0; font-size: 15px; font-weight: 600; }
+#menu .sim-exam-card { border: 2px solid #ffb060; }
+#menu .sim-exam-card.has { border-color: #4fd27a; }
+#menu .sim-exam-card i { margin: auto 10px 0; padding: 9px; color: #06131a; font-style: normal; font-weight: 700; text-align: center; background: #59d8ff; border-radius: 6px; }
+#menu .panel.sim-exam { width: min(700px, 94vw); }
+#menu .sim-exam.not h2 { color: #ffb060; }
+#menu .sim-exam p { margin: 0 0 10px; }
+#menu .sim-exam svg { margin-bottom: 10px; }
+#menu .sim-exam h3 { margin: 0 0 6px; }
+#menu .sim-exam ol { margin: 0 0 12px; padding: 0; list-style: none; }
+#menu .sim-exam li { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+#menu .sim-exam li b { flex: none; width: 24px; height: 24px; line-height: 24px; text-align: center; color: #fff; background: #ff5a4f; border-radius: 50%; }
+#menu .sim-exam li span { flex: 1; font-size: 15px; }
+#menu .sim-exam li button { padding: 7px 12px; color: #e6f7ff; font: 600 13px 'Work Sans', system-ui, sans-serif; background: #1c4356; border: 1px solid #59d8ff; border-radius: 6px; cursor: pointer; }
+@media (max-width: 860px) { #menu .sim-ships { flex-wrap: wrap; } #menu .sim-ship { flex-basis: 30%; } #menu .sim-school { grid-template-columns: 1fr; } }
 #menu .sim h3 small { font-weight: 400; color: #a9b0c2; }
 #menu .sim-licence { padding: 10px 12px; font-size: 15px; color: #24333f; background: #f3ecd9; border-radius: 6px; }
 /* The simulator's picture is an old screen's: coarse, faded, in lines, darker round the edge, with a slow bar rolling down. */
