@@ -277,8 +277,10 @@ export class Bay {
   /** What stands inside the bay: not drawn where the bay itself is not. */
   private readonly inBay: THREE.Object3D[] = [];
   private sortBay(): void {
-    const box = new THREE.Box3(), c = new THREE.Vector3();
+    // The crowd is everywhere, though its box may lie in the bay before anybody is drawn.
+    const box = new THREE.Box3(), c = new THREE.Vector3(), crowd = [this.crowdModel?.root, this.crowdPeople?.root];
     for (const o of this.scene.children) {
+      if (crowd.includes(o as THREE.Group)) continue;
       if (o instanceof THREE.Light || o === this.mark || o === this.model.root || o === this.walls.root || box.setFromObject(o).isEmpty()) continue;
       box.getCenter(c);
       if (Math.abs(c.x) < HALL.x && c.z > HALL.z0 && c.z < HALL.z1 && c.y < HALL.height) this.inBay.push(o);
