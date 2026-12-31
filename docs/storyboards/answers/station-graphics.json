@@ -1,0 +1,31 @@
+{
+  "board": "station-graphics",
+  "answers": [
+    {
+      "question": "Which look should the rooms have?",
+      "pick": "D",
+      "choice": "D: Real by day, neon by night (my pick)",
+      "note": ""
+    },
+    {
+      "question": "Does each room get a style of its own?",
+      "pick": "A",
+      "choice": "A: Yes, each its own (my pick)",
+      "note": ""
+    },
+    {
+      "question": "How much of what stands in the rooms is made new?",
+      "pick": "C",
+      "choice": "C: And one great thing in every room (my pick)",
+      "note": ""
+    },
+    {
+      "question": "Where?",
+      "pick": "B",
+      "choice": "B: The rooms, the street and the bay (my pick)",
+      "note": ""
+    }
+  ],
+  "note": "",
+  "sent": "2026-12-31T12:49:42.551Z"
+}
