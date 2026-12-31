@@ -232,6 +232,10 @@ its own creatures by day and by night. The next one grows over it at every dawn,
 the bar's wall. A day there takes an hour of play. Space jumps, also onto benches, tables, counters and crates. The design
 is in [docs/design/station-walls.md](docs/design/station-walls.md).
 
+**How the station looks.** Every room has its own style, is lit by its own lamps, mirrors itself in its floor and has one great
+moving thing in it; by day it is real, at night the neon comes on. On a slow computer the finest parts are left out by
+themselves. The design is in [docs/design/station-graphics.md](docs/design/station-graphics.md).
+
 **The station's rooms.** Storehouse: keep ore there for rent (0.02 cr a tonne every 5 minutes; short of money, some of it is
 sold). Gardens: a basket of food (40 cr) lets whoever goes down next carry a tenth more and use less air. Machine deck: wants
 an ore, another every hour and a half, and pays more than the trader. School: tell the class about the worlds you know.

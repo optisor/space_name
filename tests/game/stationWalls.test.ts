@@ -6,9 +6,9 @@ import { PICTURES, ROOM_WALLS, WORLD_IDS } from '../../src/data/walls';
 import { planBay } from '../../src/game/bayPlan';
 import { Fleet } from '../../src/game/fleet';
 import { Hop } from '../../src/game/hop';
-import { streetWindows } from '../../src/game/stationModel';
 import { byWall, DOORWAYS, duskAt, FAR, groundAt, headroom, inRoom, MID, NEAR, nightAt, planStation, stationDay, stationHour, topOf, untilHour, walkIn, worldOn, wrap, zoneAt, type Flat } from '../../src/game/stationPlan';
 import { streetSpans } from '../../src/game/stationWalls';
+import { streetWindows } from '../../src/game/streetPlan';
 
 const W = TUNING.stationWalls, HOUR = W.daySeconds / 24, plan = planStation(planBay(Fleet.start().list, 1));
 

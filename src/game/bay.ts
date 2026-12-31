@@ -8,11 +8,13 @@ import { RESOURCES } from '../data/resources';
 import { RING, ROOMS } from '../data/station';
 import { MULES, SOLD_MULES } from '../data/mules';
 import { TUNING as T } from '../data/tuning';
+import { loadQuality } from '../render/quality';
 import { buildMothership, HER, noseOf, type MothershipModel } from '../space/models';
 import { coatArm } from './armModel';
 import { armSample } from './armSamples';
 import { ARMS_AT, atHatch, CRATES_AT, DOOR, DOOR_WALL, GANGWAY, GATE_AT, HALL, HER_AT, HER_Z, HULL_Z, HULLS_AT, PLINTH_SCALE, lookedAt, markOn, MULE_AT, MULES_AT, OFFICE_AT, planBay, RACK, RACK_AT, type BayPlan, type Post, type Target, type Thing } from './bayPlan';
 import { Input, moveInput } from './input';
+import { still } from './look/still';
 import { officeCounter } from './officeCounter';
 import { shipDoor } from './shipDoor';
 import { buildMachine } from './itemIcons';
@@ -40,6 +42,7 @@ import type { FacePictures } from './faces';
 import { HOMES } from '../data/homes';
 import { WALL_WORLDS, type WallWorld } from '../data/walls';
 import { Hop } from './hop';
+import { Picture } from './look/picture';
 import { StationWalls } from './stationWalls';
 import type { Did, StationLife } from './stationLife';
 import { lawName, type Laws } from './laws';
@@ -136,6 +139,7 @@ export class Bay {
   readonly canvas: HTMLCanvasElement;
   readonly hud: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly picture: Picture;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.05, 900);
   private readonly mats = new ModelMaterials();
@@ -155,7 +159,7 @@ export class Bay {
   private plan: BayPlan;
   private station: StationPlan;
   private readonly model = new StationModel();
-  private readonly walls = new StationWalls(this.model);
+  private readonly walls = new StationWalls();
   /** The world its walls should show, looked up once a second; and what changed it. */
   private world: WallWorld = 'reef';
   private lookUp = 0;
@@ -209,7 +213,9 @@ export class Bay {
     this.crowdModel = new CrowdModel(this.model.soft);
     this.work = host.work();
     this.special = host.special();
-    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }));
+    this.picture = new Picture(r, this.scene, this.camera);
+    if (loadQuality() === 'low') this.picture.step = 2;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     // Nothing here moves: shadows are drawn again only when something is bought.
@@ -243,8 +249,12 @@ export class Bay {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.05;
     s.add(this.sun);
+    this.counter.lamp.position.set(OFFICE_AT.x, 2.5, OFFICE_AT.z - 0.4);
+    s.add(this.counter.lamp);
     this.hall();
     this.setHull(host.buyer().hull);
+    this.model.onPlace = (id) => (this.shadows ||= id === 'bay');
+    this.model.start(r, this.camera, s, []);
     this.wares();
     this.benches();
     this.surveyDesk();
@@ -257,6 +267,22 @@ export class Bay {
     s.add(this.mark);
     this.dotMat = new THREE.SpriteMaterial({ map: dotPicture(), depthTest: false, transparent: true });
     this.refresh();
+    this.sortBay();
+    // What the bay sells is seen first when you come in: its shaders are made ready now, beside the rest.
+    s.environment = this.model.envOf('bay', 0).map;
+    // Not waited for: what is sold may be replaced meanwhile.
+    r.compile(s, this.camera);
+  }
+
+  /** What stands inside the bay: not drawn where the bay itself is not. */
+  private readonly inBay: THREE.Object3D[] = [];
+  private sortBay(): void {
+    const box = new THREE.Box3(), c = new THREE.Vector3();
+    for (const o of this.scene.children) {
+      if (o instanceof THREE.Light || o === this.mark || o === this.model.root || o === this.walls.root || box.setFromObject(o).isEmpty()) continue;
+      box.getCenter(c);
+      if (Math.abs(c.x) < HALL.x && c.z > HALL.z0 && c.z < HALL.z1 && c.y < HALL.height) this.inBay.push(o);
+    }
   }
 
   // ---------- what stands there ----------
@@ -270,32 +296,12 @@ export class Bay {
     return m;
   }
 
+  /** What hangs in the hall and lies behind its window; the hall itself is `look/hall.ts`. */
   private hall(): void {
-    const { x: X, z0, z1, height: H } = HALL, D = z1 - z0, zm = (z0 + z1) / 2, wall = 0x59616d, rib = 0x3a414c, glow = 0xffd9a0;
-    this.box(X * 2, 0.4, D, 0, -0.2, zm, 0x6b7078, { rough: 0.9 });
-    for (let x = -X + 4; x < X; x += 8) this.box(0.08, 0.02, D, x, 0.005, zm, 0x50555d);
-    this.box(X * 2, 0.4, D, 0, H + 0.2, zm, 0x7d8694);
-    for (const s of [-1, 1]) this.box(0.4, H, D, s * (X + 0.2), H / 2, zm, wall);
-    // The wall to the street, with the door in it.
-    const W = RING.door / 2, top = RING.doorHigh;
-    for (const s of [-1, 1]) this.box(X - W, H, 0.2, s * (W + (X - W) / 2), H / 2, z1 + 0.1, wall);
-    this.box(W * 2, H - top, 0.2, 0, top + (H - top) / 2, z1 + 0.1, wall);
-    this.sign('The street', '', 0, top + 0.62, z1 - 0.06, 2, this.scene, { yaw: Math.PI });
-    // The window, with her outside: a sill, a head and the ends.
-    // The sill stops at the door to the ship.
-    const g0 = GATE_AT.x - GANGWAY.half - DOOR_WALL.w, g1 = GATE_AT.x + GANGWAY.half + DOOR_WALL.w;
-    this.box(g0 + X, 1.1, 0.5, (g0 - X) / 2, 0.55, z0, wall);
-    this.box(X - g1, 1.1, 0.5, (g1 + X) / 2, 0.55, z0, wall);
+    const { z0, z1, height: H } = HALL;
+    this.sign('The street', '', 0, RING.doorHigh + 0.62, z1 - 0.06, 2, this.scene, { yaw: Math.PI });
     // Over the ships for sale, so that you see from the street's door where to go.
     this.sign('Flight office', 'and the door to your ship', (OFFICE_AT.x + GATE_AT.x) / 2, H - 1.15, z0 + 0.3, 5.4, this.scene);
-    this.box(X * 2, 2.2, 0.5, 0, H - 1.1, z0, wall);
-    for (const s of [-1, 1]) this.box(8, H, 0.5, s * (X - 4), H / 2, z0, wall);
-    for (let x = -X + 8; x <= X - 8; x += 8) this.box(0.35, H, 0.6, x, H / 2, z0, rib);
-    for (let z = z0 + 3; z < z1; z += 6) {
-      for (const s of [-1, 1]) this.box(0.5, H, 0.5, s * (X - 0.05), H / 2, z, rib);
-      this.box(X * 2, 0.5, 0.5, 0, H - 0.2, z, rib);
-      for (const x of [-16, 0, 16]) this.box(7, 0.1, 0.5, x, H - 0.5, z, glow, { glow: true });
-    }
     this.herModel.root.position.copy(HER_OUT);
     this.herModel.root.rotation.copy(HER_TURN);
     this.herModel.flame.visible = false;
@@ -336,9 +342,7 @@ export class Bay {
   }
 
   private wares(): void {
-    const R = RACK_AT, len = (RACK.length - 1) * R.step + 1.4, mid = R.z + ((RACK.length - 1) * R.step) / 2;
-    for (const y of [...R.y, 2.8]) this.box(0.9, 0.06, len, R.x, y - 0.03, mid, 0x8a929e, { cast: true });
-    for (let i = 0; i <= RACK.length; i++) this.box(0.9, 2.8, 0.05, R.x, 1.4, R.z + (i - 0.5) * R.step, 0x464d58);
+    const R = RACK_AT;
     RACK.forEach((col, i) => col.forEach((id, j) => {
       const suit = ITEMS[id].slot === 'suit';
       const put = (o: THREE.Object3D) => {
@@ -357,15 +361,12 @@ export class Bay {
     BUILD_KINDS.forEach((k, i) => {
       const z = C.z + Math.floor(i / 2) * C.step, y = C.y[i % 2], g = new THREE.Group(), o = buildMachine(k, this.mats);
       o.rotation.y = Math.PI / 2;
+      still(o);
       g.add(o);
-      this.box(2, 0.14, C.step - 0.2, C.x, y - 0.07, z, 0x8a929e, { cast: true });
-      if (i % 2 === 0) this.box(0.1, 4.4, 0.1, C.x - 0.95, 2.2, z - C.step / 2, 0x464d58);
       this.fit(g, C.size, C.x, y, z);
     });
     // The arms there are to better, each on its machine: a shelf over a board.
-    const L = ARMS_AT, long = ARM_IDS.length * L.step + 0.1, middle = L.z + ((ARM_IDS.length - 1) * L.step) / 2;
-    this.box(0.95, 0.08, long, L.x, L.shelf - 0.04, middle, 0x8a929e, { cast: true });
-    this.box(0.7, L.shelf - 0.08, long, L.x, (L.shelf - 0.08) / 2, middle, 0x3a414c);
+    const L = ARMS_AT;
     ARM_IDS.forEach((id, i) => {
       const g = new THREE.Group(), o = armSample(id, this.mats);
       o.rotation.y = Math.PI / 2 + 0.35;
@@ -383,11 +384,12 @@ export class Bay {
       const { root } = buildMule(id);
       root.position.set(MULES_AT[id].x, 0, MULES_AT[id].z);
       root.rotation.y = -2.5;
+      root.traverse((o) => (o.castShadow = o.receiveShadow = true));
+      still(root);
       this.scene.add(root);
     }
     // What makes her better, each as the thing it is.
     for (const part of Object.keys(HER_AT) as (keyof typeof HER_AT)[]) {
-      this.box(1.9, 0.5, 1.9, HER_AT[part], 0.25, HER_Z, 0x3a414c, { cast: true });
       this.fit(herPartModel(part, this.mats), 1.6, HER_AT[part], 0.55, HER_Z);
     }
     const street = new Set<THREE.Object3D>();
@@ -406,7 +408,6 @@ export class Bay {
   private plinths(): void {
     for (const id of HULL_IDS) {
       const x = HULLS_AT[id], m = buildMothership(id);
-      this.box(2.4, 1, 1.6, x, 0.5, HULL_Z, 0x3a414c);
       m.flame.removeFromParent();
       m.root.scale.setScalar(PLINTH_SCALE);
       m.root.rotation.y = Math.PI / 2;
@@ -414,6 +415,7 @@ export class Bay {
       const b = new THREE.Box3().setFromObject(m.root), c = b.getCenter(new THREE.Vector3());
       m.root.position.set(x - c.x, 1.08 - b.min.y, HULL_Z - c.z);
       m.root.traverse((o) => (o.castShadow = false));
+      still(m.root);
       this.scene.add(m.root);
     }
   }
@@ -544,16 +546,22 @@ export class Bay {
     to.add(s);
   }
 
+  /** The ships on show, by what each looks like. */
+  private readonly hulls = new Map<string, THREE.Object3D>();
   /** The ships, the mule's jets and the signs as they are now. */
   refresh(): void {
-    const b = this.host.buyer(), g = this.shown;
-    g.traverse((o) => {
+    const b = this.host.buyer(), g = this.shown, kept = new Map(this.hulls);
+    // A ship that is as she was stays as she is: to build her takes a while.
+    this.hulls.clear();
+    for (const m of kept.values()) m.removeFromParent();
+    const drop = (from: THREE.Object3D) => from.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         if (o.material instanceof THREE.MeshBasicMaterial) o.material.map?.dispose();
         (o.material as THREE.Material).dispose();
       }
     });
+    drop(g);
     g.clear();
     this.dots.length = 0;
     this.plan = planBay(b.fleet.list, b.fleet.active);
@@ -569,9 +577,14 @@ export class Bay {
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(S.footOut + 0.7, S.footOut + 0.7, 0.05, 40), new THREE.MeshStandardMaterial({ color: s ? 0x8a7a3c : 0x4a515c, roughness: 0.9 }));
       pad.position.set(p.x, 0.03, p.z);
       pad.receiveShadow = true;
-      const m = s?.wrecked ? buildWreck(p.id, s.parts) : buildLander(p.id, s?.parts);
-      m.getObjectByName('loadingPortRig')?.removeFromParent();
-      if (!s?.wrecked) setLegs(m, -1);
+      const key = `${p.id} ${p.n} ${s?.wrecked} ${JSON.stringify(s?.parts)}`, old = kept.get(key), m = old ?? (s?.wrecked ? buildWreck(p.id, s.parts) : buildLander(p.id, s?.parts));
+      kept.delete(key);
+      this.hulls.set(key, m);
+      if (!old) {
+        m.getObjectByName('loadingPortRig')?.removeFromParent();
+        if (!s?.wrecked) setLegs(m, -1);
+        still(m);
+      }
       m.position.set(p.x, 0.05, p.z);
       g.add(pad, m);
       const top = (s?.wrecked ? S.height * 0.8 : S.height) + 0.9;
@@ -580,6 +593,7 @@ export class Bay {
         this.sign(S.name, shuttleSign(s.wrecked, s === b.fleet.flying, b.office.isRented(s.n)), p.x, top, p.z, 2.6, g, { hung: true, colour: s === b.fleet.flying ? '#4fd27a' : '#e6edf3' });
       }
     }
+    for (const m of kept.values()) drop(m);
     // A ring on every part there is to better, seen from near.
     for (const t of this.plan.targets) {
       if (t.thing.kind !== 'mine' || !t.thing.part) continue;
@@ -1102,8 +1116,9 @@ export class Bay {
   private frame(dt: number): void {
     const input = this.input, cam = this.camera, el = this.canvas, w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), dpr = Math.min(2, window.devicePixelRatio || 1);
     if (el.width !== Math.floor(w * dpr) || el.height !== Math.floor(h * dpr)) {
-      this.renderer.setPixelRatio(dpr);
-      this.renderer.setSize(w, h, false);
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(Math.floor(w * dpr), Math.floor(h * dpr), false);
+      this.picture.size(Math.floor(w * dpr), Math.floor(h * dpr));
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
     }
@@ -1149,7 +1164,7 @@ export class Bay {
     // Shadows are the bay's, and drawn with the light as it falls there.
     const a = this.shadows ? 0 : f.a;
     this.sun.position.set(12 * Math.cos(a) - 30 * Math.sin(a), 12 * Math.sin(a) + 30 * Math.cos(a), 18);
-    if (this.shadows) this.renderer.shadowMap.needsUpdate = true;
+    const shadows = this.shadows;
     this.shadows = false;
     cam.quaternion.setFromAxisAngle(AXIS, f.a).multiply(this.turn.setFromEuler(EULER.set(this.pitch, this.yaw, 0)));
     cam.updateMatrixWorld();
@@ -1163,16 +1178,14 @@ export class Bay {
     const look = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
     if (this.crowdPeople) this.crowdPeople.update(this.crowd.people, this.station, this.at, look, this.time, dt);
     else this.crowdModel?.update(this.crowd.people, this.station, this.at, look, this.time);
-    // The lamps are turned down for the station's night, and take the colour of what is on its walls.
-    const lit = this.walls.update(dt, this.time, nightAt(hour), duskAt(hour), zone.id, zone.s ?? this.at.x);
-    this.walls.sight(zone.id);
-    this.hemi.intensity = this.sun.intensity = 1.7 * (1 - 0.45 * lit.dark);
-    this.hemi.color.setHex(HEMI).lerp(lit.tone, 0.55 * lit.dark);
-    this.sun.color.setHex(SUN).lerp(lit.tone, 0.55 * lit.dark);
+    const night = nightAt(hour), s = zone.s ?? this.at.x;
+    this.walls.update(dt, this.time, night, duskAt(hour), zone.id, s);
     this.model.sky.rotation.z += dt * 0.012;
     this.model.holo.children[0]?.rotateY(dt * 0.5);
     if ((this.simulator.root.visible = zone.id === 'simulator' || Math.abs(wrap(this.at.x + 1)) < 24)) this.simulator.update(this.at.x, this.at.z, this.time);
-    this.model.sight(zone.id, zone.s ?? this.at.x);
+    this.model.sight(zone.id, s);
+    this.model.step({ t: this.time, dt, hour, night });
+    this.lighten(zone.id, s, night);
     const place = this.hud.querySelector('.bay-place')!, text = `${zone.name} · ${hourText(hour)}`;
     if (place.textContent !== text) place.textContent = text;
     for (const { o, t } of this.dots) {
@@ -1188,8 +1201,52 @@ export class Bay {
     }
     this.drawPlate();
     this.lead();
-    this.renderer.render(this.scene, cam);
+    // Shadows are drawn with the whole scene there, not with what a portrait shows.
+    if (shadows) this.renderer.shadowMap.needsUpdate = true;
+    const out = shadows || this.model.sees('bay') ? [] : this.inBay.filter((o) => o.visible);
+    for (const o of out) o.visible = false;
+    this.picture.draw(this.model.floorOf(zone.id), night);
+    for (const o of out) o.visible = true;
+    this.picture.watch(dt);
+    if (this.wait) this.await(dt, this.model.ready(zone.id, s));
   }
+
+  /** s for which the station has been waited for, or 0 once it is there. */
+  private wait = 0.001;
+  private await(dt: number, ready: boolean): void {
+    const dark = this.hud.querySelector<HTMLElement>('.bay-dark')!;
+    this.wait += dt;
+    dark.classList.toggle('on', !(ready || this.wait > 12));
+    if (ready || this.wait > 12) this.wait = 0;
+  }
+
+  /** People and wares: lit from above in the colour of the place's lamps, and by what the place looks like all round. */
+  private lighten(zone: Zone['id'], s: number, night: number): void {
+    const { map, turn } = this.model.envOf(zone, s), bay = zone === 'bay';
+    this.model.toneOf(zone, s, this.tone);
+    this.scene.environment = map;
+    this.scene.environmentIntensity = 0.9;
+    this.scene.environmentRotation.z = turn;
+    this.hemi.color.setHex(HEMI).lerp(this.tone, 0.35 + 0.5 * night);
+    this.sun.color.setHex(SUN).lerp(this.tone, 0.35 + 0.5 * night);
+    this.hemi.intensity = (bay ? 1.35 : 2.3) * (1 - 0.6 * night);
+    this.sun.intensity = (bay ? 2.4 : 1.7) * (1 - 0.7 * night);
+    // The walls' light is part of a place's own: taken anew when another world has grown over them.
+    const grown = Math.floor(this.walls.grown * 4) / 4;
+    if (grown !== this.grown) this.model.renew();
+    this.grown = grown;
+    this.model.portrait(zone, s, this.scene, (only, at) => {
+      const hid = this.scene.children.filter((o) => o.visible && o !== this.model.root && o !== this.walls.root && !(o instanceof THREE.Light));
+      for (const o of hid) o.visible = false;
+      this.walls.sight(only, at);
+      return () => {
+        for (const o of hid) o.visible = true;
+        this.walls.sight(zone, s);
+      };
+    });
+  }
+  private readonly tone = new THREE.Color();
+  private grown = 1;
 
   /** Beams across the door of the room that is shut. */
   private barred: { room: string; o: THREE.Group } | null = null;

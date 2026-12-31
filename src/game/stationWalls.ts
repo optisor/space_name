@@ -5,7 +5,8 @@ import { MAPS, RING, ROOMS, type Side } from '../data/station';
 import { TUNING } from '../data/tuning';
 import { PICTURES, ROOM_WALLS, WALL_WORLDS, WORLD_IDS, type WallPart, type WallWorld } from '../data/walls';
 import { HALL } from './bayPlan';
-import { CHUNK, nameBoard, streetWindows, type StationModel } from './stationModel';
+import { nameBoard } from './stationModel';
+import { STRETCH as LONG, STRETCHES, streetWindows } from './streetPlan';
 import { DOORWAYS, FAR, inRoom, inward, MID, NEAR, ringFrame, ROUND, wrap, type ZoneId } from './stationPlan';
 import { col, lifeMat, LOOKS, type Look, type Sort } from './wallLife';
 import { FLOORS, SCENES, VERT, VERT_UP } from './wallShaders';
@@ -87,7 +88,7 @@ const hallSheets = (): THREE.BufferGeometry[] => [
 // ---------- one world ----------
 
 type Shared = Record<'uT' | 't' | 'night' | 'dusk', THREE.IUniform>;
-const STRETCHES = Math.round(ROUND / CHUNK), LONG = ROUND / STRETCHES, LAMPS = 40;
+const LAMPS = 40;
 const stretchOf = (x: number): number => Math.min(STRETCHES - 1, Math.max(0, Math.floor((x + ROUND / 2) / LONG)));
 const MODES = { float: 0, fish: 1, wings: 2, jelly: 3 } as const;
 
@@ -179,7 +180,7 @@ class World {
   /** Draws what can be seen from a place, as `StationModel.sight` does, and moves the creatures there. */
   step(zone: ZoneId, x: number, time: number): void {
     const night = this.shared.night.value as number, street = zone === 'street', far = street ? 36 : 24, near = (s: number) => Math.abs(wrap(s - x));
-    this.edge.color.copy(col(this.look.edge[0])).lerp(col(this.look.edge[1]), night);
+    this.edge.color.copy(col(this.look.edge[0])).lerp(col(this.look.edge[1]), night).convertSRGBToLinear();
     this.stretches.forEach((g, i) => (g.visible = near(-ROUND / 2 + (i + 0.5) * LONG) < LONG / 2 + (street ? 36 : 26)));
     for (const [id, m] of this.rooms) m.visible = id === zone || near(DOORWAYS.find((d) => d.zone === id)!.s) < far;
     for (const { s, m, ph, at } of this.life) {
@@ -227,12 +228,12 @@ export class StationWalls {
   private now: World | null = null;
   private next: World | null = null;
   private rate = 1;
-  private dark = -1;
-  private readonly things = new THREE.Color();
-  private readonly lamps = new THREE.Color();
-  private readonly tone = new THREE.Color();
+  /** How far a new world has come over the old one, 0 to 1; 1 when it stands still. */
+  get grown(): number {
+    return this.next?.ready ? this.next.share.value : 1;
+  }
 
-  constructor(private readonly model: StationModel) {
+  constructor() {
     this.pictures();
   }
 
@@ -280,8 +281,8 @@ export class StationWalls {
     this.next = null;
   }
 
-  /** A frame: `night` and `dusk` as the hour has them; `s`: the place on the ring. Back comes how dark the lamps are. */
-  update(dt: number, time: number, night: number, dusk: number, zone: ZoneId, s: number): { dark: number; tone: THREE.Color } {
+  /** A frame: `night` and `dusk` as the hour has them; `s`: the place on the ring. */
+  update(dt: number, time: number, night: number, dusk: number, zone: ZoneId, s: number): void {
     this.shared.t.value = time;
     this.shared.night.value = night;
     this.shared.dusk.value = dusk;
@@ -295,19 +296,8 @@ export class StationWalls {
       }
       if (n.share.value >= 1) this.settle();
     }
-    for (const w of [this.now, this.next]) if (w?.root.parent) w.step(zone, s, time);
-    // The lamps are the street's, the bay's or a room's: on the way from one to the other they change slowly.
-    const to = W.dark[zone === 'street' || zone === 'bay' ? zone : 'room'];
-    this.dark = this.dark < 0 ? to : this.dark + (to - this.dark) * (1 - Math.exp(-2.5 * dt));
-    const k = this.dark * night, was = this.now ?? this.next;
-    if (was) {
-      this.tone.setHex(WALL_WORLDS[was.id].night);
-      if (this.next && was !== this.next) this.tone.lerp(this.things.setHex(WALL_WORLDS[this.next.id].night), this.next.share.value);
-    } else this.tone.setHex(0xffffff);
-    this.things.setHex(0xffffff).lerp(this.lamps.copy(this.tone).multiplyScalar(0.42), k);
-    this.lamps.copy(this.tone).multiplyScalar(0.75);
-    this.model.tint(this.things, this.lamps.lerp(WHITE, 1 - 0.8 * k));
-    return { dark: k, tone: this.tone };
+    this.time = time;
+    this.sight(zone, s);
   }
 
   /** The pub's three pictures, each with its world alive in it, whatever is on the walls. */
@@ -325,8 +315,10 @@ export class StationWalls {
     this.root.add(g);
   }
   private bar!: THREE.Group;
-  /** Draws the pub's pictures only where they can be seen. */
-  sight(zone: ZoneId): void {
+  private time = 0;
+  /** Draws what can be seen from a place. */
+  sight(zone: ZoneId, s: number): void {
+    for (const w of [this.now, this.next]) if (w?.root.parent) w.step(zone, s, this.time);
     this.bar.visible = zone === PICTURES.room;
   }
   private board(to: THREE.Object3D, text: string, w: number, level: number, x: number, y: number, z: number): void {
@@ -336,4 +328,3 @@ export class StationWalls {
     to.add(m);
   }
 }
-const WHITE = new THREE.Color(0xffffff);
