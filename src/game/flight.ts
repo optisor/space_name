@@ -200,17 +200,14 @@ export class Flight {
     const steady = Math.max(S.steady ? F.steady : 0, this.help, H.rights ?? 0);
     const right = (key: number, lean: number) => (key || !steady ? key * S.tiltRate : Math.max(-S.tiltRate, Math.min(S.tiltRate, -lean * steady)));
     const toF = right(input.forward, this.tiltF), toR = right(input.right, this.tiltR), toY = input.left * S.turnRate;
-    if (H.keeps) {
-      this.spinF = this.keep(this.spinF, input.forward, toF, H.keeps, dt, steady > 0);
-      this.spinR = this.keep(this.spinR, input.right, toR, H.keeps, dt, steady > 0);
-    } else {
-      this.spinF += (toF - this.spinF) * ease;
-      this.spinR += (toR - this.spinR) * ease;
-    }
+    // Let go, one that coasts leans on for a moment.
+    const slow = H.coast === undefined ? ease : Math.min(1, dt / H.coast);
+    this.spinF += (toF - this.spinF) * (input.forward ? ease : slow);
+    this.spinR += (toR - this.spinR) * (input.right ? ease : slow);
     this.spinY += (toY - this.spinY) * ease;
     const share = (d: number, rate: number) => (this.fuel > 0 ? Math.max(-1, Math.min(1, d / rate)) : 0);
-    this.steer.f = H.keeps ? share(input.forward, 1) : share(toF - this.spinF, S.tiltRate);
-    this.steer.r = H.keeps ? share(input.right, 1) : share(toR - this.spinR, S.tiltRate);
+    this.steer.f = share(toF - this.spinF, S.tiltRate);
+    this.steer.r = share(toR - this.spinR, S.tiltRate);
     this.steer.y = share(toY - this.spinY, S.turnRate);
     this.tiltF += this.spinF * dt;
     this.tiltR += this.spinR * dt;
@@ -222,7 +219,7 @@ export class Flight {
       this.tiltR *= most / a;
       a = most;
       // Against the stop there is nothing left to go on.
-      if (H.keeps) this.spinF = this.spinR = 0;
+      if (H.coast) this.spinF = this.spinR = 0;
     }
     const s = a > 1e-9 ? Math.sin(a) / a : 1, f = this.tiltF * s, r = this.tiltR * s;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), drag = w.air ? F.drag : 0;
@@ -241,13 +238,6 @@ export class Flight {
     this.y += this.vy * dt;
     this.z += this.vz * dt;
     return this.meet(w);
-  }
-
-  /** A lean that goes on when the key is let go: the key only speeds it up or slows it. With steering help it comes to rest, later than others. */
-  private keep(spin: number, key: number, to: number, s: number, dt: number, helped: boolean): number {
-    const R = this.spec.tiltRate;
-    if (key) return Math.max(-R, Math.min(R, spin + (key * R * dt) / s));
-    return helped ? spin + (to - spin) * Math.min(1, dt / (s * 1.6)) : spin;
   }
 
   /** The load hangs back when the ship is pushed (m/s² ahead and right), swings on when it is not, and pulls it along. */

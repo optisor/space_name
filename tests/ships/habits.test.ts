@@ -48,16 +48,23 @@ describe('how each shuttle flies (ship looks design)', () => {
     expect(lean('bulldog')).toBeLessThan(0.55 * lean('basic'));
     expect(SHIPS.bulldog.legs).toBe(2 * SHIPS.basic.legs);
   });
-  it('the Scout goes on leaning until she is leaned back; with steering help she stops, later than others', () => {
+  it('the Scout leans on for a moment after the key, and then stops; with steering help she rights herself, later than others', () => {
     const f = up('scout');
     hold(f, 0.25, { forward: 1 });
     const at = f.tiltF;
-    hold(f, 0.5, {});
-    expect(f.tiltF).toBeGreaterThan(at + 0.2);
-    hold(f, 0.25, { forward: -1 });
+    hold(f, 2.5, {});
     const still = f.tiltF;
-    hold(f, 0.5, {});
-    expect(f.tiltF).toBeCloseTo(still, 1);
+    expect(still).toBeGreaterThan(at * 1.5);
+    hold(f, 2, {});
+    expect(f.tiltF).toBeCloseTo(still, 2);
+    // A tap leans her a little: she could not be flown when it went on for ever.
+    const tap = (id: ShipId) => {
+      const g = up(id);
+      hold(g, 0.15, { forward: 1 });
+      hold(g, 4, {});
+      return g.tiltF;
+    };
+    expect(tap('scout')).toBeLessThan(2 * tap('basic'));
     const rights = (id: ShipId) => {
       const g = up(id, { steering: 1 });
       hold(g, 0.4, { forward: 1 });
@@ -93,5 +100,26 @@ describe('how each shuttle flies (ship looks design)', () => {
     expect(swung(0)).toBeLessThan(0.02);
     expect(swung(0.5)).toBeGreaterThan(0.1);
     expect(swung(1)).toBeGreaterThan(swung(0.5) * 1.3);
+  });
+  it('a person who steers by the lean they see, a quarter of a second late, can fly the Scout to a point and stop', () => {
+    for (const gravity of [1.62, 9]) for (let n = 0; n < 12; n++) {
+      const f = up('scout'), w = { ...W, gravity }, goal = 200 + n * 10, past: number[] = [];
+      let key = 0, next = n * 0.01, there = 0, most = 0;
+      for (let t = 0; t < 70 && there < 2; t += DT) {
+        const speed = -f.vz, wish = Math.max(-10, Math.min(10, (goal + f.z) * 0.1));
+        past.push(Math.max(-0.35, Math.min(0.35, (wish - speed) * 0.09)) - f.tiltF);
+        const off = past[Math.max(0, past.length - 16)], want = Math.abs(off) < 0.09 ? 0 : Math.sign(off);
+        if (t >= next && want !== key) {
+          key = want;
+          next = t + 0.1;
+        }
+        f.step(DT, { ...NO_FLIGHT_INPUT, engine: f.vy < 0, forward: key }, w, 0);
+        f.fuel = 1;
+        most = Math.max(most, f.tilt());
+        there = Math.abs(goal + f.z) < 15 && f.side() < 2 ? there + DT : 0;
+      }
+      expect(there, `gravity ${gravity}, ${goal} m`).toBeGreaterThanOrEqual(2);
+      expect(most).toBeLessThan(0.8);
+    }
   });
 });

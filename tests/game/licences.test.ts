@@ -89,9 +89,9 @@ describe('the shuttles\' licences (ship looks design)', () => {
       for (const l of [lesson, exam]) expect(flyLander(l, () => IDLE, 60).passed).toBe(false);
     });
   }
-  it('the Scout flown as if she were the Pioneer does not pass her exam', () => {
+  it('the Scout can be landed by one who flies her as if she were the Pioneer', () => {
     const l = LICENCE_FLIGHTS.scout[1];
-    expect(flyLander(l, lands(l, false)).passed).toBe(false);
+    expect(flyLander(l, lands(l, false)).passed).toBe(true);
   });
 });
 
