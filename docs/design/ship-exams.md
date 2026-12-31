@@ -58,3 +58,12 @@ learning experience". Pictures and questions: [the storyboard](../storyboards/sh
 - A test pilot passes every exam with each of its surprises, at every place; doing nothing passes none; four mistakes fail.
 - A careful pupil passes each drill.
 - In a real browser: the list, a gate, a surprise, the report.
+
+## As built (2026-12-31)
+
+- 27 drills (three for each of nine ships) and the ten school lessons; eleven exams, each with one or two possible surprises.
+- The levels still open after the five drills of the Pioneer.
+- The seat opens at the ship flown last, else at the first one without a licence.
+- A mistake is flashed as it happens and counted in the line at the top. The report marks where a failed flight ended.
+- The cockpit of a mothership shows its own instruments in an exam too (when to brake, whether it will be caught): they are part of the ship.
+- Lines are spoken by the recorded instructor; words are in `data/lessons.ts`, sounds in `public/sim`.

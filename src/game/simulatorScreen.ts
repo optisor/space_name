@@ -53,8 +53,8 @@ export class SeatScreen {
   constructor(private readonly root: HTMLElement, private readonly ship: SimShip, private readonly host: SeatHost) {
     this.free = { world: host.worlds.includes('moon-1001') ? 'moon-1001' : host.worlds[0], lander: 'basic', hull: 'standard', full: false };
     const kind: readonly Craft[] = ship === 'lander' ? SHIP_IDS : HULL_IDS;
-    // One who begins goes to the first ship; else where it left off.
-    this.craft = (host.licences.has(kind[0]) ? LAST[ship] ?? kind.find((c) => !host.licences.has(c)) : null) ?? kind[0];
+    // Where it left off, or the first ship there is still a licence to earn for.
+    this.craft = LAST[ship] ?? kind.find((c) => !host.licences.has(c)) ?? kind[0];
     root.hidden = false;
     root.classList.add('clear');
     this.draw();
@@ -85,7 +85,7 @@ export class SeatScreen {
     const ships = kind.map((id) => `<button type="button" class="sim-ship ${id === this.craft ? 'on' : ''}" data-c="${id}">${host.picture(id) ? `<img src="${host.picture(id)}" alt="">` : ''}<b>${esc(craftName(id))}</b>${host.licences.has(id) ? '<em>✓ Licence</em>' : ''}</button>`).join('');
     const free = own ? `<div class="sim-row">${host.worlds.map(world).join('')}</div><div class="sim-row">${SHIP_IDS.map(shuttle).join('')}<button type="button" class="sim-pick ${f.full ? 'on' : ''}" data-full>${f.full ? '☑' : '☐'} Full hold</button></div>` : `<div class="sim-row">${HULL_IDS.map(shuttle).join('')}</div><p class="muted">From the station, anywhere you like. Her autopilot is aboard.</p>`;
     root.innerHTML = `<div class="panel ship sim"><div class="ship-top"><h1>Flight simulator: ${own ? 'the lander' : 'the mothership'}</h1><p class="muted">Crashing in here costs nothing</p><button type="button" class="her-does" data-back>Stand up</button></div>
-      <h3>Licences <small>no ship is rented or sold without hers. Choose a ship</small></h3><div class="sim-ships">${ships}</div>${this.school()}
+      <h3>Licences <small>no ship is rented or sold without its licence. Choose a ship</small></h3><div class="sim-ships">${ships}</div>${this.school()}
       ${levels}
       <h3>Free flight</h3><div class="sim-free"><div>${free}</div><button type="button" class="go" data-free>Fly</button></div>
       <div class="sim-switches"><button type="button" class="${host.advice ? 'on' : ''}" data-advice><i></i>Advice: the instructor helps you <small>key I while flying</small></button><button type="button" class="${host.voice ? 'on' : ''}" data-voice ${host.advice ? '' : 'disabled'}><i></i>Their voice</button></div></div>`;

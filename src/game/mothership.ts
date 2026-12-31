@@ -452,7 +452,7 @@ export class StationScreen {
     root.innerHTML = `<div class="panel ship station">
       <div class="ship-top"><h1>Docked at the station</h1>${men(host.crew)}<b class="money" data-is="money"></b>
         <p class="muted" data-note></p><button type="button" class="link" data-leave>Save and leave</button></div>
-      <div class="bill-top"><p class="bill-row" data-flight></p><button type="button" class="her-does" data-office-open>The flight office<small>Choose and pay for the flight</small></button><button type="button" class="her-does" data-sim="lander">Simulator: shuttles<small>Licences and lessons</small></button><button type="button" class="her-does" data-sim="her">Simulator: motherships<small>Licences and lessons</small></button></div>
+      <div class="bill-top"><p class="bill-row" data-flight></p><button type="button" class="her-does" data-office-open>The flight office<small>Choose and pay for the flight</small></button><button type="button" class="her-does" data-sim="lander">Simulator: shuttles<small>Drills and exams</small></button><button type="button" class="her-does" data-sim="her">Simulator: motherships<small>Drills and exams</small></button></div>
       <div class="dock-cols">
         <div><h3>In her hold <span class="muted" data-is="hold"></span></h3>${bar('hold')}<div class="tiles" data-stores></div>
           <button type="button" class="her-does" data-all>Unload everything<small>Blocks and ore; equipment stays aboard</small></button></div>

@@ -1,5 +1,8 @@
 # Eleven ships, their dashboards and their licences
 
+> Since 2026-12-31 the lessons and exams are other ones: see [ship exams](ship-exams.md).
+
+
 Asked for on 2026-12-29: "better design, cool looking, for all shuttles and spaceships", "each shuttle and spaceship is to
 have a different layout of instruments and controls", "I want to see actual instruments not just green text". Later that
 day: every ship flies in her own way, "something the player needs to learn about each one of them"; the dashboards must

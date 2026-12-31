@@ -21,7 +21,7 @@ export function flownPicture(f: Flown): string {
   const at = (p: { x: number; y: number; z: number }): [number, number] => (side ? [(p.x - o.x) * ux + (p.z - o.z) * uz, -p.y] : [p.x, p.z]);
   // The climb home goes on for hundreds of metres: what matters is lower down.
   const low = side ? Math.min(...way.map((p) => p.ground)) : 0, top = side ? low + Math.max(120, ...marks.map((m) => m.y - low + 60), o.y - low + 20) : 0, seen = side ? way.filter((p) => p.y <= top) : way;
-  const pts = [...seen.map(at), ...marks.map(at)], xs = pts.map((p) => p[0]), ys = [...pts.map((p) => p[1]), ...(side ? [-low, -top] : [])];
+  const pts = [...seen.map(at), ...marks.map(at), ...marks.filter((m) => m.kind === 'world').flatMap((m) => [[m.x - m.r, m.z - m.r], [m.x + m.r, m.z + m.r]] as [number, number][])], xs = pts.map((p) => p[0]), ys = [...pts.map((p) => p[1]), ...(side ? [-low, -top] : [])];
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - EDGE * 2) / Math.max(x1 - x0, 1), (H - EDGE * 2) / Math.max(y1 - y0, 1)), mx = (W - (x1 - x0) * k) / 2, my = (H - (y1 - y0) * k) / 2;
   const to = (p: { x: number; y: number; z: number }): [number, number] => {
     const [x, y] = at(p);
@@ -41,13 +41,17 @@ export function flownPicture(f: Flown): string {
     const line = [...bins].sort((a, b) => a[0] - b[0]).map(([b, q]) => [b * 8, n1(q.sum / q.n)] as const);
     ground = `<path d="M0 ${H}L0 ${line[0][1]}${line.map(([x, y]) => `L${x} ${y}`).join('')}L${W} ${line[line.length - 1][1]}L${W} ${H}Z" fill="#6f6a60"/>`;
   }
+  // Worlds move: one come to twice is drawn twice, and named once if that is nearly the same place.
+  const named: [string, number, number][] = [];
   const drawn = marks.map((m) => {
-    const [x, y] = to(m), r = n1(m.r * k);
+    const [x, y] = to(m), r = n1(m.r * k), again = named.some(([n, a, b]) => n === m.name && Math.hypot(a - x, b - y) < 60);
+    named.push([m.name, x, y]);
     if (m.kind === 'circle') return `<rect x="${n1(x - Math.max(r, 7))}" y="${y - 2}" width="${n1(Math.max(r, 7) * 2)}" height="5" fill="#4fd27a"/>`;
     if (m.kind === 'gate') return `<ellipse cx="${x}" cy="${y}" rx="4" ry="${Math.max(r, 6)}" fill="none" stroke="#59d8ff" stroke-width="3"/>`;
-    return `<circle cx="${x}" cy="${y}" r="${Math.max(r, 6)}" fill="${m.r ? '#8f8a7e' : 'none'}" stroke="#dfe5ec" stroke-width="${m.r ? 0 : 3}"/><text x="${Math.max(44, Math.min(W - 44, x))}" y="${Math.min(H - 6, y + Math.max(r, 6) + 16)}" text-anchor="middle" fill="#cfd8e3" font-size="13">${esc(m.name)}</text>`;
+    return `<circle cx="${x}" cy="${y}" r="${Math.max(r, 6)}" fill="${m.r ? '#8f8a7e' : 'none'}" stroke="#dfe5ec" stroke-width="${m.r ? 0 : 3}"/>${again ? '' : `<text x="${Math.max(44, Math.min(W - 44, x))}" y="${Math.min(H - 6, y + Math.max(r, 6) + 16)}" text-anchor="middle" fill="#cfd8e3" font-size="13">${esc(m.name)}</text>`}`;
   }).join('');
   const line = seen.map((p) => to(p).join(' ')).join('L');
+  const [ex, ey] = to(way[way.length - 1]), end = f.passed ? '' : `<path d="M${n1(ex - 7)} ${n1(ey - 7)}l14 14M${n1(ex + 7)} ${n1(ey - 7)}l-14 14" stroke="#ff5a4f" stroke-width="4"/>`;
   // Two on one spot stand beside each other.
   const put: [number, number][] = [];
   const dots = f.mistakes.map((m, i) => {
@@ -58,7 +62,7 @@ export function flownPicture(f: Flown): string {
     put.push([x, y]);
     return `<g class="exam-dot"><circle cx="${n1(x)}" cy="${n1(y)}" r="11" fill="#ff5a4f"/><text x="${n1(x)}" y="${n1(y + 5)}" text-anchor="middle" fill="#fff" font-size="14" font-weight="800">${i + 1}</text></g>`;
   }).join('');
-  return `<svg class="exam-flown" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your flight, ${f.mistakes.length} mistakes marked"><rect width="${W}" height="${H}" fill="#070b16"/>${ground}${drawn}<path d="M${line}" fill="none" stroke="#7ff3ff" stroke-width="2.5" stroke-dasharray="7 5"/>${dots}</svg>`;
+  return `<svg class="exam-flown" viewBox="0 0 ${W} ${H}" role="img" aria-label="Your flight, ${f.mistakes.length} mistakes marked"><rect width="${W}" height="${H}" fill="#070b16"/>${ground}${drawn}<path d="M${line}" fill="none" stroke="#7ff3ff" stroke-width="2.5" stroke-dasharray="7 5"/>${end}${dots}</svg>`;
 }
 
 /** After an exam: the way flown, what went wrong on it, and the drill for each. */

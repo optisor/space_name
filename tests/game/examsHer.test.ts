@@ -25,4 +25,12 @@ describe('the motherships\' exams', () => {
     }, 60_000);
     it(`${id}: who does nothing does not`, () => expect(flyHerTry(id, seeded(5), 0, () => NO_HANDS, 600).passed).toBe(false));
   }
+  it('who comes in too fast hears of it, and one who turns the Ox round too', () => {
+    expect(flyHerTry('ox', seeded(31), 1, () => NO_HANDS, 600).mistakes.join()).toContain('too fast to be caught');
+    const r = flyHerTry('ox', seeded(31), 0, (y, seen) => {
+      if (!y.flipping && seen.cross > 90) y.flip();
+      return { ...NO_HANDS, engine: seen.cross < 20 };
+    }, 200);
+    expect(r.mistakes.join()).toContain('Turned the ship round');
+  });
 });
