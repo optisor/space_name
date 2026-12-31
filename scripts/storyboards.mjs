@@ -33,6 +33,8 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!DOCTYPE html><meta charset="utf-8"><title>Storyboards</title><body style="font:16px system-ui;background:#0d1117;color:#e6edf3;padding:24px"><h1>Storyboards</h1>${list.map((f) => `<p><a style="color:#7ff3ff" href="/${f}">${f}</a></p>`).join('')}</body>`);
     return;
   }
+  // The game's people, for storyboards that show them.
+  if (url.pathname === '/people/people.glb') { res.writeHead(200, { 'content-type': 'model/gltf-binary' }).end(fs.readFileSync(path.resolve(root, '../../public/people/people.glb'))); return; }
   const file = path.join(root, path.normalize(decodeURIComponent(url.pathname)).replace(/^[/\\]+/, ''));
   if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end('not found'); return; }
   const type = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.png': 'image/png' }[path.extname(file)] ?? 'application/octet-stream';
