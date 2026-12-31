@@ -155,7 +155,7 @@ export const LINES = {
   kBasic: "This is the Pioneer. It does what you ask, and nothing else. There's a light a hundred metres away. Hold Space to take off.",
   kScout: "This is the Scout. When you let go of a key, it goes on tilting. Try it now. Tilt the ship with W, S, A or D.",
   kScoutHelp: 'Tap one of the tilt keys, and watch. The ship keeps tilting after you let go.',
-  kScoutBack: "It won't stop by itself. Tap the opposite key until the ship is level, and keep it steady.",
+  kScoutBack: "Now tap the opposite key, and let go a little early. The ship tilts the rest of the way. Bring it level, and keep it steady.",
   kScoutBackHelp: 'Use very short taps, always against the tilt.',
   kNeedle: 'This is the Needle. The engine starts slowly, and keeps burning after you let go. Slow down, and stay between twenty and sixty metres.',
   kNeedleHelp: 'Think a second ahead. Press Space before you need it, and let go before you stop falling.',

@@ -2,7 +2,7 @@ import { HULL_IDS, HULLS, SHIP_IDS, SHIPS, type HullId, type ShipId } from '../d
 import { TUNING as T } from '../data/tuning';
 import { buyHullOffer, buyRentedOffer, chooseHull, giveBack, packsOffered, rentLander, takePack, type Desk } from './counter';
 import { PACKS, wholeTanks, LEAST_T, TANK_KG, type FlightNow, type LineKind, type PackId } from './office';
-import { habitLine, licenceFirst, NO_LICENCE, type Craft } from './licences';
+import { habitLine, type Craft } from './licences';
 import { shipOffer, type Offer } from './shop';
 import { credits } from './trade';
 
@@ -151,10 +151,10 @@ export class OfficeScreen {
 
   private card(attr: string, pictures: string, name: string, says: string, buttons: [string, string, string | null][], on = false, ids: readonly Craft[] = []): string {
     // Without her licence there is nothing to press: a closed lock, and where to earn it.
-    const shut = this.host.desk().licences.refusal(...ids) !== null, habit = ids.length === 1 ? habitLine(ids[0]) : '';
+    const no = this.host.desk().licences.refusal(...ids), shut = no !== null, habit = ids.length === 1 ? habitLine(ids[0]) : '';
     if (shut) buttons = [];
     const btns = buttons.map(([key, label, why]) => `<button type="button" data-do="${key}"${why ? ` disabled title="${esc(why)}"` : ''}>${esc(label)}</button>`).join('');
-    return `<div class="office-card${on ? ' on' : ''}${shut ? ' shut' : ''}" ${attr}><div class="office-pics">${pictures}${shut ? LOCK : ''}</div><b>${esc(name)}</b>${habit ? `<i>${esc(habit)}</i>` : ''}<small>${esc(says)}</small>${shut ? `<em>${NO_LICENCE}</em>` : btns}</div>`;
+    return `<div class="office-card${on ? ' on' : ''}${shut ? ' shut' : ''}" ${attr}><div class="office-pics">${pictures}${shut ? LOCK : ''}</div><b>${esc(name)}</b>${habit ? `<i>${esc(habit)}</i>` : ''}<small>${esc(says)}</small>${shut ? `<em>${esc(no)}</em>` : btns}</div>`;
   }
 
   /** The craft there are to choose: packages, motherships, landers. */
@@ -215,6 +215,6 @@ export class OfficeScreen {
     this.q<HTMLButtonElement>('[data-sell]').disabled = !(due > 0 && worth > 0);
     const go = this.q<HTMLButtonElement>('[data-go]');
     go.disabled = !this.canGo;
-    go.textContent = this.first ? licenceFirst(this.first) : this.canGo ? 'Go aboard and undock' : d.fleet.whole.length ? 'Pay for the flight first' : 'Choose a lander first';
+    go.textContent = this.first ? d.licences.first(this.first) : this.canGo ? 'Go aboard and undock' : d.fleet.whole.length ? 'Pay for the flight first' : 'Choose a lander first';
   }
 }

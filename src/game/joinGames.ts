@@ -9,6 +9,7 @@ import { DigStore } from '../voxel/store';
 import { Base } from './base';
 import { Cargo } from './cargo';
 import { Contracts } from './contracts';
+import { Specials } from './special';
 import { Crew } from './crew';
 import { Equipment, smallLocker, startLocker } from './equipment';
 import { Fleet } from './fleet';
@@ -52,7 +53,7 @@ export function newJourney(month = 0.5): JourneyRecord {
     v: 1, clock: 0, planet: null, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, shoulder: false, aboard: true, jet: 0, gear, crew,
     stores: new Cargo(Infinity), hold: new Cargo(T.gear.holdKg), locker: smallLocker(() => gear.newPack()),
     oxygen: new Oxygen(), shipAir: ShipAir.full(), ship, chargeSize: Math.round((T.blockDig.chargeMin + T.blockDig.chargeMax) / 2),
-    voyage: null, station: new Cargo(Infinity), market, fleet, office: Office.start(fleet.flying.n), stock: SMALL_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, mules: NO_MULES(), arms: NO_ARMS(), orbits: new Map(), contracts: new Contracts(), memory, surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
+    voyage: null, station: new Cargo(Infinity), market, fleet, office: Office.start(fleet.flying.n), stock: SMALL_KIT(), her: NO_STEPS(), hull: 'standard', jets: 0, mules: NO_MULES(), arms: NO_ARMS(), orbits: new Map(), contracts: new Contracts(), special: new Specials(), memory, surveys: new Surveys(Math.floor(month * 1e9)), ended: null,
   };
 }
 

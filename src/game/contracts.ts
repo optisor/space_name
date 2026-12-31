@@ -4,7 +4,7 @@ import { BUILD_KINDS, BUILD_NAMES, WATER_ORE, type BuildKind } from '../data/mod
 import { ITEM_PRICES, MACHINE_PRICES } from '../data/prices';
 import { RESOURCES } from '../data/resources';
 import { STORY_IDS, STORY_WORK, type StoryId } from '../data/stories';
-import { PART_IDS, partCost, PARTS, type PartId } from '../data/ships';
+import { HULLS, PART_IDS, partCost, PARTS, SHIPS, type PartId } from '../data/ships';
 import { TUNING as T } from '../data/tuning';
 import { FIRST_LOADS, WORLDS, type Good, type WorldFacts } from '../data/worlds';
 import { BRICK, CUT_STONE, GLASS, ICE, ICE_CRUST } from '../geology/materials';
@@ -110,10 +110,29 @@ const THINGS: readonly { thing: Thing; cr: number }[] = [
   ...BUILD_KINDS.filter((k) => MACHINE_PRICES[k].n === 1).map((id) => ({ thing: { kind: 'machine', id, n: 1 } as Thing, cr: MACHINE_PRICES[id].cr })),
 ];
 const priceOf = (k: BuildKind, n: number) => (MACHINE_PRICES[k].cr / MACHINE_PRICES[k].n) * n;
-/** Pay in tens, or in fives when small. */
-const round = (cr: number) => (cr < 200 ? Math.round(cr / 5) * 5 : Math.round(cr / 10) * 10);
 
-/** The card in place `slot` of the board during its turn `turn`; `n` counts how many hung there before it in this turn. */
+/** The tick at which what hangs in a place now was hung: each has a chance of its own to change at every tick. */
+export function hungAt(start: number, slot: number, clock: number): number {
+  const now = Math.floor(Math.max(0, clock) / C.turn);
+  // Within 60 ticks one all but always fell; past them it counts as hung at the last of them.
+  for (let t = now; t > 0; t--) if (t % 60 === 0 || mulberry32((Math.imul(start + 3, 0x9e3779b1) ^ Math.imul(t + 1, 0x85ebca6b) ^ Math.imul(slot + 11, 0xc2b2ae35)) >>> 0)() < C.change) return t;
+  return 0;
+}
+
+/** Of a normal distribution round `middle`, `spread` its standard deviation, drawn again until it lies in the range. */
+export function profitOf(r: () => number): number {
+  const P = C.profit;
+  for (let i = 0; i < 50; i++) {
+    const v = P.middle + P.spread * Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(Math.PI * 2 * r());
+    if (v >= P.least && v <= P.most) return v;
+  }
+  return P.middle;
+}
+/** cr a trip to a world and back costs one who rents: her, the cheapest lander, her fuel and `landings` of its tanks (contract board design). */
+export const tripCost = (way: number, landings: number): number =>
+  HULLS.standard.rent + SHIPS.basic.rent + (C.trip.fuel + C.trip.perKm * way) * T.office.fuel + landings * T.office.play.tanksPerLoad * T.office.tank;
+
+/** The card hung in place `slot` of the board at the tick `turn`; `n` counts how many were taken from there since. */
 export function cardAt(start: number, slot: number, turn: number, n: number, worlds: readonly WorldFacts[]): Offer | null {
   const seed = (Math.imul(start + 1, 0x9e3779b1) ^ Math.imul(turn + 1, 0x85ebca6b) ^ Math.imul(slot + 1 + n * 97, 0xc2b2ae35)) >>> 0, r = mulberry32(seed);
   const pick = <V>(l: readonly V[]): V => l[Math.min(l.length - 1, Math.floor(r() * l.length))];
@@ -121,7 +140,7 @@ export function cardAt(start: number, slot: number, turn: number, n: number, wor
   const open = worlds.filter((w) => w.stars <= stars);
   if (!open.length) return null;
   // Most work lies on one world at a time: the same for every place, whatever it asks for.
-  const era = mulberry32((Math.imul(start + 7, 0x9e3779b1) ^ Math.imul(Math.floor(turn / C.busy) + 1, 0x2c1b3c6d)) >>> 0), pickEra = <V>(l: readonly V[]) => l[Math.min(l.length - 1, Math.floor(era() * l.length))];
+  const era = mulberry32((Math.imul(start + 7, 0x9e3779b1) ^ Math.imul(Math.floor((turn * C.turn) / C.busy) + 1, 0x2c1b3c6d)) >>> 0), pickEra = <V>(l: readonly V[]) => l[Math.min(l.length - 1, Math.floor(era() * l.length))];
   const starters = worlds.filter((w) => w.stars === 0), hub = pickEra(starters.length ? starters : open);
   let world = r() < 0.5 && open.includes(hub) ? hub : pick(open), work: Work;
   const loadsOf = (good: Good): number => (MADE[good] ? C.made : C.loads[RESOURCES[good].tier])[stars];
@@ -141,23 +160,25 @@ export function cardAt(start: number, slot: number, turn: number, n: number, wor
   }
   // The day's price before anything was sold, on the day the card was hung.
   const clock = turn * C.turn, worth = (good: Good, kg: number) => new Market(start).quoteFlat(itemOf(good), kg, clock, STORE_ORES);
-  let cr: number;
-  if (work.kind === 'goods') cr = worth(work.good, work.kg) * C.over + C.fee[stars];
-  else if (work.kind === 'field') cr = (priceOf('solar', work.solar) + priceOf('battery', work.battery)) * C.over + C.fee[stars];
-  else if (work.kind === 'pad') cr = (priceOf('polelamp', work.lamps) + priceOf('solar', 1) + priceOf('battery', 1)) * C.over + C.fee[stars] * 1.5;
-  else cr = C.rescue[stars] * (0.9 + r() * 0.2) + (work.kind === 'load' ? worth(work.good, work.kg) : 0);
-  cr = round(cr);
+  // What it costs to do: the trip, and what is handed over. The pay is that and a profit, which may be none.
+  const kg = work.kind === 'goods' ? work.kg : 0;
+  let cost = tripCost(world.way, Math.max(1, kg / SHIPS.basic.holdKg));
+  if (work.kind === 'goods' || work.kind === 'load') cost += worth(work.good, work.kg);
+  else if (work.kind === 'field') cost += priceOf('solar', work.solar) + priceOf('battery', work.battery);
+  else if (work.kind === 'pad') cost += priceOf('polelamp', work.lamps) + priceOf('solar', 1) + priceOf('battery', 1);
+  // Of its own number, so that what is asked for never hangs on what is paid.
+  let cr = Math.round(cost * (1 + profitOf(mulberry32(seed ^ 0x3c6ef372))));
   let thing: Thing | null = null;
   if (!first && r() < C.thing) {
     const fit = THINGS.filter((t) => t.cr >= cr * 0.8 && t.cr <= cr * 1.25);
     if (fit.length) ({ thing, cr } = pick(fit));
   }
   const who = work.kind === 'goods' ? WHO[work.good] ?? 'Collectors' : work.kind === 'miner' ? 'Doctors' : work.kind === 'load' ? 'Haulers' : 'Builders';
-  return { id: `${slot}-${turn}-${n}`, who, world: world.id, work, stars, cr, thing, time: C.time + C.perKm * world.way + C.perStar * stars + (work.kind === 'goods' ? C.perLoad * loadsIn(work.kg) : 0), seed };
+  return { id: `t${slot}-${turn}-${n}`, who, world: world.id, work, stars, cr, thing, time: C.time + C.perKm * world.way + C.perStar * stars + (work.kind === 'goods' ? C.perLoad * loadsIn(work.kg) : 0), seed };
 }
 
-/** Each place of the board changes at a moment of its own. */
-const turnOf = (slot: number, clock: number): number => Math.floor(Math.max(0, clock) / C.turn + slot / C.needs.length);
+/** The tick in a card's name; −1 in one from before the board changed by ticks. */
+const tickOf = (id: string): number => (id.startsWith('t') ? Number(id.split('-')[1]) : -1);
 
 // ---------- what was taken on ----------
 
@@ -197,7 +218,8 @@ export class Contracts {
   /** The board now: a card or nothing in each place. `start`: the market's first day, which makes each journey's cards its own. */
   board(start: number, clock: number, worlds: readonly WorldFacts[] = WORLDS): (Offer | null)[] {
     return C.needs.map((_, slot) => {
-      const turn = turnOf(slot, clock), n = this.gone.filter((id) => id.startsWith(`${slot}-${turn}-`)).length;
+      // The starter card hangs until somebody has done their first work (Viktor speaks of it).
+      const turn = slot === 0 && !this.stars && !this.parts ? 0 : hungAt(start, slot, clock), n = this.gone.filter((id) => id.startsWith(`t${slot}-${turn}-`)).length;
       // The first place is never empty; the others wait for their next turn.
       return n && slot > 0 ? null : cardAt(start, slot, turn, n, worlds);
     });
@@ -215,8 +237,8 @@ export class Contracts {
     if (this.refusal(o) || this.jobs.some((j) => j.id === o.id) || this.gone.includes(o.id)) return null;
     const j: Job = { ...structuredClone(o), due: clock + o.time, at: null, put: false, done: false, miner: 'waits' };
     this.jobs.push(j);
-    // Only the cards of this turn and the last can still matter.
-    this.gone = [...this.gone.filter((id) => Number(id.split('-')[1]) >= turnOf(0, clock) - 1), o.id];
+    // A card hangs for 60 ticks at most: only those can still matter.
+    this.gone = [...this.gone.filter((id) => tickOf(id) === 0 || tickOf(id) >= Math.floor(clock / C.turn) - 60), o.id];
     return j;
   }
 
@@ -258,13 +280,16 @@ export class Contracts {
     const cr = given ? 0 : Math.round(j.cr * payShare(j, clock));
     to.buyer.market.money += cr;
     this.jobs.splice(this.jobs.indexOf(j), 1);
-    let star = false;
-    if (!late && this.stars < MOST_STARS && ++this.parts >= partsOf(this.stars)) {
-      this.stars++;
-      this.parts = 0;
-      star = true;
-    }
+    const star = !late && this.credit();
     return { cr, thing: given ? thing : null, late, star };
+  }
+
+  /** Other work that counts as one on time: a part of the next star; true when it filled it. */
+  credit(): boolean {
+    if (this.stars >= MOST_STARS || ++this.parts < partsOf(this.stars)) return false;
+    this.stars++;
+    this.parts = 0;
+    return true;
   }
 
   /** A story's work, while it is yours. */
@@ -348,8 +373,8 @@ export function haveKg(good: Good, stores: readonly Cargo[], ores: readonly stri
 const same = (a: ItemKind, b: ItemKind) => (a.kind === 'ore' ? b.kind === 'ore' && a.slot === b.slot : a.kind === 'block' && b.kind === 'block' && a.material === b.material);
 
 /** Takes a good out of the stores, the first ones first, in whole lumps: less than one lump over what is asked. Ice goes before water ore, which sells for more. */
-export function takeKg(good: Good, kg: number, stores: readonly Cargo[]): void {
-  const it = itemOf(good);
+export function takeKg(good: Good, kg: number, stores: readonly Cargo[], ores: readonly string[] = STORE_ORES): void {
+  const it = itemOf(good, ores);
   let left = kg;
   for (const c of stores) while (left > 1e-6) {
     const ice = c.stacks.findIndex((s) => counts(s.item, good, it) && !same(s.item, it)), i = ice >= 0 ? ice : c.stacks.findIndex((s) => same(s.item, it));
@@ -377,7 +402,7 @@ function give(t: Thing, worth: number, b: Buyer): boolean {
 // ---------- reading a save ----------
 
 const cardId = (v: unknown): string => {
-  if (typeof v !== 'string' || !/^\d+-\d+-\d+$/.test(v)) throw bad();
+  if (typeof v !== 'string' || !/^t?\d+-\d+-\d+$/.test(v)) throw bad();
   return v;
 };
 function workOf(v: unknown): Work {
@@ -427,7 +452,8 @@ export interface WorkDesk extends Standing {
   jobs: { job: Job; missing: string | null; left: number; cr: number }[];
   /** The work of people's stories, and what is missing. */
   tales: { job: Job; missing: string | null }[];
-  take(id: string): Job | null;
+  /** `seen`: the card as it was opened, which may be taken though the board has changed since. */
+  take(id: string, seen?: Offer): Job | null;
   handOver(id: string): Paid | null;
   drop(id: string): boolean;
 }
@@ -437,8 +463,8 @@ export function openDesk(c: Contracts, clock: number, to: Client, worlds?: reado
     stars: c.stars, parts: c.parts, cards: offers.map((offer) => offer && { offer, why: c.refusal(offer) }),
     jobs: c.jobs.map((job) => ({ job, missing: Contracts.missing(job, to.stores), left: job.due - clock, cr: Math.round(job.cr * payShare(job, clock)) })),
     tales: c.tales.filter((job) => !job.off).map((job) => ({ job, missing: Contracts.missing(job, to.stores) })),
-    take: (id) => {
-      const o = offers.find((k) => k?.id === id);
+    take: (id, seen) => {
+      const o = offers.find((k) => k?.id === id) ?? (seen?.id === id ? seen : undefined);
       return o ? c.take(o, clock) : null;
     },
     handOver: (id) => c.handOver(id, clock, to), drop: (id) => c.drop(id),

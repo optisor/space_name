@@ -15,16 +15,6 @@ export class TestPilot {
     }
     const cap = (v: number) => Math.max(-most, Math.min(most, Math.atan(v / g)));
     const df = cap(-sy * ax - cy * az) - f.tiltF, dr = cap(cy * ax - sy * az) - f.tiltR;
-    if (this.knows && f.spec.habit.keeps) {
-      // Lean her, then lean her back in time.
-      const key = (d: number, spin: number) => {
-        const off = Math.max(-0.5, Math.min(0.5, d * 1.5)) - spin;
-        return Math.abs(off) > 0.05 ? Math.sign(off) : 0;
-      };
-      this.input.forward = key(df, f.spinF);
-      this.input.right = key(dr, f.spinR);
-      return;
-    }
     this.input.forward = Math.abs(df) > 0.02 ? Math.sign(df) : 0;
     this.input.right = Math.abs(dr) > 0.02 ? Math.sign(dr) : 0;
   }

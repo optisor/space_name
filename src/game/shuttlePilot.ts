@@ -119,8 +119,7 @@ export class ShuttlePilot {
     az -= -cy * f.load.pullF - sy * f.load.pullR;
     const a = Math.hypot(ax, az), k = a > 1e-6 ? Math.min(most, (S.habit.most ?? Infinity) * 0.95, Math.atan(a / g)) / a : 0;
     const df = (-sy * ax - cy * az) * k - f.tiltF, dr = (cy * ax - sy * az) * k - f.tiltR;
-    // One that goes on leaning is slowed as hard as it was sped up.
-    const K = S.habit.keeps, key = (d: number, spin: number) => K ? clamp(((clamp(d * 1.8, -0.6, 0.6) - spin) * 6 * K) / S.tiltRate, -1, 1) : clamp(((d - spin * S.turnEase) * 3) / S.tiltRate, -1, 1);
+    const key = (d: number, spin: number) => clamp(((d - spin * S.turnEase) * 3) / S.tiltRate, -1, 1);
     this.keys.forward = key(df, f.spinF);
     this.keys.right = key(dr, f.spinR);
     return Math.hypot(df, dr) < 0.15;

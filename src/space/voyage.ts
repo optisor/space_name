@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HER_MOST, herFrame, NO_STEPS, type HerFrame } from '../data/prices';
 import { TUNING as T } from '../data/tuning';
 import { accel, ahead, burnOf, coast, newAhead, reach, type Ahead } from './orbit';
-import { bodyOf, makeBodies, orbitR, posAt, STATION_ID, velAt, type Body } from './system';
+import { bodyOf, isMeeting, makeBodies, orbitR, posAt, setMeetings, STATION_ID, velAt, type Body, type Meeting } from './system';
 
 const V = T.voyage;
 export type Mode = 'dock' | 'fly' | 'arrive' | 'orbit';
@@ -28,7 +28,7 @@ export interface VoyageRecord {
 }
 
 /** Something to be told: she arrived, she hit a world, the tug brought her home, the clock is normal again, F's turn is done. */
-export type VoyageEvent = { kind: 'arrived'; at: Body } | { kind: 'hit'; at: Body } | { kind: 'tug' } | { kind: 'fast'; at: Body } | { kind: 'slow' } | { kind: 'flipped' };
+export type VoyageEvent = { kind: 'arrived'; at: Body } | { kind: 'met'; at: Body } | { kind: 'hit'; at: Body } | { kind: 'tug' } | { kind: 'fast'; at: Body } | { kind: 'slow' } | { kind: 'flipped' };
 
 const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion();
 const ZERO = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -210,6 +210,27 @@ export class Voyage {
     if (this.at.R) this.fuel = this.safe.fuel = fuel;
   }
 
+  /** The places in space that work is done at now; true when they changed. A target that is gone is the station. */
+  meet(list: readonly Meeting[]): boolean {
+    if (!setMeetings(this.bodies, list, this.mode === 'orbit' || this.mode === 'arrive' ? this.at : null)) return false;
+    if (!this.bodies.includes(this.target)) this.setTarget(this.station);
+    for (const b of this.left) if (!this.bodies.includes(b)) this.left.delete(b);
+    return true;
+  }
+  /** While something is done at a meeting she keeps beside it, and the clock goes on. */
+  beside(b: Body, dt: number): void {
+    if (this.mode !== 'fly') return;
+    posAt(b, this.time, A);
+    this.p.sub(A);
+    this.time += dt;
+    this.p.add(posAt(b, this.time, A));
+    velAt(b, this.time, this.v);
+    this.warp = 1;
+    this.burning = this.flipping = false;
+    this.quiet();
+    this.left.add(b);
+  }
+
   /** Whether she is at `b` already: at its dock or round it, or just off it and not yet away. */
   isAt(b: Body): boolean {
     return this.mode === 'fly' ? this.left.has(b) : b === this.at;
@@ -217,7 +238,9 @@ export class Voyage {
 
   /** The world she just left and is not yet away from: she may go back to it. */
   get home(): Body | null {
-    return this.mode === 'fly' && this.left.has(this.at) ? this.at : null;
+    if (this.mode !== 'fly') return null;
+    for (const b of this.left) if (isMeeting(b)) return b;
+    return this.left.has(this.at) ? this.at : null;
   }
 
   /** Whether she is slow enough against it to go back now. */
@@ -228,7 +251,7 @@ export class Voyage {
 
   /** Back to the dock or into orbit, as at the end of a trip. False if she cannot. */
   goBack(): boolean {
-    if (!this.canGoBack) return false;
+    if (!this.canGoBack || isMeeting(this.home!)) return false;
     this.arrive(this.at);
     return true;
   }
@@ -422,6 +445,10 @@ export class Voyage {
       }
       if (d >= b.cap) continue;
       if (velAt(b, this.time, B).distanceTo(this.v) < b.capV) {
+        if (isMeeting(b)) {
+          this.left.add(b);
+          return { kind: 'met', at: b };
+        }
         this.arrive(b);
         return null;
       }

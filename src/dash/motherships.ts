@@ -4,6 +4,7 @@ import { buildMothership } from '../space/models';
 import { Deck, LAYFLAT, type NoteRow } from './deck';
 import { clamp, flat, holo, lightMat, likeness, NOISE, V, type P3 } from './light';
 import type { Grade, HerSeen } from './seen';
+import { STATION_ID } from '../space/system';
 import { worlds } from './worlds';
 
 type S = HerSeen;
@@ -24,7 +25,7 @@ const closing = (d: D, p: P3, size: number, r: P3 | null = null, to?: THREE.Obje
 const toGo = (d: D, p: P3, size: number, r: P3 | null = null): void => void d.num('TO GO', (s) => km(s.far), p, size, { unit: 'km', r });
 const brake = (d: D, p: P3, size: number, r: P3 | null = null): void => void d.num('BRAKE IN', (s) => (s.brake < 0 ? 'now' : clock(s.brake)), p, size, { r, grade: late });
 const fuel = (d: D, p: P3, size: number, r: P3 | null = null): void => void d.num('FUEL', (s) => pct(s.fuel), p, size, { unit: '%', r, grade: dry });
-const target = (d: D, p: P3, w: number, r: P3 | null = null): void => void d.say((s) => `▸ ${s.to.R ? s.to.name : 'The station'}`, p, w, d.c2, r);
+const target = (d: D, p: P3, w: number, r: P3 | null = null): void => void d.say((s) => `▸ ${s.to.id === STATION_ID ? 'The station' : s.to.name}`, p, w, d.c2, r);
 
 const WAY: readonly NoteRow<S>[] = [
   ['Passes', (s) => (s.hit ? 'hits!' : s.dead ? 'on it' : s.pass < Infinity ? `${km(s.pass)} km` : '–'), (s) => (s.hit ? 2 : s.on ? 0 : 1)],
