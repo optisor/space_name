@@ -52,7 +52,9 @@ export async function craftOver(worldId: string, id: ShipId, on: { landed(t: Tou
   const p = await world(worldId), t = PLANET_TYPES[p.meta.typeId as PlanetTypeId], h = (x: number, z: number) => p.heights.height(x, z), state = new ShipState({ x: 2000, y: 0, z: 2000 });
   state.become(id, NO_PARTS());
   const host: FlyingHost = {
-    gravity: t.gravity, air: t.wind > 0, wind: { x: 0, z: 0 }, size: p.meta.size, solid: (x, y, z) => h(x, z) - y, ground: h, cargoKg: () => (on.full() ? state.spec.holdKg : 0), clear: () => true, say: () => {},
+    gravity: t.gravity, air: t.wind > 0, wind: { x: 0, z: 0 }, size: p.meta.size, solid: (x, y, z) => h(x, z) - y,
+    // As in the game: looked for from y down, and from inside the rock it is not found.
+    ground: (x, z, y) => Math.min(h(x, z), y + 0.5), cargoKg: () => (on.full() ? state.spec.holdKg : 0), clear: () => true, say: () => {},
     tookOff: () => {}, landed: (q) => on.landed(q), wrecked: (q) => on.crashed(q), away: () => on.away(), arrived: () => {},
   };
   const f = new Flying(state, host, []);

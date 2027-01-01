@@ -170,7 +170,8 @@ export class Flying {
     if (up === null) {
       s.leg = { kind: 'ground' };
       this.mode = 'ground';
-      return this.stand({ x, y: 0, z, yaw });
+      // From a little above it: from inside a hill no ground is found.
+      return this.stand({ x, y: this.host.ground(x, z, 1e4) + 2, z, yaw });
     }
     s.leg = { kind: 'descent', x, z };
     this.spot.x = x;
